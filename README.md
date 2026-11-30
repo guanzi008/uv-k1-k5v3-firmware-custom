@@ -1,3 +1,7 @@
+# K10 Pro development branch
+
+**Not flashable or ready for use.** See [K10 port and board differences](ports/k10pro/README.md). Upstream main remains unchanged.
+
 # Stats
 
 ![Alt](https://repobeats.axiom.co/api/embed/ecdd86aa536b716f088339a0c5ee734558f78c28.svg "Repobeats analytics image")

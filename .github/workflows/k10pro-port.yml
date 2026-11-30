@@ -1,0 +1,28 @@
+name: K10 Pro port checks
+on:
+  push:
+    branches: [k10pro]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-dev
+      - run: make -C ports/k10pro test
+      - run: |
+          make -C ports/k10pro -j2 verify
+          make -C ports/k10pro -j2 verify KEYPAD=1
+          make -C ports/k10pro -j2 verify RF_PROBE=1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: k10pro-verification
+          path: build/k10pro-*/verification.json
+          if-no-files-found: error

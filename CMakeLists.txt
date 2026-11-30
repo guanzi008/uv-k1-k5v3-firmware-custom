@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
+option(K10PRO_ALLOW_LEGACY_BUILD "Build legacy K1/K5 V3 only, never K10" OFF)
+if(NOT K10PRO_ALLOW_LEGACY_BUILD)
+    message(FATAL_ERROR "K10 branch: use make -C ports/k10pro verify. Legacy images are incompatible.")
+endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
