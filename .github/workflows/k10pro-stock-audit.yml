@@ -1,0 +1,35 @@
+name: K10 pinned stock interface audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [k10pro]
+    paths:
+      - 'ports/k10pro/stock_audit.py'
+      - 'ports/k10pro/test_stock_audit.py'
+      - '.github/workflows/k10pro-stock-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test static analysis helpers
+        run: cd ports/k10pro && python3 -m unittest test_stock_audit.py -v
+      - name: Acquire exact public vendor reference and inspect offline
+        run: |
+          set -eu
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --proto '=https' --proto-redir '=https' --max-time 75 --max-filesize 2000000 -o "$tmp/stock.bin" 'https://www.dropbox.com/scl/fi/t3hjej7ao9rpv661o8v7h/K10PRO_ENG_v8.02.16_publish.bin?rlkey=3r9820ejabye5svswno24f2o0&st=bwzucjio&dl=1'
+          mkdir -p build/stock-audit
+          python3 ports/k10pro/stock_audit.py "$tmp/stock.bin" --output build/stock-audit/interfaces.json
+      - name: Preserve analysis facts only
+        uses: actions/upload-artifact@v4
+        with:
+          name: k10-stock-interface-facts
+          path: build/stock-audit/interfaces.json
+          if-no-files-found: error
