@@ -7,6 +7,7 @@ on:
       - 'ports/k10pro/stock_audit.py'
       - 'ports/k10pro/test_stock_audit.py'
       - 'ports/k10pro/stock_rf_replay.py'
+      - 'ports/k10pro/stock_rf_contract.py'
       - '.github/workflows/k10pro-stock-audit.yml'
 permissions:
   contents: read
@@ -31,6 +32,7 @@ jobs:
           mkdir -p build/stock-audit
           python3 ports/k10pro/stock_audit.py "$tmp/stock.bin" --output build/stock-audit/interfaces.json
           python3 ports/k10pro/stock_rf_replay.py "$tmp/stock.bin" --output build/stock-audit/rf-replay.json
+          python3 ports/k10pro/stock_rf_contract.py "$tmp/stock.bin" --output build/stock-audit/rf-contract.json
       - name: Preserve analysis facts only
         uses: actions/upload-artifact@v4
         with:
