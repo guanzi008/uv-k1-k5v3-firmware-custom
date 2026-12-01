@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #define AF_SCOPE_RATE 8000u
-#define AF_SCOPE_SAMPLES 384u
+#define AF_SCOPE_SAMPLES 480u
 #define AF_SCOPE_WIDTH 128u
 struct af_scope {
     int16_t samples[AF_SCOPE_SAMPLES];

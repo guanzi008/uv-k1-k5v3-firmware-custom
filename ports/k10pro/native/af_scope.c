@@ -96,9 +96,7 @@ bool af_scope_push(struct af_scope *s,const int16_t *pcm,unsigned n)
 {
     if(!s||!pcm||s->count>AF_SCOPE_SAMPLES||n>AF_SCOPE_SAMPLES-s->count)return false;
     for(unsigned i=0;i<n;++i)s->samples[s->count++]=pcm[i];
-    if(s->count!=AF_SCOPE_SAMPLES)return false;
-    af_scope_analyze(s);
-    return true;
+    return s->count==AF_SCOPE_SAMPLES; /* Analyze only after DMA is stopped. */
 }
 static void pixel(uint8_t *fb,unsigned x,unsigned y)
 {

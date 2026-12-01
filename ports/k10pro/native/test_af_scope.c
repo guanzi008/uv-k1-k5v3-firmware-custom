@@ -1,22 +1,26 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "af_scope.h"
 #include "k10/frontpanel.h"
+#include "decimal.h"
+#include "channel_display.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 static uint8_t fb[1026];
+char *format_frequency(char *text,uint32_t hz){char *o=format_decimal(text,hz/1000000u);*o++='.';return format_number(o,hz%1000000u/10u,5);}
 void frontpanel_draw_text(uint8_t *f,unsigned p,const char *s,bool inv)
 {(void)f;(void)s;(void)inv;assert(p<8);}
 static void tone(struct af_scope *s,unsigned hz,int bias)
 {
     int16_t data[96];
     s->count=0;
-    for(unsigned b=0;b<4;++b){
+    for(unsigned b=0;b<5;++b){
         for(unsigned i=0;i<96;++i)data[i]=(int16_t)(bias+12000*sin(6.283185307179586*hz*(96*b+i)/8000.0));
-        assert(af_scope_push(s,data,96)==(b==3));
+        assert(af_scope_push(s,data,96)==(b==4));
     }
+    af_scope_analyze(s);
 }
 int main(void)
 {
@@ -38,8 +42,8 @@ int main(void)
     }
     af_scope_reset(&s);
     int16_t dc[96];for(unsigned i=0;i<96;++i)dc[i]=1234;
-    for(unsigned b=0;b<4;++b)assert(af_scope_push(&s,dc,96)==(b==3));
-    assert(!s.hz&&!s.pp);
+    for(unsigned b=0;b<5;++b)assert(af_scope_push(&s,dc,96)==(b==4));
+    af_scope_analyze(&s);assert(!s.hz&&!s.pp);
     assert(!af_scope_push(&s,dc,1));
     puts("AF scope: 24 tone frequencies, 3 timebases, both edges, DC and framebuffer guards passed");
     return 0;

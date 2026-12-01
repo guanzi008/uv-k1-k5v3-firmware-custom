@@ -1,0 +1,56 @@
+name: K10 Pro native V7 integration
+on:
+  push:
+    branches: [k10pro]
+    paths:
+      - 'ports/k10pro/native/**'
+      - '.github/workflows/k10pro-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        frontend: [si4732, bk1080]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: guanzi008/uv-k10pro-firmware
+          ref: 0ab1d083bbca2935658a2b4cb2e93dbf697e6094
+          path: v7-source
+          persist-credentials: false
+      - name: Install Arm tools and V7 replay dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+          python3 -m pip install -r v7-source/v7/requirements.txt
+      - name: Stage pinned V7 and integrate native AF Scope
+        run: python3 ports/k10pro/native/prepare_v7.py --source v7-source --dest build/native-stage
+      - name: Test the scope algorithm with host PCM fixtures
+        working-directory: build/native-stage/v7
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -DK10_FEATURE_WX=1 -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_scope.c src/af_scope.c src/decimal.c -lm -o /tmp/k10-af-test
+          /tmp/k10-af-test
+      - name: Build and verify native receiver profile
+        working-directory: build/native-stage/v7
+        run: |
+          set -eu
+          bk=0
+          if [ '${{ matrix.frontend }}' = bk1080 ]; then bk=1; fi
+          make -j2 arm test BUILD=/tmp/k10-native BK1080="$bk" FT8=0 DOPPLER=0 APRS=0 AF_SCOPE=1
+          arm-none-eabi-objcopy -O binary /tmp/k10-native/k10pro-v7.elf /tmp/k10-native/native.raw
+          mkdir -p ../../native-report
+          python3 tools/verify_image.py /tmp/k10-native/native.raw > ../../native-report/image.json
+          python3 tools/replay_af_scope.py /tmp/k10-native/k10pro-v7.elf --output ../../native-report/af-scope.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-v7-${{ matrix.frontend }}-verification
+          path: build/native-report/*.json
+          if-no-files-found: error
