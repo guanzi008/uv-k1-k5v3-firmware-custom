@@ -1,4 +1,4 @@
-# K10 Pro native V7 integration / P3
+# K10 Pro native V7 integration / P4
 
 This is the native K10 target in the F4HWN fork. It does not replace the isolated P1 diagnostic or modify the original research repository. V7 is the hardware and native UI baseline, not a claim that every F4HWN overlay now works.
 
@@ -34,7 +34,7 @@ MENU cycles Scope → Spectro → Sonogram → Scope. Spectro shows current digi
 
 ## Download-mode contract
 
-[Mandatory BL and power-switch rules](../BOOT-CONTRACT.md). The P3 identifier K10F4P3 is intentionally not an official version. No accepted BL version is assumed. The staged default CPS target refuses to package without explicit experimental opt-in, and CI emits only reports. The read-only boot contract verifier checks actual raw/ELF layout, stack, project tag and linked PB7 services. No BL, identity-page, option-byte or external NOR modifications are performed by the new feature.
+[Mandatory BL and power-switch rules](../BOOT-CONTRACT.md). The P3 identifier K10F4P4 is intentionally not an official version. No accepted BL version is assumed. The staged default CPS target refuses to package without explicit experimental opt-in, and CI emits reports and explicitly labeled application-only development artifacts, not CPS release containers. The read-only boot contract verifier checks actual raw/ELF layout, stack, project tag and linked PB7 services. No BL, identity-page, option-byte or external NOR modifications are performed by the new feature.
 
 ## Build
 
@@ -49,10 +49,18 @@ Use a fresh staging directory; no writes are made to the original V7 checkout. T
     make arm test AF_SCOPE=1 BK1080=0 FT8=0 DOPPLER=0 APRS=0 BUILD=/tmp/k10-scope
     make arm test AF_SCOPE=1 BK1080=0 FT8=1 DOPPLER=0 APRS=0 BUILD=/tmp/k10-scope-ft8
 
-BK1080=1 selects the BK1080 board. SI4732 is the other configuration. AF_SCOPE=0 removes the scope logic; existing V7 feature switches remain available. Full combinations may exceed the unchanged V7 Flash/RAM limits. Do not enlarge those bounds just to make a build fit. CI exercises the selected profiles; it publishes verification JSON only, no upgrade images. A V7 package being parsed by a PC tool is not a successful BL or cold boot.
+BK1080=1 selects the BK1080 board. SI4732 is the other configuration. AF_SCOPE=0 removes the scope logic; existing V7 feature switches remain available. Full combinations may exceed the unchanged V7 Flash/RAM limits. Do not enlarge those bounds just to make a build fit. CI exercises the selected profiles; verification JSON and application-only raw/ELF debug artifacts are uploaded after checks. No CPS upgrade image is published. A V7 package being parsed by a PC tool is not a successful BL or cold boot.
 
 ## Verification
 
 [First dual-board native run](https://github.com/guanzi008/uv-k1-k5v3-firmware-custom/actions/runs/46559828488) passed: 24 synthetic steady tone frequencies, all 3 timebases and both edges, DC and framebuffer bounds, native Thumb receiver/DMA replay including capture stop, hold, overrun retry and exit. This run compiled with FT8=DOPPLER=APRS=0. Size output: 87600 text + 24 data bytes (Si4732), 83080 text + 24 data bytes (BK1080). The extended workflow separately tests the FT8-enabled profile and the MENU/#/PTT path; see actual workflow results. No RF hardware test, live audio measurement, actual bootloader acceptance, or external Flash update was performed.
 
 More native app ports should share V7 acquisition ownership and its storage format. Do not install the K1/K5 V3 .app overlay, multiboot allocator or settings writer at unverified K10 NOR locations. Keep the 4 MiB physical density, observed host limit, and allocated resource regions distinct.
+
+## P4 Chinese resource compatibility and development build
+
+V6 full font is the owner-selected default resource, factory ZK is a recovery reference. Both use the original 0x50000..0xA4FFF interval (348160 bytes). They are external NOR resources, not MCU program data. Runtime detection uses the installed font's original identification slot; V6 uses 12 columns, factory 13 columns, and unknown fonts 16. P4 guards invalid/truncated GB2312 pairs, rejects a two-page draw at page 7, and uses a temporary ASCII buffer so failed NOR reads cannot leak partial data into the LCD. Both actual owner-supplied resources were tested locally using the same C renderer and a mocked NOR: 7445 GB2312 and 94 ASCII per profile, every rendered glyph preserved all original ink pixels. Linked Thumb CI separately tests synthetic glyphs, name scrolling and read-failure behavior.
+
+[Resource manifest and local verification](resources/README.md). The source repository records exact hashes and mapping, not the binary ZK payload. They must remain separate from the firmware build and device-specific backups. Do not automatically write either ZK when updating the MCU application.
+
+The additional ft8-aprs matrix profile requests APRS=1, FT8=1, DOPPLER=0, AF_SCOPE=1. The existing scope and ft8 profiles remain available for both frontends. The V7 linker and boot contract are not expanded to fit features. Actual successful build artifacts are under Actions, labeled development, with SHA256SUMS and boot-contract.json. These are not accepted-version CPS packages; no physical acceptance is claimed.

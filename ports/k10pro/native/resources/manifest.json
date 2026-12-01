@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "board": "UV-K10 Pro Chinese 8.01.49 resource layout",
+  "preferred": "v6",
+  "backup": "factory",
+  "base": 327680,
+  "length": 348160,
+  "end_exclusive": 675840,
+  "source": "Owner supplied exact ZK samples, inspected offline 2026-12-01. Binary resources are not included in this source tree.",
+  "gb2312_base": 355328,
+  "ascii_base": 353024,
+  "anchor_address": 616994,
+  "ssb_patch": {
+    "base": 655360,
+    "length": 15832,
+    "sha256": "343076b9e4726056e8db469834f2610e5683095bf19b41674eb5d5bf0fa3dc9f"
+  },
+  "profiles": {
+    "v6": {
+      "filename": "K10PRO_CHI_8.01.49_v6_全字库.ZK",
+      "sha256": "81ac26d234ea73d2ccadf2e1e02840e3b840e1b8a94d07476bf98f652680e882",
+      "anchor": "80f098f08080d0b0",
+      "columns": 12,
+      "first_column": 2,
+      "shift": 1,
+      "gb2312": 7445,
+      "ascii": 94,
+      "ink_pixels": 379822,
+      "bbox": [
+        2,
+        2,
+        13,
+        13
+      ]
+    },
+    "factory": {
+      "filename": "K10PRO_CHI_8.01.49_原厂资源.ZK",
+      "sha256": "824f14f59434086eb2db82c6ac2e0fa5e83c4a03c320bd9349316af1f056ebb4",
+      "anchor": "c07c54d6547cc048",
+      "columns": 13,
+      "first_column": 2,
+      "shift": 0,
+      "gb2312": 7445,
+      "ascii": 94,
+      "ink_pixels": 466107,
+      "bbox": [
+        2,
+        1,
+        14,
+        14
+      ]
+    }
+  },
+  "difference": {
+    "bytes": 171098,
+    "first_address": 353026,
+    "last_address": 671819,
+    "affected_4k_sectors": 64
+  },
+  "validation": {
+    "host_renderer_actual_files": {
+      "profiles": 2,
+      "gb2312_per_profile": 7445,
+      "ascii_per_profile": 94,
+      "pixel_exact": true,
+      "malformed_sequences": true,
+      "page_bounds": true,
+      "partial_read_failure": true
+    },
+    "scope": "Offline host renderer using mocked NOR; physical LCD not tested."
+  }
+}

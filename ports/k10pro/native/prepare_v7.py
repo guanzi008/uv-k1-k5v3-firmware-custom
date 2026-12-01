@@ -34,10 +34,12 @@ def stage(source,dest):
                     ("af_spectro.h","include/af_spectro.h"),("af_spectro.c","src/af_spectro.c"),
                     ("test_af_spectro.c","tests/test_af_spectro.c"),
                     ("boot_contract.py","tools/boot_contract.py"),
+                    ("channel_display.c","src/channel_display.c"),
+                    ("replay_fonts.py","tools/replay_fonts.py"),
                     ("test_af_scope.c","tests/test_af_scope.c"),("replay_af_scope.py","tools/replay_af_scope.py")):
         shutil.copyfile(HERE/src,v/dst)
     def rep(path,old,new):edit(v,path,old,new)
-    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P3\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
+    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P4\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
     rep("Makefile","DEFINES += -DK10_FEATURE_BK1080=$(BK1080)","DEFINES += -DK10_FEATURE_BK1080=$(BK1080) -DK10_FEATURE_AF_SCOPE=$(AF_SCOPE)")
     rep("Makefile","DSP =\n","DSP =\nifeq ($(AF_SCOPE),1)\nDSP += src/af_scope.c\nendif\n")
     # AF Scope depends on the native drawing and formatter functions. Keep
@@ -236,7 +238,7 @@ cps:
 endif
 """)
     shutil.copyfile(HERE.parent/"BOOT-CONTRACT.md",v/"BOOT-CONTRACT.md")
-    print(f"V7 {REV} staged at {v}; AF Scope/Spectro and boot contract applied")
+    print(f"V7 {REV} staged at {v}; AF Scope/Spectro, dual font rendering and boot contract applied")
     return v
 
 if __name__=="__main__":
