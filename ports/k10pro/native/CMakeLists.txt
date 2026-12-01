@@ -7,16 +7,17 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_program(K10PRO_MAKE NAMES gmake make REQUIRED)
 set(K10PRO_V7_SOURCE "" CACHE PATH "Existing V7 checkout at the revision pinned by prepare_v7.py")
-set(K10PRO_FRONTEND "si4732" CACHE STRING "K10 broadcast frontend: si4732 or bk1080")
-set_property(CACHE K10PRO_FRONTEND PROPERTY STRINGS si4732 bk1080)
-set(K10PRO_PROFILE "ft8" CACHE STRING "K10 feature profile: scope, ft8, or ft8-aprs")
+set(K10PRO_FRONTEND "combined" CACHE STRING "K10 Pro combined radios; si4732/bk1080 are regression-only configurations")
+set_property(CACHE K10PRO_FRONTEND PROPERTY STRINGS combined si4732 bk1080)
+set(K10PRO_PROFILE "ft8-aprs" CACHE STRING "K10 feature profile: scope, ft8, or ft8-aprs")
 set_property(CACHE K10PRO_PROFILE PROPERTY STRINGS scope ft8 ft8-aprs)
+set(K10PRO_CPS_VERSION "8.01.F4P6" CACHE STRING "Explicit CPS container version; does not change the application tag")
 set(K10PRO_CROSS_COMPILE "arm-none-eabi-" CACHE STRING "GNU Arm toolchain prefix, optionally an absolute path")
 set(K10PRO_HOST_CC "cc" CACHE STRING "Native C compiler for host tests")
 set(K10PRO_JOBS "2" CACHE STRING "Parallel jobs for the staged GNU Make build")
 
-if(NOT K10PRO_FRONTEND MATCHES "^(si4732|bk1080)$")
-    message(FATAL_ERROR "K10PRO_FRONTEND must be si4732 or bk1080")
+if(NOT K10PRO_FRONTEND MATCHES "^(combined|si4732|bk1080)$")
+    message(FATAL_ERROR "K10PRO_FRONTEND must be combined, si4732, or bk1080")
 endif()
 if(NOT K10PRO_PROFILE MATCHES "^(scope|ft8|ft8-aprs)$")
     message(FATAL_ERROR "K10PRO_PROFILE must be scope, ft8, or ft8-aprs")
@@ -46,6 +47,7 @@ set(_k10_args
     --build-root "${CMAKE_CURRENT_BINARY_DIR}"
     --frontend "${K10PRO_FRONTEND}"
     --profile "${K10PRO_PROFILE}"
+    --cps-version "${K10PRO_CPS_VERSION}"
     --make "${K10PRO_MAKE}"
     --host-cc "${K10PRO_HOST_CC}"
     --cross-compile "${K10PRO_CROSS_COMPILE}"
@@ -69,6 +71,12 @@ add_custom_target(k10pro_firmware ALL
     COMMENT "Building and verifying K10 application RAW/ELF (no CPS package)"
     USES_TERMINAL VERBATIM
 )
+add_custom_target(k10pro_cps
+    COMMAND "${Python3_EXECUTABLE}" -B "${_k10_runner}" ${_k10_args} --action cps
+    COMMENT "Building verified K10 firmware and explicitly packaging the CPS container"
+    USES_TERMINAL VERBATIM
+)
 message(STATUS "K10 native: ${K10PRO_FRONTEND}, profile ${K10PRO_PROFILE}")
 message(STATUS "Host-only targets: k10pro_stage, k10pro_host_tests (no Arm compiler needed)")
 message(STATUS "RAW/ELF output after verification: ${CMAKE_CURRENT_BINARY_DIR}/artifacts/${K10PRO_FRONTEND}-${K10PRO_PROFILE}")
+message(STATUS "Explicit CPS target: k10pro_cps (container ${K10PRO_CPS_VERSION}; application tag unchanged)")

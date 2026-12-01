@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tarfile
 from integrate_channelbook import integrate as integrate_channelbook
+from integrate_broadcast import integrate as integrate_broadcast
 
 REV="ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f"
 HERE=Path(__file__).resolve().parent
@@ -37,10 +38,11 @@ def stage(source,dest):
                     ("boot_contract.py","tools/boot_contract.py"),
                     ("channel_display.c","src/channel_display.c"),
                     ("replay_fonts.py","tools/replay_fonts.py"),
+                    ("replay_broadcast_combined.py","tools/replay_broadcast_combined.py"),
                     ("test_af_scope.c","tests/test_af_scope.c"),("replay_af_scope.py","tools/replay_af_scope.py")):
         shutil.copyfile(HERE/src,v/dst)
     def rep(path,old,new):edit(v,path,old,new)
-    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P5\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
+    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P6\nCPS_VERSION ?= 8.01.F4P6\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
     rep("Makefile","DEFINES += -DK10_FEATURE_BK1080=$(BK1080)","DEFINES += -DK10_FEATURE_BK1080=$(BK1080) -DK10_FEATURE_AF_SCOPE=$(AF_SCOPE)")
     rep("Makefile","DSP =\n","DSP =\nifeq ($(AF_SCOPE),1)\nDSP += src/af_scope.c\nendif\n")
     # AF Scope depends on the native drawing and formatter functions. Keep
@@ -229,8 +231,11 @@ bool receiver_active(void)
 #endif
             (panel_redraw(now) || shown_lock != key_lock_active())) {""")
     integrate_channelbook(v, rep)
-    # Never silently choose an official numeric version to pass a resident BL.
-    # Explicit research-only package opt-in; CI deliberately emits reports only.
+    integrate_broadcast(v, rep)
+    # The owner explicitly requested a stock-CPS-format package. Keep the
+    # custom application identity separate from its 8.01-family container tag.
+    # This target packages local files only and never programs a radio.
+    rep("Makefile", "--version $(FW_VERSION) --force", "--version $(CPS_VERSION) --force")
     rep("Makefile","cps: $(CPS)\n","""ifeq ($(EXPERIMENTAL_CONTAINER),1)
 cps: $(CPS)
 else
@@ -240,7 +245,7 @@ cps:
 endif
 """)
     shutil.copyfile(HERE.parent/"BOOT-CONTRACT.md",v/"BOOT-CONTRACT.md")
-    print(f"V7 {REV} staged at {v}; native ChannelBook, AF Scope/Spectro, dual fonts and boot contract applied")
+    print(f"V7 {REV} staged at {v}; K10 coexisting broadcast receivers, ChannelBook, AF Scope/Spectro, V6 fonts and PB7 boot contract applied")
     return v
 
 if __name__=="__main__":

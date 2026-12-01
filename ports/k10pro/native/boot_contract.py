@@ -59,8 +59,9 @@ def inspect(raw_path, elf_path):
                 "normal_cps_erases":"0x08002000..0x0801ffff",
                 "observed_admission":{"8.01.49":True,"8.02.16":False,"K10V7":False}},
             "pb7_services_linked":True,"prefix_matches_reference":version[:4]=="8.01",
+            "prefix_scope":"Internal application tag only; CPS container identity is checked separately in cps.json.",
             "release_approved":False,"physical_boot":False,
-            "warning":"Structural verification only. BL 8.01.10 normal prefix differs from experimental tag. Do not offer as a validated CPS release."}
+            "warning":"Application layout and linked services only. CPS format checks and the 8.01-family container tag do not establish physical boot or upgrade validation."}
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("raw",type=Path);p.add_argument("elf",type=Path)

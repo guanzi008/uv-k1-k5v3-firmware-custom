@@ -1,6 +1,6 @@
-# K10 Pro native V7 integration / P5
+# K10 Pro native V7 integration / P6
 
-This is the native K10 target in the F4HWN fork. It is the default root CMake target and includes native adaptations of F4HWN ChannelBook, AF Scope and AF Spectro. It does not modify the original research repository. V7 is the hardware and native UI baseline, not a claim that every F4HWN overlay now works. The isolated P1 diagnostic remains available separately.
+This is the native K10 Pro product target in the F4HWN fork. The owner-confirmed target has **BK1080 and Si4732 together**, so the default builds both receivers into one firmware and one stock-CPS-format package. See the [hardware contract and source records](HARDWARE-CONTRACT.md). It includes K10-native adaptations of F4HWN ChannelBook, AF Scope and AF Spectro. The pinned V7 supplies K10 hardware/UI interfaces; legacy K1/K5 pin maps, settings and overlay loaders are not used by this target. The original research checkout stays unchanged. The isolated P1 diagnostic remains historical.
 
 Source is pinned to [uv-k10pro-firmware@ebbd2104](https://github.com/guanzi008/uv-k10pro-firmware/tree/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/v7). The v7 snapshot itself names developer source 05cd999b65af972f357130a9170ffa663969ec67 and uses Chinese stock 8.01.49 (decoded SHA-256 5f548e8be22ae5547e542a571dc3acfb164f77772abc9222db34072bcdec42d3). The earlier P1 English 8.02.16 evidence remains separate. Source staging uses git archive of the exact commit, verifies each edit anchor, copies only the integration files, and never modifies the source checkout. V7 licenses are preserved in the staged tree. AF Scope's adapted period/trigger logic derives from Armel F4HWN's App/apps/afscope/afscope_app.c, Apache-2.0. No vendor firmware, ZK or Si47xx patch is bundled by this integration.
 
@@ -10,7 +10,7 @@ Source is pinned to [uv-k10pro-firmware@ebbd2104](https://github.com/guanzi008/u
 |---|---|
 | BK4829 | PF5/PF6/PF9, ID 0x4829, REG38/39 frequency in 10 Hz units. Native probe and RX path replace P1's read-only diagnostic, use V7's frequency validation and receiver gate. |
 | Speaker | PA6 and REG33 routing are mapped by V7; no legacy GPIO initializer. |
-| Broadcast | BK1080 and Si4732 are separate build frontends on PB8/PB9; BK1080 ID 0x1080, not the K1 I2C wiring. |
+| Broadcast | BK1080 and Si4732 coexist on PB8/PB9 using different device addresses. BK1080 (ID 0x1080) serves ordinary FM; Si4732 retains FM spectrum and LW/MW/SW/AM/SSB. One K10-specific arbiter switches their audio ownership. |
 | Si4732 SSB | V7 reads existing NOR patch at 0xA0000, checks integrity and supports AM/LSB/USB. No patch embedded. |
 | ADC | PB1 ADC_IN9, TIM15/DMA1 channel 1, 96 samples/half. V7 intentionally chooses nominal 8 kHz, not the conditional English-stock 9.6 kHz estimate. No PA4/DAC setup. |
 | GNSS | V7 USART1 PA10 RX, PA9 AF1 when sending module configuration; REG33 bit 0 module control. |
@@ -20,7 +20,7 @@ Source is pinned to [uv-k10pro-firmware@ebbd2104](https://github.com/guanzi008/u
 
 ## PB7 power switch
 
-The pinned V7 startup and foreground loop include PB7 handling in every profile. SysTick latches a stable OFF transition. The foreground finishes storage activity, drops the PA if transmitting, and requests system reset. The resident BL handles wake and PTT sampling. CI replays the linked path for both frontends and both receiver profiles. [Implementation and integration requirements](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
+The pinned K10 startup and foreground loop include PB7 handling in every profile. SysTick latches a stable OFF transition. The foreground finishes storage activity, drops the PA if transmitting, stops owned acquisition, and requests system reset. The resident BL handles wake and PTT sampling. This preserves the intended upgrade path: switch off, hold PTT while switching on, then use the stock CPS upgrade function. CI checks the linked reset path; physical re-entry remains a separate device check. [Implementation and integration requirements](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
 
 ## Native AF Scope / AF Spectro
 
@@ -34,7 +34,7 @@ MENU cycles Scope → Spectro → Sonogram → Scope. Spectro shows current digi
 
 ## Download-mode contract
 
-[Mandatory BL and power-switch rules](../BOOT-CONTRACT.md). The identifier K10F4P5 is intentionally not an official version. No accepted BL version is assumed. The staged default CPS target refuses to package without explicit experimental opt-in, and CI emits reports and explicitly labeled application-only development artifacts, not CPS release containers. The read-only boot contract verifier checks actual raw/ELF layout, stack, project tag and linked PB7 services. No BL, identity-page, option-byte or external NOR modifications are performed by the new feature.
+[BL and power-switch rules](../BOOT-CONTRACT.md). The user explicitly requested a stock-CPS-format package. `k10pro_cps` validates the linked application, then packages its unchanged bytes with container identifier `8.01.F4P6`; the internal application tag remains `K10F4P6`. The `8.01` prefix follows the documented Chinese BL family check and the suffix identifies this custom firmware. The round-trip and CRC checks establish the file format, not a physical upgrade. The read-only boot verifier retains the application bounds, stack checks and `release_approved=false`. Neither building nor packaging writes to a device, resident BL, identity page or option bytes.
 
 ## Build
 
@@ -45,13 +45,13 @@ git clone https://github.com/guanzi008/uv-k10pro-firmware.git v7-source
 git -C v7-source checkout --detach ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f
 cmake -S . -B build/k10 \
   -DK10PRO_V7_SOURCE="$PWD/v7-source" \
-  -DK10PRO_FRONTEND=si4732 -DK10PRO_PROFILE=ft8-aprs
-cmake --build build/k10 --target k10pro_firmware
+  -DK10PRO_FRONTEND=combined -DK10PRO_PROFILE=ft8-aprs
+cmake --build build/k10 --target k10pro_cps
 ```
 
-`K10PRO_FRONTEND` selects `si4732` or `bk1080`. `K10PRO_PROFILE` selects `scope`, `ft8`, or `ft8-aprs`; all include ChannelBook, AF Scope/Spectro, RF spectrum, CW and WX, with DOPPLER disabled. The default profile is `ft8`. GNU Arm Embedded with newlib-nano and the baseline's `v7/requirements.txt` are required for firmware verification. `K10PRO_CROSS_COMPILE`, `K10PRO_HOST_CC` and `K10PRO_JOBS` select the toolchain prefix, host compiler and parallel jobs.
+The defaults are `K10PRO_FRONTEND=combined` and `K10PRO_PROFILE=ft8-aprs`, including both broadcast chips, ChannelBook, AF Scope/Spectro, RF spectrum, CW, WX, FT8 and APRS, with DOPPLER disabled. The historical `si4732`/`bk1080` values and `scope`/`ft8` profiles remain for driver regression and size analysis, not as two K10 product variants. GNU Arm Embedded with newlib-nano and the baseline's `v7/requirements.txt` are required. `K10PRO_CROSS_COMPILE`, `K10PRO_HOST_CC` and `K10PRO_JOBS` select tools and jobs. `K10PRO_CPS_VERSION` changes only the explicit container field, not the compiled application tag.
 
-`k10pro_stage` and `k10pro_host_tests` can run without an ARM compiler. Changed integration sources create a fresh, content-addressed stage under the CMake build directory; completed prior stages remain intact. After all checks pass, development RAW/ELF, JSON and checksums are in `build/k10/ports/k10pro/native/artifacts/<frontend>-<profile>/`. The root legacy K1/K5 V3 build requires an explicit `K10PRO_ALLOW_LEGACY_BUILD=ON`.
+`k10pro_stage` and `k10pro_host_tests` can run without an ARM compiler. Changed integration sources create a fresh, content-addressed stage; completed prior stages remain intact. `k10pro_firmware` produces RAW/ELF and reports; `k10pro_cps` also produces the explicitly requested upgrade container and verifies byte-exact extraction. The product files are in `build/k10/ports/k10pro/native/artifacts/combined-ft8-aprs/`. The root legacy K1/K5 V3 build remains separately gated by `K10PRO_ALLOW_LEGACY_BUILD=ON` and is not the K10 port.
 
 The lower-level staging entry remains available:
 
@@ -63,10 +63,10 @@ Use a fresh staging directory; no writes are made to the original V7 checkout. T
     git -C v7-source checkout --detach ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f
     python3 ports/k10pro/native/prepare_v7.py --source v7-source --dest build/native-stage
     cd build/native-stage/v7
-    make arm test AF_SCOPE=1 BK1080=0 FT8=0 DOPPLER=0 APRS=0 BUILD=/tmp/k10-scope
-    make arm test AF_SCOPE=1 BK1080=0 FT8=1 DOPPLER=0 APRS=0 BUILD=/tmp/k10-scope-ft8
+    make arm test AF_SCOPE=1 BK1080=1 SI4732=1 FT8=1 DOPPLER=0 APRS=1 BUILD=build/k10-combined
+    make cps EXPERIMENTAL_CONTAINER=1 CPS_VERSION=8.01.F4P6 AF_SCOPE=1 BK1080=1 SI4732=1 FT8=1 DOPPLER=0 APRS=1 BUILD=build/k10-combined
 
-BK1080=1 selects the BK1080 board. SI4732 is the other configuration. AF_SCOPE=0 removes the scope logic and CHANNEL_BOOK=0 removes ChannelBook; existing V7 feature switches remain available. Full combinations may exceed the unchanged V7 Flash/RAM limits. Do not enlarge those bounds just to make a build fit. CI exercises the selected profiles through the root CMake entry; verification JSON and application-only raw/ELF debug artifacts are uploaded after checks. No CPS upgrade image is published. A V7 package being parsed by a PC tool is not a successful BL or cold boot.
+The integration removes the old mutual-exclusion build error only after replacing the FM backend and shared-state logic with K10 coexistence handling. `AF_SCOPE=0` removes scope logic and `CHANNEL_BOOK=0` removes ChannelBook. Do not enlarge the V7 Flash/RAM bounds to fit features. CI exercises six historical single-chip regression configurations plus the combined product configuration; only the combined job publishes the K10 CPS artifact. Successful file parsing is distinct from successful device upgrade and cold boot.
 
 ## Verification
 
@@ -80,7 +80,7 @@ V6 full font is the owner-selected default resource, factory ZK is a recovery re
 
 [Resource manifest and local verification](resources/README.md). The source repository records exact hashes and mapping, not the binary ZK payload. They must remain separate from the firmware build and device-specific backups. Do not automatically write either ZK when updating the MCU application.
 
-The additional ft8-aprs matrix profile requests APRS=1, FT8=1, DOPPLER=0, AF_SCOPE=1. The existing scope and ft8 profiles remain available for both frontends. The V7 linker and boot contract are not expanded to fit features. Actual successful build artifacts are under Actions, labeled development, with SHA256SUMS and boot-contract.json. These are not accepted-version CPS packages; no physical acceptance is claimed.
+The ft8-aprs profile requests APRS=1, FT8=1, DOPPLER=0, AF_SCOPE=1. P6 combines both broadcast drivers in this product profile, retaining the original linker and stack bounds. Current artifact availability and successful checks must be read from the corresponding Actions run. CPS packaging records its version and byte-exact RAW extraction separately from the boot contract; physical acceptance is not implied.
 
 ## P5 native ChannelBook / 信道目录
 

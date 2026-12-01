@@ -12,6 +12,7 @@ permissions:
   contents: read
 jobs:
   verify:
+    name: ${{ matrix.frontend == 'combined' && 'K10 Pro integrated CPS' || format('Regression {0} / {1}', matrix.frontend, matrix.profile) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
@@ -19,6 +20,9 @@ jobs:
       matrix:
         frontend: [si4732, bk1080]
         profile: [scope, ft8, ft8-aprs]
+        include:
+          - frontend: combined
+            profile: ft8-aprs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,10 +46,15 @@ jobs:
           -DK10PRO_PROFILE=${{ matrix.profile }}
           -DK10PRO_JOBS=2
       - name: Build and verify native K10 firmware
+        if: matrix.frontend != 'combined'
         run: cmake --build build/k10 --target k10pro_firmware
+      - name: Build and verify the combined K10 CPS package
+        if: matrix.frontend == 'combined'
+        run: cmake --build build/k10 --target k10pro_cps
       - uses: actions/upload-artifact@v4
+        if: matrix.frontend == 'combined'
         with:
-          name: K10F4P5-${{ matrix.frontend }}-${{ matrix.profile }}-development
+          name: K10PRO-K10F4P6-CPS
           path: build/k10/ports/k10pro/native/artifacts/${{ matrix.frontend }}-${{ matrix.profile }}/
           if-no-files-found: error
           retention-days: 30

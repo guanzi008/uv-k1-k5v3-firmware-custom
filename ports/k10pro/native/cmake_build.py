@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Offline CMake driver for the pinned K10 V7 build; never flashes or packs CPS."""
+"""Offline K10 V7 build driver; CPS packaging is explicit and never flashes a device."""
 import argparse
 import hashlib
 import importlib.util
@@ -95,8 +95,8 @@ def make_arguments(args, output):
     return [
         f"BUILD={output}", f"HOST_CC={args.host_cc}", f"PYTHON={sys.executable}",
         f"CROSS_COMPILE={args.cross_compile}",
-        f"BK1080={int(args.frontend == 'bk1080')}",
-        f"SI4732={int(args.frontend == 'si4732')}",
+        f"BK1080={int(args.frontend in ('combined', 'bk1080'))}",
+        f"SI4732={int(args.frontend in ('combined', 'si4732'))}",
         f"FT8={int(args.profile != 'scope')}", f"APRS={int(args.profile == 'ft8-aprs')}",
         "DOPPLER=0", "AF_SCOPE=1", "CHANNEL_BOOK=1", "BK_SPECTRUM=1", "CW=1", "WX=1", "KEYPAD=1",
         "EXPERIMENTAL_CONTAINER=0",
@@ -139,7 +139,8 @@ def firmware(args, staged, output, fingerprint):
     reports = output / "reports"
     reports.mkdir(exist_ok=True)
     python = [sys.executable, "-B"]
-    features = ["BK_SPECTRUM", "CW", "WX", args.frontend.upper()]
+    features = ["BK_SPECTRUM", "CW", "WX"]
+    features += ["SI4732", "BK1080"] if args.frontend == "combined" else [args.frontend.upper()]
     if args.profile != "scope":
         features.append("FT8")
     if args.profile == "ft8-aprs":
@@ -150,17 +151,45 @@ def firmware(args, staged, output, fingerprint):
         ("pb7-power-switch", ["tools/replay_power_switch.py", str(elf), "--features", *features]),
     ]:
         run([*python, *command], cwd=staged, report=reports / (name + ".json"))
-    for name, script, extra in [
+    replays = [
         ("af-scope", "replay_af_scope.py", ["--features", *features]),
         ("fonts", "replay_fonts.py", []),
         ("channelbook", "replay_channelbook.py", ["--features", *features]),
-    ]:
+    ]
+    if args.frontend == "combined":
+        replays.append(("broadcast-combined", "replay_broadcast_combined.py", ["--features", *features]))
+    for name, script, extra in replays:
         run([*python, "tools/" + script, str(elf), "--output",
              str(reports / (name + ".json")), *extra], cwd=staged)
+    boot_report = json.loads((reports / "boot-contract.json").read_text(encoding="utf-8"))
+    application_tag = boot_report["application_tag"]
+    published = {"k10pro.raw.bin": raw, "k10pro.elf": elf}
+    if args.action == "cps":
+        # The CPS transport identity and application identity are separate.
+        # Passing FW_VERSION to Make would also rebuild the application tag,
+        # so package the already-verified raw bytes with the explicit field.
+        package_name = f"{application_tag}-{args.frontend}-{args.profile}-CPS.bin"
+        package = output / package_name
+        run([*python, "tools/fwtool.py", "pack", str(raw), str(package),
+             "--version", args.cps_version, "--force"], cwd=staged,
+            report=reports / "cps.json")
+        unpacked = output / "cps-roundtrip.raw.bin"
+        run([*python, "tools/fwtool.py", "unpack", str(package), str(unpacked), "--force"],
+            cwd=staged, report=reports / "cps-roundtrip.json")
+        package_report = json.loads((reports / "cps.json").read_text(encoding="utf-8"))
+        if (unpacked.read_bytes() != raw.read_bytes() or
+                package_report["version"] != args.cps_version or
+                not package_report["fits_project_flash_limit"]):
+            raise ValueError("CPS round-trip, version, or flash-boundary check failed")
+        published[package_name] = package
     destination = args.build_root / "artifacts" / f"{args.frontend}-{args.profile}"
     destination.mkdir(parents=True, exist_ok=True)
-    published = {"k10pro.raw.bin": raw, "k10pro.elf": elf}
-    published.update({p.name: p for p in reports.glob("*.json")})
+    report_names = ["image", "boot-contract", "pb7-power-switch", "af-scope", "fonts", "channelbook"]
+    if args.frontend == "combined":
+        report_names.append("broadcast-combined")
+    if args.action == "cps":
+        report_names += ["cps", "cps-roundtrip"]
+    published.update({name + ".json": reports / (name + ".json") for name in report_names})
     hashes = {}
     for name, source in sorted(published.items()):
         shutil.copyfile(source, destination / name)
@@ -168,22 +197,31 @@ def firmware(args, staged, output, fingerprint):
     manifest = {
         "baseline": prepare_v7.REV, "integration_sha256": fingerprint,
         "frontend": args.frontend, "profile": args.profile,
+        "application_tag": application_tag,
         "features": features + ["AF_SCOPE", "CHANNEL_BOOK"], "files": hashes,
-        "cps_package": False, "physical_boot_validated": False,
+        "cps_package": args.action == "cps",
+        "container_version": args.cps_version if args.action == "cps" else None,
+        "physical_boot_validated": False,
     }
     (destination / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (destination / "SHA256SUMS").write_text(
         "".join(f"{checksum}  {name}\n" for name, checksum in hashes.items()), encoding="ascii")
-    print(f"Verified development RAW/ELF: {destination}\nNo CPS package or physical boot validation.")
+    print(f"Verified development artifacts: {destination}")
+    if args.action == "cps":
+        print(f"CPS container {args.cps_version}; application tag {application_tag}; byte-exact round-trip passed.")
+    else:
+        print("No CPS package generated by this target.")
+    print("Physical boot validation is not established by these build checks.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=["check-source", "stage", "host-test", "firmware"], required=True)
+    parser.add_argument("--action", choices=["check-source", "stage", "host-test", "firmware", "cps"], required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--build-root", type=Path)
-    parser.add_argument("--frontend", choices=["si4732", "bk1080"], default="si4732")
-    parser.add_argument("--profile", choices=["scope", "ft8", "ft8-aprs"], default="ft8")
+    parser.add_argument("--frontend", choices=["combined", "si4732", "bk1080"], default="combined")
+    parser.add_argument("--profile", choices=["scope", "ft8", "ft8-aprs"], default="ft8-aprs")
+    parser.add_argument("--cps-version", default="8.01.F4P6")
     parser.add_argument("--make", default="make")
     parser.add_argument("--host-cc", default="cc")
     parser.add_argument("--cross-compile", default="arm-none-eabi-")
@@ -204,13 +242,20 @@ def main():
         if (args.build_root in (HERE, HERE.parents[2], args.source) or
                 HERE in args.build_root.parents or args.source in args.build_root.parents):
             raise ValueError("build-root must not be the native source directory or inside the V7 checkout")
-        if args.action == "firmware":
+        if args.action == "cps":
+            if args.frontend != "combined":
+                raise ValueError("CPS delivery requires the combined K10 Pro radios; single-radio configurations are regression-only")
+            version = args.cps_version
+            if not 1 <= len(version) <= 15 or any(not 0x20 <= ord(c) <= 0x7e for c in version):
+                raise ValueError("CPS version must be 1..15 printable ASCII characters")
+        if args.action in ("firmware", "cps"):
             firmware_requirements(args)
         staged, fingerprint = stage(args.source, args.build_root)
         print(f"Native stage: {staged}", flush=True)
         if args.action == "stage":
             return 0
-        output = args.build_root / args.action / f"{args.frontend}-{args.profile}" / fingerprint
+        build_kind = "host-test" if args.action == "host-test" else "firmware"
+        output = args.build_root / build_kind / f"{args.frontend}-{args.profile}" / fingerprint
         if args.action == "host-test":
             host_tests(args, staged, output)
         else:
