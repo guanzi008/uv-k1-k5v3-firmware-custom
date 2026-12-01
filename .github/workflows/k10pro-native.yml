@@ -4,6 +4,7 @@ on:
     branches: [k10pro]
     paths:
       - 'ports/k10pro/native/**'
+      - 'ports/k10pro/BOOT-CONTRACT.md'
       - '.github/workflows/k10pro-native.yml'
   workflow_dispatch:
 permissions:
@@ -37,8 +38,10 @@ jobs:
       - name: Test the scope algorithm with host PCM fixtures
         working-directory: build/native-stage/v7
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -DK10_FEATURE_WX=1 -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_scope.c src/af_scope.c src/decimal.c -lm -o /tmp/k10-af-test
+          cc -std=c11 -Wall -Wextra -Werror -DK10_FEATURE_WX=1 -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_scope.c src/af_scope.c src/af_spectro.c src/decimal.c -lm -o /tmp/k10-af-test
           /tmp/k10-af-test
+          cc -std=c11 -Wall -Wextra -Werror -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_spectro.c src/af_spectro.c src/decimal.c -lm -o /tmp/k10-spectro-test
+          /tmp/k10-spectro-test
       - name: Build and verify native receiver profile
         working-directory: build/native-stage/v7
         run: |
@@ -54,6 +57,7 @@ jobs:
           arm-none-eabi-objcopy -O binary /tmp/k10-native/k10pro-v7.elf /tmp/k10-native/native.raw
           mkdir -p ../../native-report
           python3 tools/verify_image.py /tmp/k10-native/native.raw > ../../native-report/image.json
+          python3 tools/boot_contract.py /tmp/k10-native/native.raw /tmp/k10-native/k10pro-v7.elf > ../../native-report/boot-contract.json
           python3 tools/replay_power_switch.py /tmp/k10-native/k10pro-v7.elf --features $features > ../../native-report/pb7-power-switch.json
           python3 tools/replay_af_scope.py /tmp/k10-native/k10pro-v7.elf --output ../../native-report/af-scope.json --features $features
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-# K10 Pro native V7 integration / P2
+# K10 Pro native V7 integration / P3
 
 This is the native K10 target in the F4HWN fork. It does not replace the isolated P1 diagnostic or modify the original research repository. V7 is the hardware and native UI baseline, not a claim that every F4HWN overlay now works.
 
@@ -22,11 +22,19 @@ Source is pinned to [uv-k10pro-firmware@ebbd2104](https://github.com/guanzi008/u
 
 The pinned V7 startup and foreground loop include PB7 handling in every profile. SysTick latches a stable OFF transition. The foreground finishes storage activity, drops the PA if transmitting, and requests system reset. The resident BL handles wake and PTT sampling. CI replays the linked path for both frontends and both receiver profiles. [Implementation and integration requirements](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
 
-## New native AF Scope
+## Native AF Scope / AF Spectro
 
 Open MENU then # (short press). The new page receives the active channel with its current AM/FM/USB/CW audio selection and FM bandwidth. It uses V7's existing BK4829 RX configuration, ADC and display services rather than the old overlay ABI. The speaker is muted for capture. Up/down change the timebase, star freezes the displayed result, 4 toggles rising/falling trigger, 0 clears and retries, EXIT stops. Raw PTT exits through V7's existing tool-exit interlock; it is not a remote PTT feature.
 
 Each snapshot captures five consecutive 96-sample PCM blocks at a nominal 8000 Hz (60 ms). The peak/min and interpolated crossing algorithm is adapted from AF Scope. The trace uses 1/2/3 samples per column, 4/8/12 ms per 32-pixel division. The steady tone estimate is restricted to 100–3000 Hz and sufficient signal; PP is in processed PCM counts, not volts or calibrated ADC counts. DMA is stopped before analyzing and rendering; a 250 ms gap permits the synchronous LCD service. In case of timeout/overrun the page displays an error and requires 0 to retry. This is an audio waveform diagnostic, not an RF spectrum, no 19.2/38.4 kHz or unverified FSK/RAW/persistence/tuner functions. Actual analog connection, sampling clock, clipping, display interference and sensitivity need physical measurements.
+
+### AF Spectro and Sonogram (P3)
+
+MENU cycles Scope → Spectro → Sonogram → Scope. Spectro shows current digital spectrum and peak hold, plus a short scrolling history. Sonogram shows 40 rows, newest on top. UP/DOWN changes the 40/60/80 dB digital display range; * freezes and 0 clears; EXIT restores the original channel. 8 kHz PCM, 128-point fixed-point FFT with Hann window, three windows per snapshot, 64 positive-frequency bins (62.5 Hz spacing, no DC bin); first and second separated peaks are bin-center estimates. Neither dBm nor calibrated dBFS, and no protocol identification. This is a reduced native implementation of the F4HWN concept, not full 9.6/19.2/38.4 kHz or Bell 202 twist support. 40-row history uses a four-bit attenuation per bin and monochrome dithering. Capture ownership is shared with Scope; the UI prevents LCD transfer while audio DMA is running. PB7 pending stops owned audio DMA at the foreground reset boundary.
+
+## Download-mode contract
+
+[Mandatory BL and power-switch rules](../BOOT-CONTRACT.md). The P3 identifier K10F4P3 is intentionally not an official version. No accepted BL version is assumed. The staged default CPS target refuses to package without explicit experimental opt-in, and CI emits only reports. The read-only boot contract verifier checks actual raw/ELF layout, stack, project tag and linked PB7 services. No BL, identity-page, option-byte or external NOR modifications are performed by the new feature.
 
 ## Build
 

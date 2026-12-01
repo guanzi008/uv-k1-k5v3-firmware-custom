@@ -5,7 +5,8 @@ import argparse, json, math
 from pathlib import Path
 from replay_arm import Lab, APP_BASE, DMA_ISR
 from replay_panel import PanelModel, VFO_A
-from unicorn.arm_const import UC_ARM_REG_R1
+from replay_power_switch import PowerCycle
+from unicorn.arm_const import UC_ARM_REG_R1, UC_ARM_REG_PC
 MODE=10
 TIM15_CR1=0x40014000
 DMA_CCR1=0x40020008
@@ -42,6 +43,23 @@ class ScopePanel(PanelModel):
         return {"menu_shortcut":True,"ptt_stops_active_dma":True,"held_ptt_no_tx":True,
                 "restored_frequency_hz":self.freq}
 
+def power_audio(elf,features):
+    lab=PowerCycle(elf,set(features))
+    lab.foreground(lab.read32(APP_BASE+4))
+    assert lab.sample([1]) is False
+    ctx=lab.uc.context_save()
+    assert lab.call("receiver_start",MODE,145525000,1,100)==0
+    lab.key(17,110) # spectrum view
+    lab.call("receiver_poll",230)
+    assert lab.read32(TIM15_CR1)&1
+    lab.uc.context_restore(ctx)
+    assert lab.sample([0]*7+[1])
+    assert not lab.reset_requests
+    lab.foreground(lab.uc.reg_read(UC_ARM_REG_PC))
+    assert lab.reset_requests==[0x05FA0004]
+    assert lab.read32(TIM15_CR1)==0 and lab.read32(DMA_CCR1)==0
+    return True
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("elf",type=Path)
@@ -61,6 +79,13 @@ def main():
     frame=lab.frame(190)
     assert sum(x!=0 for x in frame[128:640])>40
     assert lab.call("receiver_refresh_needed")==0
+    lab.key(17,191)
+    spectro=lab.frame(192)
+    assert spectro!=frame and sum(x!=0 for x in spectro[128:640])>10
+    lab.key(17,193)
+    sono=lab.frame(194)
+    assert sono!=spectro
+    lab.key(17,195)
     lab.key(14,200)
     lab.call("receiver_poll",1000)
     assert lab.read32(TIM15_CR1)==0
@@ -84,6 +109,8 @@ def main():
             "nominal_pcm_hz":8000,"capture_stops_before_render":True,"hold":True,
             "overrun_retry":True,"stop_releases_adc":True}
     report["native_panel"]=ScopePanel(a.elf,False,set(a.features)).check()
+    report["spectro_sono_switch"]=True
+    report["pb7_off_on_stops_audio_before_reset"]=power_audio(a.elf,a.features)
     a.output.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report))
 if __name__=="__main__":main()

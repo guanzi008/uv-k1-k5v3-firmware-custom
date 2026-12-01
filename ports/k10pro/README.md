@@ -1,6 +1,6 @@
 # UV-K10 Pro / K8 — F4HWN port P1
 
-**New: [native V7/P2 integration](native/README.md).** Uses the pinned V7 complete receiver and board baseline, with a new F4HWN-derived AF Scope. P1 below remains an isolated diagnostic target, not the V7 firmware.
+**New: [native V7/P3 integration](native/README.md).** Uses the pinned V7 complete receiver and board baseline, with F4HWN-derived AF Scope and AF Spectro. See [mandatory boot/download contract](BOOT-CONTRACT.md). P1 below remains an isolated diagnostic target, not the V7 firmware.
 
 The P1 diagnostic also configures PB7 and services a confirmed OFF transition at its foreground loop boundary. The P2 build inherits the same behavior from the pinned V7 source. [PB7 contract](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
 
