@@ -43,6 +43,7 @@ verify: $(BUILD)/k10pro-port.raw
 	$(PYTHON) research/tools/verify_image.py $< > $(BUILD)/verification.json
 	cat $(BUILD)/verification.json
 	@test -z "$$($(CROSS_COMPILE)nm -u $(BUILD)/k10pro-port.elf)"
+	@$(CROSS_COMPILE)nm --defined-only $(BUILD)/k10pro-port.elf | awk '$$NF == "hal_power_off_pending" {sense=1} $$NF == "hal_system_reset" {reset=1} END {exit !(sense && reset)}'
 test: | $(BUILD)
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG $(INCLUDES) -c bridge.c -o $(BUILD)/host-bridge.o
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG $(INCLUDES) -c rf_gpio.c -o $(BUILD)/host-rf.o

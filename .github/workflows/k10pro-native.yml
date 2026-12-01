@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: guanzi008/uv-k10pro-firmware
-          ref: 0ab1d083bbca2935658a2b4cb2e93dbf697e6094
+          ref: ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f
           path: v7-source
           persist-credentials: false
       - name: Install Arm tools and V7 replay dependencies
@@ -54,6 +54,7 @@ jobs:
           arm-none-eabi-objcopy -O binary /tmp/k10-native/k10pro-v7.elf /tmp/k10-native/native.raw
           mkdir -p ../../native-report
           python3 tools/verify_image.py /tmp/k10-native/native.raw > ../../native-report/image.json
+          python3 tools/replay_power_switch.py /tmp/k10-native/k10pro-v7.elf --features $features > ../../native-report/pb7-power-switch.json
           python3 tools/replay_af_scope.py /tmp/k10-native/k10pro-v7.elf --output ../../native-report/af-scope.json --features $features
       - uses: actions/upload-artifact@v4
         with:

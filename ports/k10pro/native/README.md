@@ -2,7 +2,7 @@
 
 This is the native K10 target in the F4HWN fork. It does not replace the isolated P1 diagnostic or modify the original research repository. V7 is the hardware and native UI baseline, not a claim that every F4HWN overlay now works.
 
-Source is pinned to [uv-k10pro-firmware@0ab1d083](https://github.com/guanzi008/uv-k10pro-firmware/tree/0ab1d083bbca2935658a2b4cb2e93dbf697e6094/v7). The v7 snapshot itself names developer source 05cd999b65af972f357130a9170ffa663969ec67 and uses Chinese stock 8.01.49 (decoded SHA-256 5f548e8be22ae5547e542a571dc3acfb164f77772abc9222db34072bcdec42d3). The earlier P1 English 8.02.16 evidence remains separate. Source staging uses git archive of the exact commit, verifies each edit anchor, copies only the integration files, and never modifies the source checkout. V7 licenses are preserved in the staged tree. AF Scope's adapted period/trigger logic derives from Armel F4HWN's App/apps/afscope/afscope_app.c, Apache-2.0. No vendor firmware, ZK or Si47xx patch is bundled by this integration.
+Source is pinned to [uv-k10pro-firmware@ebbd2104](https://github.com/guanzi008/uv-k10pro-firmware/tree/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/v7). The v7 snapshot itself names developer source 05cd999b65af972f357130a9170ffa663969ec67 and uses Chinese stock 8.01.49 (decoded SHA-256 5f548e8be22ae5547e542a571dc3acfb164f77772abc9222db34072bcdec42d3). The earlier P1 English 8.02.16 evidence remains separate. Source staging uses git archive of the exact commit, verifies each edit anchor, copies only the integration files, and never modifies the source checkout. V7 licenses are preserved in the staged tree. AF Scope's adapted period/trigger logic derives from Armel F4HWN's App/apps/afscope/afscope_app.c, Apache-2.0. No vendor firmware, ZK or Si47xx patch is bundled by this integration.
 
 ## Board corrections from V7
 
@@ -16,7 +16,11 @@ Source is pinned to [uv-k10pro-firmware@0ab1d083](https://github.com/guanzi008/u
 | GNSS | V7 USART1 PA10 RX, PA9 AF1 when sending module configuration; REG33 bit 0 module control. |
 | Storage and font | 999 x 64 B, VFO 0x10000, ASCII 0x56300, GB2312 0x56C00. V7's 16-byte name decoder and font handling retained. |
 | USB/BLE | Use V7 native implementation and K8 layout, not K1/K5 programming commands. |
-| App window | V7 uses 0x08002000 and the prior v6-derived 122268 B linker ceiling; RAM 16 KiB. This does not establish what the resident BL erases or accepts. |
+| App window | V7 uses 0x08002000 and a 122,624 B linker ceiling with the final physical page reserved; RAM 16 KiB. This does not establish what the resident BL erases or accepts. |
+
+## PB7 power switch
+
+The pinned V7 startup and foreground loop include PB7 handling in every profile. SysTick latches a stable OFF transition. The foreground finishes storage activity, drops the PA if transmitting, and requests system reset. The resident BL handles wake and PTT sampling. CI replays the linked path for both frontends and both receiver profiles. [Implementation and integration requirements](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
 
 ## New native AF Scope
 
@@ -31,7 +35,7 @@ Use a fresh staging directory; no writes are made to the original V7 checkout. T
     git clone -b k10pro https://github.com/guanzi008/uv-k1-k5v3-firmware-custom.git
     cd uv-k1-k5v3-firmware-custom
     git clone https://github.com/guanzi008/uv-k10pro-firmware.git v7-source
-    git -C v7-source checkout --detach 0ab1d083bbca2935658a2b4cb2e93dbf697e6094
+    git -C v7-source checkout --detach ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f
     python3 ports/k10pro/native/prepare_v7.py --source v7-source --dest build/native-stage
     cd build/native-stage/v7
     make arm test AF_SCOPE=1 BK1080=0 FT8=0 DOPPLER=0 APRS=0 BUILD=/tmp/k10-scope

@@ -125,6 +125,8 @@ int main(void)
     k10_port_diag.keypad_ok=keys;
     load();if(screen)render();
     for(;;){
+        if (hal_power_off_pending())
+            hal_system_reset();
         struct keypad_state s;
         uint32_t now=hal_millis();
         if(keys && keypad_poll(now,&s) && (s.events&KEYPAD_PRESS)){
