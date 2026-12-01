@@ -1,8 +1,9 @@
 name: K10 Pro native V7 integration
 on:
   push:
-    branches: [k10pro]
+    branches: [k10pro, 'codex/k10pro-*']
     paths:
+      - 'CMakeLists.txt'
       - 'ports/k10pro/native/**'
       - 'ports/k10pro/BOOT-CONTRACT.md'
       - '.github/workflows/k10pro-native.yml'
@@ -33,53 +34,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
           python3 -m pip install -r v7-source/v7/requirements.txt
-      - name: Stage pinned V7 and integrate native AF Scope
-        run: python3 ports/k10pro/native/prepare_v7.py --source v7-source --dest build/native-stage
-      - name: Test the scope algorithm with host PCM fixtures
-        working-directory: build/native-stage/v7
-        run: |
-          cc -std=c11 -Wall -Wextra -Werror -DK10_FEATURE_WX=1 -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_scope.c src/af_scope.c src/af_spectro.c src/decimal.c -lm -o /tmp/k10-af-test
-          /tmp/k10-af-test
-          cc -std=c11 -Wall -Wextra -Werror -Iinclude -Ithird_party/k10pro/firmware/include tests/test_af_spectro.c src/af_spectro.c src/decimal.c -lm -o /tmp/k10-spectro-test
-          /tmp/k10-spectro-test
-      - name: Build and verify native receiver profile
-        working-directory: build/native-stage/v7
-        run: |
-          set -eu
-          bk=0
-          if [ '${{ matrix.frontend }}' = bk1080 ]; then bk=1; fi
-          ft8=0
-          aprs=0
-          case '${{ matrix.profile }}' in
-            ft8) ft8=1 ;;
-            ft8-aprs) ft8=1; aprs=1 ;;
-          esac
-          features="BK_SPECTRUM CW WX"
-          if [ "$bk" = 1 ]; then features="$features BK1080"; else features="$features SI4732"; fi
-          if [ "$ft8" = 1 ]; then features="$features FT8"; fi
-          if [ "$aprs" = 1 ]; then features="$features APRS"; fi
-          make -j2 arm test BUILD=/tmp/k10-native BK1080="$bk" FT8="$ft8" DOPPLER=0 APRS="$aprs" AF_SCOPE=1
-          arm-none-eabi-objcopy -O binary /tmp/k10-native/k10pro-v7.elf /tmp/k10-native/native.raw
-          mkdir -p ../../native-report
-          python3 tools/verify_image.py /tmp/k10-native/native.raw > ../../native-report/image.json
-          python3 tools/boot_contract.py /tmp/k10-native/native.raw /tmp/k10-native/k10pro-v7.elf > ../../native-report/boot-contract.json
-          python3 tools/replay_power_switch.py /tmp/k10-native/k10pro-v7.elf --features $features > ../../native-report/pb7-power-switch.json
-          python3 tools/replay_af_scope.py /tmp/k10-native/k10pro-v7.elf --output ../../native-report/af-scope.json --features $features
-          python3 tools/replay_fonts.py /tmp/k10-native/k10pro-v7.elf --output ../../native-report/fonts.json
-          mkdir -p ../../native-firmware
-          cp /tmp/k10-native/native.raw ../../native-firmware/K10F4P4-${{ matrix.frontend }}-${{ matrix.profile }}.raw.bin
-          cp /tmp/k10-native/k10pro-v7.elf ../../native-firmware/K10F4P4-${{ matrix.frontend }}-${{ matrix.profile }}.elf
-          cp ../../native-report/*.json ../../native-firmware/
-          printf '%s\n' 'K10F4P4 application-only development image; not a CPS package.' 'Resident BL 8.01.10 does not have verified admission for this version.' 'No physical boot validation. Do not use as a validated release.' "Features: $features AF_SCOPE" 'V6 ZK recommended; factory ZK supported; external resources are separate.' > ../../native-firmware/README.txt
-          (cd ../../native-firmware && sha256sum *.raw.bin *.elf > SHA256SUMS)
+      - name: Configure the root K10 Pro target
+        run: >-
+          cmake -S . -B build/k10
+          -DK10PRO_V7_SOURCE="${{ github.workspace }}/v7-source"
+          -DK10PRO_FRONTEND=${{ matrix.frontend }}
+          -DK10PRO_PROFILE=${{ matrix.profile }}
+          -DK10PRO_JOBS=2
+      - name: Build and verify native K10 firmware
+        run: cmake --build build/k10 --target k10pro_firmware
       - uses: actions/upload-artifact@v4
         with:
-          name: native-v7-${{ matrix.frontend }}-${{ matrix.profile }}-verification
-          path: build/native-report/*.json
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: K10F4P4-${{ matrix.frontend }}-${{ matrix.profile }}-development
-          path: build/native-firmware/
+          name: K10F4P5-${{ matrix.frontend }}-${{ matrix.profile }}-development
+          path: build/k10/ports/k10pro/native/artifacts/${{ matrix.frontend }}-${{ matrix.profile }}/
           if-no-files-found: error
           retention-days: 30

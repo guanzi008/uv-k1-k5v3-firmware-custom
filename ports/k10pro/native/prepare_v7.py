@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+from integrate_channelbook import integrate as integrate_channelbook
 
 REV="ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f"
 HERE=Path(__file__).resolve().parent
@@ -39,7 +40,7 @@ def stage(source,dest):
                     ("test_af_scope.c","tests/test_af_scope.c"),("replay_af_scope.py","tools/replay_af_scope.py")):
         shutil.copyfile(HERE/src,v/dst)
     def rep(path,old,new):edit(v,path,old,new)
-    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P4\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
+    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P5\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
     rep("Makefile","DEFINES += -DK10_FEATURE_BK1080=$(BK1080)","DEFINES += -DK10_FEATURE_BK1080=$(BK1080) -DK10_FEATURE_AF_SCOPE=$(AF_SCOPE)")
     rep("Makefile","DSP =\n","DSP =\nifeq ($(AF_SCOPE),1)\nDSP += src/af_scope.c\nendif\n")
     # AF Scope depends on the native drawing and formatter functions. Keep
@@ -227,6 +228,7 @@ bool receiver_active(void)
             !receiver_af_capturing() &&
 #endif
             (panel_redraw(now) || shown_lock != key_lock_active())) {""")
+    integrate_channelbook(v, rep)
     # Never silently choose an official numeric version to pass a resident BL.
     # Explicit research-only package opt-in; CI deliberately emits reports only.
     rep("Makefile","cps: $(CPS)\n","""ifeq ($(EXPERIMENTAL_CONTAINER),1)
@@ -238,7 +240,7 @@ cps:
 endif
 """)
     shutil.copyfile(HERE.parent/"BOOT-CONTRACT.md",v/"BOOT-CONTRACT.md")
-    print(f"V7 {REV} staged at {v}; AF Scope/Spectro, dual font rendering and boot contract applied")
+    print(f"V7 {REV} staged at {v}; native ChannelBook, AF Scope/Spectro, dual fonts and boot contract applied")
     return v
 
 if __name__=="__main__":

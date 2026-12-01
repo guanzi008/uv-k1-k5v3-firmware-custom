@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
 option(K10PRO_ALLOW_LEGACY_BUILD "Build legacy K1/K5 V3 only, never K10" OFF)
 if(NOT K10PRO_ALLOW_LEGACY_BUILD)
-    message(FATAL_ERROR "K10 branch: use make -C ports/k10pro verify. Legacy images are incompatible.")
+    # Native K10 uses the pinned V7 Makefile and its own Arm flags.  Do not
+    # probe the legacy toolchain merely to configure or run host checks.
+    project(k10pro_native LANGUAGES NONE)
+    add_subdirectory(ports/k10pro/native)
+    return()
 endif()
 
 set(CMAKE_C_STANDARD 11)
