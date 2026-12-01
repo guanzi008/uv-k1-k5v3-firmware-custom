@@ -6,6 +6,7 @@ on:
     paths:
       - 'ports/k10pro/stock_audit.py'
       - 'ports/k10pro/test_stock_audit.py'
+      - 'ports/k10pro/stock_rf_replay.py'
       - '.github/workflows/k10pro-stock-audit.yml'
 permissions:
   contents: read
@@ -19,6 +20,8 @@ jobs:
           persist-credentials: false
       - name: Test static analysis helpers
         run: cd ports/k10pro && python3 -m unittest test_stock_audit.py -v
+      - name: Install instruction analysis dependencies
+        run: python3 -m pip install --disable-pip-version-check unicorn==2.1.4 capstone==5.0.9
       - name: Acquire exact public vendor reference and inspect offline
         run: |
           set -eu
@@ -27,9 +30,10 @@ jobs:
           curl --fail --location --proto '=https' --proto-redir '=https' --max-time 75 --max-filesize 2000000 -o "$tmp/stock.bin" 'https://www.dropbox.com/scl/fi/t3hjej7ao9rpv661o8v7h/K10PRO_ENG_v8.02.16_publish.bin?rlkey=3r9820ejabye5svswno24f2o0&st=bwzucjio&dl=1'
           mkdir -p build/stock-audit
           python3 ports/k10pro/stock_audit.py "$tmp/stock.bin" --output build/stock-audit/interfaces.json
+          python3 ports/k10pro/stock_rf_replay.py "$tmp/stock.bin" --output build/stock-audit/rf-replay.json
       - name: Preserve analysis facts only
         uses: actions/upload-artifact@v4
         with:
           name: k10-stock-interface-facts
-          path: build/stock-audit/interfaces.json
+          path: build/stock-audit/*.json
           if-no-files-found: error
