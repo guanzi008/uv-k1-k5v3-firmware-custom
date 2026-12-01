@@ -38,9 +38,10 @@ static void delay(void *p){(void)p;hal_delay_us(2u);}
 bool k10_rf_probe(uint8_t reg,uint16_t *out)
 {
 #if K10_ENABLE_RF_PROBE
-    /* Only the explicitly reviewed diagnostic read address. No reset or
-     * initialization. Raw response, not calibrated RSSI or IC identity. */
-    if(!out||reg!=0x67u||!hal_clock_known())return false;
+    /* Only the three reviewed read-only metric addresses. */
+    if(!out||(reg!=0x67u&&reg!=0x65u&&reg!=0x63u)||!hal_clock_known())return false;
+    static bool configured;
+    if(!configured){
     const uint32_t pins=(1u<<5)|(1u<<6)|(1u<<9);
     const uint32_t modes=(3u<<10)|(3u<<12)|(3u<<18);
     const uint32_t outputs=(1u<<10)|(1u<<12)|(1u<<18);
@@ -51,6 +52,8 @@ bool k10_rf_probe(uint8_t reg,uint16_t *out)
     mmio_modify32(K10_GPIOF_BASE+GPIO_SPEED,modes,0);
     mmio_modify32(K10_GPIOF_BASE+GPIO_PULL,modes,0);
     mmio_modify32(K10_GPIOF_BASE+GPIO_MODER,modes,outputs);
+    configured=true;
+    }
     const struct k10_rf_io io={0,level,output,sample,delay};
     return k10_rf_read(&io,reg,out);
 #else

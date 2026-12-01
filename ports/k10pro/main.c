@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "bridge.h"
+#include "rf_contract.h"
+#include "cw_core.h"
 #include "k10/board.h"
 #include "k10/display.h"
 #include "k10/hal.h"
@@ -20,11 +22,35 @@ static char line[33];
 struct k10_port_diag {
     uint32_t magic, clock_hz, nor_capacity, record_status, slot, vfo;
     uint32_t display_ok, keypad_ok, rf_request, rf_status, rf_raw;
+    uint32_t rssi_raw, noise_raw, glitch_raw;
+    uint32_t cw_threshold, cw_dot_ms, cw_status, cw_dropped, cw_length;
+    char cw_text[K10_CW_TEXT_CAP+1u];
 };
 volatile struct k10_port_diag k10_port_diag;
 const char k10_port_version[] __attribute__((used,section(".firmware_info")))=
-    "K10PRO ARMEL P0: diagnostic only";
+    "K10PRO ARMEL P1: diagnostic only";
 #define RF_REQUEST 0x4b313052u
+#define METRIC_REQUEST 0x4b31304du
+#define CW_START 0x4b313043u
+#define CW_STOP 0x4b313058u
+static struct k10_cw cw;
+static bool cw_active;
+static uint32_t last_cw_poll,last_cw_draw;
+static void publish_cw(void)
+{
+    k10_port_diag.cw_length=cw.length;
+    k10_port_diag.cw_dropped=cw.dropped;
+    for(unsigned i=0;i<=cw.length;++i)k10_port_diag.cw_text[i]=cw.text[i];
+}
+static bool snapshot(void)
+{
+    struct k10_rf_metrics m;
+    if(!k10_rf_read_metrics(&m))return false;
+    k10_port_diag.rssi_raw=m.rssi;
+    k10_port_diag.noise_raw=m.noise;
+    k10_port_diag.glitch_raw=m.glitch;
+    return true;
+}
 
 static void text(unsigned page,const char *value){k10_ui_text(page,0,value);}
 static void hex_text(unsigned page,const char *label,uint32_t value,unsigned digits)
@@ -50,10 +76,26 @@ static void load(void)
     k10_port_diag.slot=cursor.slot;
     k10_port_diag.vfo=cursor.vfo;
 }
+static void render_cw(void)
+{
+    k10_ui_clear();
+    text(0,"CW RAW / NO AUTO TUNE");
+    dec(1,"RSSI COUNT: ",k10_port_diag.rssi_raw,3);
+    dec(2,"DOT MS: ",cw.dot_ms,3);
+    unsigned start=0u;
+    for(unsigned page=3;page<=5;++page){
+        unsigned n=0;
+        while(start<cw.length&&n<32u)line[n++]=cw.text[start++];
+        line[n]=0;text(page,line);
+    }
+    text(6,"MANUAL THRESHOLD / RX");
+    text(7,"EXIT STOPS / NO RF WRITE");
+    k10_port_diag.display_ok=k10_ui_present();
+}
 static void render(void)
 {
     k10_ui_clear();
-    text(0,"K10PRO / F4HWN PORT P0");
+    text(0,"K10PRO / F4HWN PORT P1");
     hex_text(1,"JEDEC: ",((uint32_t)jedec[0]<<16)|((uint32_t)jedec[1]<<8)|jedec[2],6);
     dec(2,cursor.vfo?"VFO SLOT: ":"CHANNEL: ",cursor.slot+1u,3);
     if(record_state==K10_RECORD_OK){
@@ -69,7 +111,9 @@ static void render(void)
 }
 int main(void)
 {
-    k10_port_diag.magic=0x4b313050u;
+    k10_port_diag.magic=0x4b313051u;
+    k10_port_diag.cw_dot_ms=80u;
+    k10_port_diag.cw_threshold=120u;
     k10_port_diag.clock_hz=hal_clock_hz();
     bool screen=display_init();
     if(screen)(void)display_set_backlight(25u,25u,25u);
@@ -82,20 +126,60 @@ int main(void)
     load();if(screen)render();
     for(;;){
         struct keypad_state s;
-        if(keys && keypad_poll(hal_millis(),&s) && (s.events&KEYPAD_PRESS) &&
-           k10_navigate(&cursor,s.key)){
-            load();if(screen)render();
+        uint32_t now=hal_millis();
+        if(keys && keypad_poll(now,&s) && (s.events&KEYPAD_PRESS)){
+            if(cw_active){
+                if(s.key==18u){
+                    cw_active=false;k10_port_diag.cw_status=3u;
+                    if(screen)render();
+                }
+            }else if(k10_navigate(&cursor,s.key)){
+                load();if(screen)render();
+            }
         }
-        if(k10_port_diag.rf_request==RF_REQUEST){
+        uint32_t request=k10_port_diag.rf_request;
+        if(request){
             k10_port_diag.rf_request=0;
-            uint16_t value=0;
-            k10_port_diag.rf_status=1;
-            if(k10_rf_probe(0x67u,&value)){
-                k10_port_diag.rf_raw=value;
-                k10_port_diag.rf_status=2; /* bus transaction, not detected chip */
-            }else k10_port_diag.rf_status=3;
+            if(request==RF_REQUEST){
+                uint16_t value=0;
+                k10_port_diag.rf_status=1;
+                if(k10_rf_probe(0x67u,&value)){
+                    k10_port_diag.rf_raw=value;k10_port_diag.rf_status=2;
+                }else k10_port_diag.rf_status=3;
+            }else if(request==METRIC_REQUEST){
+                k10_port_diag.rf_status=snapshot()?2u:3u;
+            }else if(request==CW_START){
+                uint32_t dot=k10_port_diag.cw_dot_ms,threshold=k10_port_diag.cw_threshold;
+                cw_active=false;
+                if(dot<=300u && threshold<=511u &&
+                   k10_cw_init(&cw,(uint16_t)dot,(uint16_t)threshold,now) && snapshot()){
+                    cw_active=true;k10_port_diag.cw_status=1u;
+                    last_cw_poll=last_cw_draw=hal_millis();
+                    publish_cw();
+                    if(screen)render_cw();
+                }else {k10_port_diag.cw_status=2u;if(screen)render();}
+            }else if(request==CW_STOP){
+                cw_active=false;k10_port_diag.cw_status=3u;
+                if(screen)render();
+            }else k10_port_diag.rf_status=3u;
         }
-        /* Native PTT is only sampled; never passed to a TX dispatcher. */
-        hal_delay_ms(10u);
+        now=hal_millis();
+        if(cw_active&&(uint32_t)(now-last_cw_poll)>=10u){
+            last_cw_poll=now;
+            uint16_t raw;
+            if(k10_rf_probe(0x67u,&raw)){
+                k10_port_diag.rssi_raw=raw&0x1ffu;
+                k10_cw_sample(&cw,(uint16_t)k10_port_diag.rssi_raw,now);
+                publish_cw();
+                if(screen&&(uint32_t)(now-last_cw_draw)>=250u){
+                    last_cw_draw=now;render_cw();
+                }
+            }else{
+                cw_active=false;k10_port_diag.cw_status=2u;
+                if(screen)render();
+            }
+        }
+        /* No PTT dispatch, no RF register writes, no automatic tuning. */
+        hal_delay_ms(cw_active?1u:10u);
     }
 }

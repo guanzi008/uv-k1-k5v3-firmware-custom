@@ -15,7 +15,7 @@ ARCH := -mcpu=cortex-m0plus -mthumb -mfloat-abi=soft
 CFLAGS := $(ARCH) -std=gnu11 -Os -g -ffreestanding -fno-builtin -fno-common \
  -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns \
  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DNDEBUG
-OBJS := $(addprefix $(BUILD)/,main.o bridge.o rf_gpio.o hal.o display.o keypad.o spi_nor.o runtime.o startup.o font.o)
+OBJS := $(addprefix $(BUILD)/,main.o bridge.o rf_gpio.o rf_contract.o cw_core.o hal.o display.o keypad.o spi_nor.o runtime.o startup.o font.o)
 .DEFAULT_GOAL := verify
 .PHONY: verify test FORCE
 $(BUILD):
@@ -35,7 +35,7 @@ $(BUILD)/startup.o: $(K)/startup.S | $(BUILD)
 $(BUILD)/font.o: $(ROOT)/App/font.c | $(BUILD)
 	$(CC) $(filter-out -Werror,$(CFLAGS)) $(INCLUDES) -MMD -MP -c $< -o $@
 $(BUILD)/k10pro-port.elf: $(OBJS) $(K)/linker.ld
-	$(CC) $(ARCH) -nostdlib -T$(K)/linker.ld -Wl,--gc-sections,--build-id=none,-Map=$(BUILD)/k10pro-port.map $(OBJS) -lgcc -o $@
+	$(CC) $(ARCH) -nostdlib -T$(K)/linker.ld -Wl,--gc-sections,--build-id=none,-z,noexecstack,-Map=$(BUILD)/k10pro-port.map $(OBJS) -lgcc -o $@
 	$(CROSS_COMPILE)size $@
 $(BUILD)/k10pro-port.raw: $(BUILD)/k10pro-port.elf
 	$(OBJCOPY) -O binary $< $@
