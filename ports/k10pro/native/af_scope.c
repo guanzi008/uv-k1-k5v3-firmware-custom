@@ -14,6 +14,7 @@ void af_scope_reset(struct af_scope *s)
 {
     memset(s,0,sizeof *s);
     s->spp=2;
+    af_spectro_reset(&s->spectro);
     s->dirty=true;
 }
 struct periods {int32_t first,last; unsigned count,outliers;};
@@ -98,6 +99,20 @@ bool af_scope_push(struct af_scope *s,const int16_t *pcm,unsigned n)
     for(unsigned i=0;i<n;++i)s->samples[s->count++]=pcm[i];
     return s->count==AF_SCOPE_SAMPLES; /* Analyze only after DMA is stopped. */
 }
+void af_scope_finish(struct af_scope *s)
+{
+    af_scope_analyze(s);
+    if(s->view && s->count==AF_SCOPE_SAMPLES && !s->spec_fed){
+        af_spectro_feed(&s->spectro,s->samples);
+        s->spec_fed=true;
+    }
+}
+void af_scope_view(struct af_scope *s)
+{
+    s->view=(uint8_t)((s->view+1u)%3u);
+    if(s->count==AF_SCOPE_SAMPLES)af_scope_finish(s);
+    s->dirty=true;
+}
 static void pixel(uint8_t *fb,unsigned x,unsigned y)
 {
     if(x<128u&&y<64u)fb[(y>>3)*128u+x]|=(uint8_t)(1u<<(y&7u));
@@ -109,6 +124,7 @@ static void column(uint8_t *fb,unsigned x,int a,int b)
 }
 void af_scope_draw(const struct af_scope *s,uint8_t *fb,uint32_t hz)
 {
+    if(s->view){af_spectro_draw(&s->spectro,fb,s->view==2u,s->hold);return;}
     char line[24],*out;
     frontpanel_draw_text(fb,0,s->hold?"AF SCOPE       HOLD":"AF SCOPE       8K",true);
     if(!s->ready)frontpanel_draw_text(fb,2,"WAIT AUDIO",false);
@@ -130,5 +146,5 @@ void af_scope_draw(const struct af_scope *s,uint8_t *fb,uint32_t hz)
     out=format_number(out,s->spp*4u,2);
     memcpy(out,"ms/d",5);
     frontpanel_draw_text(fb,6,line,false);
-    frontpanel_draw_text(fb,7,"UP/DN *HOLD 4EDGE",false);
+    frontpanel_draw_text(fb,7,"UP/DN *HOLD MENU",false);
 }

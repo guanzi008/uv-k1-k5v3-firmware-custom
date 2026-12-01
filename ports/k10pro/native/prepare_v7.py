@@ -31,15 +31,18 @@ def stage(source,dest):
         t.extractall(dest,filter="data")
     v=dest/"v7"
     for src,dst in (("af_scope.h","include/af_scope.h"),("af_scope.c","src/af_scope.c"),
+                    ("af_spectro.h","include/af_spectro.h"),("af_spectro.c","src/af_spectro.c"),
+                    ("test_af_spectro.c","tests/test_af_spectro.c"),
+                    ("boot_contract.py","tools/boot_contract.py"),
                     ("test_af_scope.c","tests/test_af_scope.c"),("replay_af_scope.py","tools/replay_af_scope.py")):
         shutil.copyfile(HERE/src,v/dst)
     def rep(path,old,new):edit(v,path,old,new)
-    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P2\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
+    rep("Makefile","FW_VERSION := K10V7","FW_VERSION := K10F4P3\nAF_SCOPE ?= 1\n$(if $(and $(filter 1,$(words $(AF_SCOPE))),$(filter 0 1,$(AF_SCOPE))),,$(error AF_SCOPE must be 0 or 1))")
     rep("Makefile","DEFINES += -DK10_FEATURE_BK1080=$(BK1080)","DEFINES += -DK10_FEATURE_BK1080=$(BK1080) -DK10_FEATURE_AF_SCOPE=$(AF_SCOPE)")
     rep("Makefile","DSP =\n","DSP =\nifeq ($(AF_SCOPE),1)\nDSP += src/af_scope.c\nendif\n")
     # AF Scope depends on the native drawing and formatter functions. Keep
     # it out of the unmodified v7 host DSP test source list.
-    rep("Makefile","DSP += src/af_scope.c","AF_SCOPE_SRC = src/af_scope.c")
+    rep("Makefile","DSP += src/af_scope.c","AF_SCOPE_SRC = src/af_scope.c src/af_spectro.c")
     rep("Makefile","$(APP) $(DSP) $(wildcard board/*.c)","$(APP) $(DSP) $(AF_SCOPE_SRC) $(wildcard board/*.c)")
     rep("board/receive_board.h","#define K10_HAS_ADC (K10_FEATURE_CW || K10_FEATURE_FT8 || K10_FEATURE_APRS)",
         "#define K10_HAS_ADC (K10_FEATURE_CW || K10_FEATURE_FT8 || K10_FEATURE_APRS || K10_FEATURE_AF_SCOPE)")
@@ -84,6 +87,7 @@ static void scope_poll(uint32_t now)
         if ((int32_t)(now - s->next_ms) < 0)
             return;
         s->count = 0;
+        s->spec_fed = false;
         if (!rx_adc_start()) {
             status_text = "ADC START FAILED";
             s->dirty = true;
@@ -108,7 +112,7 @@ static void scope_poll(uint32_t now)
         /* Do not run analysis or LCD writes while the next DMA half fills. */
         rx_adc_stop();
         s->capturing = false;
-        af_scope_analyze(s);
+        af_scope_finish(s);
         s->next_ms = now + 250u;
     }
 }
@@ -138,15 +142,21 @@ void receiver_poll(uint32_t now)
 #if K10_FEATURE_AF_SCOPE
     if (mode == RECEIVE_AF_SCOPE) {
         struct af_scope *s = &acquisition.scope;
-        if (key != 0 && key != 4 && key != 12 && key != 13 && key != 14)
+        if (key != 0 && key != 4 && key != 12 && key != 13 && key != 14 && key != 17)
             return;
         scope_abort_capture(s, hal_millis());
         if (key == 0) {
+            uint8_t view=s->view;
             af_scope_reset(s);
+            s->view=view;
             s->next_ms = hal_millis() + 120u;
             status_text = NULL;
         } else if (key == 14) s->hold = !s->hold;
-        else {
+        else if (key == 17) af_scope_view(s);
+        else if (s->view) {
+            if(key==12 && s->spectro.range>40u) s->spectro.range-=20u;
+            if(key==13 && s->spectro.range<80u) s->spectro.range+=20u;
+        } else {
             if (key == 4) s->falling = !s->falling;
             else if (key == 12 && s->spp > 1) --s->spp;
             else if (key == 13 && s->spp < 3) ++s->spp;
@@ -191,7 +201,42 @@ void receiver_poll(uint32_t now)
                 scan_start(now);""")
     rep("src/panel.c",'        frontpanel_draw_text(framebuffer, 0, "K10 PRO V7   MENU MEM", true);',
         '#if K10_FEATURE_AF_SCOPE\n        frontpanel_draw_text(framebuffer, 0, "K10 MENU  # AF SCOPE", true);\n#else\n        frontpanel_draw_text(framebuffer, 0, "K10 PRO V7   MENU MEM", true);\n#endif')
-    print(f"V7 {REV} staged at {v}; AF Scope integration applied")
+    # The main loop must never perform a synchronous display transfer
+    # during an AF DMA capture, including lock-status-driven redraws.
+    rep("include/receiver.h","bool receiver_refresh_needed(void);",
+        "bool receiver_refresh_needed(void);\n#if K10_FEATURE_AF_SCOPE\nbool receiver_af_capturing(void);\n#endif")
+    rep("board/receiver.c","bool receiver_active(void)\n{","""#if K10_FEATURE_AF_SCOPE
+bool receiver_af_capturing(void)
+{
+    return mode == RECEIVE_AF_SCOPE && acquisition.scope.capturing;
+}
+#endif
+bool receiver_active(void)
+{""")
+    rep("src/main.c",'#include "receive_board.h"','#include "receive_board.h"\n#include "receiver.h"')
+    rep("src/main.c","        if (hal_power_off_pending()) {\n","""        if (hal_power_off_pending()) {
+#if K10_FEATURE_AF_SCOPE
+            if (receiver_af_capturing())
+                rx_adc_stop();
+#endif
+""")
+    rep("src/main.c","        if (lcd && !splash && (panel_redraw(now) || shown_lock != key_lock_active())) {","""        if (lcd && !splash &&
+#if K10_FEATURE_AF_SCOPE
+            !receiver_af_capturing() &&
+#endif
+            (panel_redraw(now) || shown_lock != key_lock_active())) {""")
+    # Never silently choose an official numeric version to pass a resident BL.
+    # Explicit research-only package opt-in; CI deliberately emits reports only.
+    rep("Makefile","cps: $(CPS)\n","""ifeq ($(EXPERIMENTAL_CONTAINER),1)
+cps: $(CPS)
+else
+cps:
+	@echo 'Unvalidated BL admission: no release container. Read BOOT-CONTRACT.md.' >&2
+	@false
+endif
+""")
+    shutil.copyfile(HERE.parent/"BOOT-CONTRACT.md",v/"BOOT-CONTRACT.md")
+    print(f"V7 {REV} staged at {v}; AF Scope/Spectro and boot contract applied")
     return v
 
 if __name__=="__main__":
