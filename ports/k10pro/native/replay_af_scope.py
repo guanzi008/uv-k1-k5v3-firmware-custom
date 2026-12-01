@@ -3,14 +3,50 @@
 """Run the linked native AF Scope against V7's original RF/ADC model."""
 import argparse, json, math
 from pathlib import Path
-from replay_arm import Lab, DMA_CMAR, DMA_ISR, ADC_CR2, FRAME
+from replay_arm import Lab, APP_BASE, DMA_ISR
+from replay_panel import PanelModel, VFO_A
+from unicorn.arm_const import UC_ARM_REG_R1
 MODE=10
 TIM15_CR1=0x40014000
 DMA_CCR1=0x40020008
+class ScopePanel(PanelModel):
+    """Exercise the native key path and held PTT, not just receiver_start."""
+    def keypad(self):
+        value=super().keypad()
+        if self.ms in (136,144):
+            # Model a debounced PTT press in addition to raw low input.
+            address=self.uc.reg_read(UC_ARM_REG_R1)
+            self.uc.mem_write(address+3,b"\x04" if self.ms==136 else b"\x00")
+        return value
+
+    def idle(self):
+        if self.ms==128:
+            assert self.read32(TIM15_CR1)&1
+        if self.ms in (136,144,152):
+            assert self.read32(TIM15_CR1)==0 and self.read32(DMA_CCR1)==0
+        return super().idle()
+
+    def check(self):
+        self.keys={8:(17,False),16:(15,False),136:(255,True),144:(255,True)}
+        self.expected={0:(VFO_A,0x6142,False),136:(VFO_A,0x6142,False),
+                       144:(VFO_A,0x6142,False),152:(VFO_A,0x6142,False)}
+        self.feature_states={8:(0,True),16:(MODE,False),128:(MODE,False),
+                             136:(0,False),144:(0,False),152:(0,False)}
+        self.filters={}
+        self.gnss_states={}
+        self.end=160
+        self.uc.emu_start(self.read32(APP_BASE+4),0,timeout=10000000,count=20000000)
+        assert self.finished
+        assert all(v==0x22 for reg,v in self.rf_writes if reg==0x36)
+        assert all(not (v&0x20) for reg,v in self.rf_writes if reg==0x33)
+        return {"menu_shortcut":True,"ptt_stops_active_dma":True,"held_ptt_no_tx":True,
+                "restored_frequency_hz":self.freq}
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("elf",type=Path)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--features",nargs="+",required=True)
     a=p.parse_args()
     lab=Lab(a.elf)
     assert lab.call("receiver_start",MODE,145525000,1,0)==0
@@ -47,6 +83,7 @@ def main():
             "frequency_hz":145525000,"audio_mode":"AM","blocks":5,"samples":480,
             "nominal_pcm_hz":8000,"capture_stops_before_render":True,"hold":True,
             "overrun_retry":True,"stop_releases_adc":True}
+    report["native_panel"]=ScopePanel(a.elf,False,set(a.features)).check()
     a.output.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report))
 if __name__=="__main__":main()
