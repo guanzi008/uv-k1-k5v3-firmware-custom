@@ -1,6 +1,6 @@
-# UV-K10 Pro / K8 — F4HWN port P1
+# UV-K10 Pro / K8 — F4HWN port
 
-**New: [native V7/P3 integration](native/README.md).** Uses the pinned V7 complete receiver and board baseline, with F4HWN-derived AF Scope and AF Spectro. See [mandatory boot/download contract](BOOT-CONTRACT.md). P1 below remains an isolated diagnostic target, not the V7 firmware.
+**Current: [native V7/P6 integration](native/README.md).** The product target is one K10 Pro with coexisting BK1080 and Si4732, built as one CPS package. The root CMake target uses the pinned K10 receiver/board baseline, F4HWN-derived ChannelBook, AF Scope and AF Spectro, and the owner-selected V6 external font. Read the [K10 hardware contract](native/HARDWARE-CONTRACT.md), native build commands and [PB7/download contract](BOOT-CONTRACT.md). The historical P1 diagnostic below remains separate; its older unresolved mappings and build commands are not the current native target.
 
 The P1 diagnostic also configures PB7 and services a confirmed OFF transition at its foreground loop boundary. The P2 build inherits the same behavior from the pinned V7 source. [PB7 contract](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
 
