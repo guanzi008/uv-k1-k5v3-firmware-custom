@@ -49,4 +49,6 @@ test: | $(BUILD)
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -UNDEBUG $(INCLUDES) -c $(ROOT)/App/font.c -o $(BUILD)/host-font.o
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG $(INCLUDES) test_bridge.c $(BUILD)/host-bridge.o $(BUILD)/host-rf.o $(BUILD)/host-font.o -o $(BUILD)/host-test
 	$(BUILD)/host-test
+	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG $(INCLUDES) test_receiver.c rf_contract.c cw_core.c -o $(BUILD)/host-receiver-test
+	$(BUILD)/host-receiver-test
 -include $(OBJS:.o=.d)
