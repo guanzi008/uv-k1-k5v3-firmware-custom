@@ -38,7 +38,7 @@ def main():
     profiles={
         "v6":("80f098f08080d0b0",2,12,1,0x3ffc),
         "factory":("c07c54d6547cc048",2,13,0,0x7ffe),
-        "unknown":("eeeeeeeeeeeeeeee",0,16,0,0xffff),
+        "unknown":("eeeeeeeeeeeeeeee",0,16,0,0x8001),
     }
     for name,(anchor,start,width,shift,bits) in profiles.items():
         lab.nor[ANCHOR:ANCHOR+8]=bytes.fromhex(anchor)
@@ -75,10 +75,14 @@ def main():
     lab.fail_ascii=True
     lab.uc.mem_write(FRAME,bytes(1024))
     lab.uc.mem_write(FRAME+2048,b"A\0")
-    lab.call("display_small_ascii",FRAME,0,0,FRAME+2048,0)
+    # Fifth AAPCS argument lives on the emulated stack, not in r4.
+    stack=0x20003ff8
+    lab.uc.mem_write(stack,bytes(8))
+    lab.call("display_small_ascii",FRAME,0,0,FRAME+2048,stack_top=stack)
     failed=bytes(lab.uc.mem_read(FRAME,6))
     lab.uc.mem_write(FRAME,bytes(1024))
-    lab.call("frontpanel_draw_text_at",FRAME,0,0,FRAME+2048,0)
+    lab.uc.mem_write(stack,bytes(8))
+    lab.call("frontpanel_draw_text_at",FRAME,0,0,FRAME+2048,stack_top=stack)
     assert failed==bytes(lab.uc.mem_read(FRAME,6))
     report={"synthetic_profiles":list(profiles),"eight_glyph_names":True,
         "unknown_scroll":True,"malformed_gb2312":True,"page_bounds":True,
