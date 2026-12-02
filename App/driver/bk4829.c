@@ -156,6 +156,17 @@ static bool BK4819_Probe(void)
 }
 #endif
 
+#ifdef K10PRO_PORT
+void BK4819_K10LoadDtmfCoefficients(void)
+#else
+static void BK4819_LoadDtmfCoefficients(void)
+#endif
+{
+    static const uint8_t coeffs[] = {111, 107, 103, 98, 80, 71, 58, 44, 65, 55, 37, 23, 228, 203, 181, 159};
+    for (unsigned i = 0; i < ARRAY_SIZE(coeffs); ++i)
+        BK4819_WriteRegister(BK4819_REG_09, (i << 12) | coeffs[i]);
+}
+
 void BK4819_Init(void)
 {
     CS_Release();
@@ -220,28 +231,10 @@ void BK4819_Init(void)
 
     BK4819_WriteRegister(0x40, 0x3516);
 
-#if 1
-    const uint8_t dtmf_coeffs[] = {111, 107, 103, 98, 80, 71, 58, 44, 65, 55, 37, 23, 228, 203, 181, 159};
-    for (unsigned int i = 0; i < ARRAY_SIZE(dtmf_coeffs); i++)
-        BK4819_WriteRegister(BK4819_REG_09, (i << 12) | dtmf_coeffs[i]);
+#ifdef K10PRO_PORT
+    BK4819_K10LoadDtmfCoefficients();
 #else
-    // original code
-    BK4819_WriteRegister(BK4819_REG_09, 0x006F);  // 6F
-    BK4819_WriteRegister(BK4819_REG_09, 0x106B);  // 6B
-    BK4819_WriteRegister(BK4819_REG_09, 0x2067);  // 67
-    BK4819_WriteRegister(BK4819_REG_09, 0x3062);  // 62
-    BK4819_WriteRegister(BK4819_REG_09, 0x4050);  // 50
-    BK4819_WriteRegister(BK4819_REG_09, 0x5047);  // 47
-    BK4819_WriteRegister(BK4819_REG_09, 0x603A);  // 3A
-    BK4819_WriteRegister(BK4819_REG_09, 0x702C);  // 2C
-    BK4819_WriteRegister(BK4819_REG_09, 0x8041);  // 41
-    BK4819_WriteRegister(BK4819_REG_09, 0x9037);  // 37
-    BK4819_WriteRegister(BK4819_REG_09, 0xA025);  // 25
-    BK4819_WriteRegister(BK4819_REG_09, 0xB017);  // 17
-    BK4819_WriteRegister(BK4819_REG_09, 0xC0E4);  // E4
-    BK4819_WriteRegister(BK4819_REG_09, 0xD0CB);  // CB
-    BK4819_WriteRegister(BK4819_REG_09, 0xE0B5);  // B5
-    BK4819_WriteRegister(BK4819_REG_09, 0xF09F);  // 9F
+    BK4819_LoadDtmfCoefficients();
 #endif
 
     BK4819_WriteRegister(0x1C, 0x07C0);

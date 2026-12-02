@@ -72,6 +72,7 @@ bool     BK4819_K10IsPresent(void);
 void     BK4819_K10GnssPower(bool on);
 void     BK4819_K10BluetoothPower(bool on);
 bool     BK4819_K10StartLocalTone(void);
+void     BK4819_K10LoadDtmfCoefficients(void);
 #endif
 #ifdef K10PRO_TX
 struct BK4819_K10TxProfile {

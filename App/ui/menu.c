@@ -538,7 +538,7 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
-    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
+    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO, MENU_K10_RX_SIGNAL,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -992,6 +992,12 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_RX_SIGNAL:
+        {
+            static const char modes[][7] = {"OFF", "DTMF", "5-TONE"};
+            MENU_SET_CHOICES(modes);
+            goto copy_menu_choice;
+        }
         case MENU_K10_AUDIO:
             UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
             if (K10_Audio_Fault()) {

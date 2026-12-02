@@ -269,6 +269,9 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
     switch (menu_id)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_RX_SIGNAL:
+            *pMax = 2;
+            break;
         case MENU_K10_BC_MODE:
             *pMax = K10_BC_USB;
             break;
@@ -606,6 +609,12 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_RX_SIGNAL:
+            gTxVfo->StockSignaling = gSubMenuSelection == 0 ? 0 : K10_SIGNAL_CHANNEL;
+            if (gSubMenuSelection == 2)
+                gTxVfo->StockSignaling |= K10_SIGNAL_FIVE;
+            gVfoConfigureMode = VFO_CONFIGURE;
+            break;
         case MENU_K10_AUDIO:
             if (gSubMenuSelection)
                 gSubMenuSelection = K10_Audio_Start();
@@ -1124,6 +1133,10 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_RX_SIGNAL:
+            gSubMenuSelection = !(gTxVfo->StockSignaling & K10_SIGNAL_CHANNEL) ? 0 :
+                (gTxVfo->StockSignaling & K10_SIGNAL_FIVE) ? 2 : 1;
+            break;
         case MENU_K10_AUDIO:
             gSubMenuSelection = K10_Audio_Active();
             break;

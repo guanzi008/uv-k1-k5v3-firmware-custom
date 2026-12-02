@@ -73,6 +73,7 @@
     #include "k10_cps.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
+    #include "k10_signaling.h"
 #endif
 #ifdef K10PRO_TX
     #include "k10_tx.h"
@@ -679,7 +680,17 @@ Skip:
             break;
 
         case END_OF_RX_MODE_END:
-            RADIO_SetupRegisters(true);
+#ifdef K10PRO_PORT
+            if (K10_RX_IsTuned()) {
+                /* Keep the tuned decoder and its call display alive after
+                 * squelch closes. A lost radio still takes the re-tune path. */
+                AUDIO_AudioPathOff();
+                gEnableSpeaker = false;
+                FUNCTION_Init();
+                FUNCTION_Select(FUNCTION_FOREGROUND);
+            } else
+#endif
+                RADIO_SetupRegisters(true);
 
             #ifdef ENABLE_NOAA
                 if (IS_NOAA_CHANNEL(gRxVfo->CHANNEL_SAVE))
@@ -2236,6 +2247,10 @@ void APP_TimeSlice500ms(void)
         return;
 #endif
 
+#ifdef K10PRO_PORT
+    K10_SIGNAL_Ring500ms();
+#endif
+
     if (gKeyInputCountdown > 0)
     {
         if (--gKeyInputCountdown == 0)
@@ -2579,6 +2594,8 @@ static void TX1750_Off(void)
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef K10PRO_PORT
+    if (bKeyPressed && !bKeyHeld)
+        K10_SIGNAL_DismissRing();
     if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active()) {
         K10_Broadcast_Stop();
 #ifdef K10PRO_TX

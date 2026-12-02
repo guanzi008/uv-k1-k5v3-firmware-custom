@@ -74,6 +74,7 @@ def run(args):
             replay("_scan", target, *nor_arg)
         if replay_ready:
             replay("_rx", replay_build, *stock_arg, *(nor_arg if args.stock else []))
+            replay("_signaling", replay_build, *stock_arg)
             replay("_gnss", replay_build)
             replay("_font", replay_build)
             replay("_cps", replay_build)

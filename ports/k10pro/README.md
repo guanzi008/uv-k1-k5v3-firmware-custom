@@ -195,6 +195,20 @@ stock BK4829 thresholds with 200 ms qualification and a one-second hold.
 RF power, modulation and physical timing require bench measurements.
 [Stock voice and VOX](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/普通语音PTT.md)
 
+## DTMF and five-tone reception
+
+`RxCode` selects Off, DTMF or five-tone on the current side. `ChSave`
+stores its flags in an ordinary channel record. The decoder reads stock
+local numbers, group characters, DTMF separators, five-tone repeat codes
+and standard or custom frequency tables. The main screen shows recent
+symbols and the matched caller number or GB2312 contact name.
+
+Carrier indication follows the carrier. PA6 audio on a selective-call
+channel also requires a matching destination and any configured CTCSS or
+DCS. Normal memory scanning uses its usual tone and dwell rules. A
+configured local ring follows the stock half-second interval and yields
+to receive audio and the keypad. [Stock selective calling](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/接收选呼.md)
+
 ## Accessory and programming menus
 
 - `GPS` selects the USART1 receiver. The menu shows coordinates, fix
@@ -232,8 +246,8 @@ stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
-The whole product still has open work. This includes TX signaling and
-end tones, DTMF/5-tone and APRS, the CW decoder and FT8/Doppler applications,
+The whole product still has open work. This includes TX signaling,
+end tones, automatic call reply, APRS, the CW decoder and FT8/Doppler applications,
 full CPS configuration writes and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

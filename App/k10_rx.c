@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_rx.h"
 
+#include "app/chFrScanner.h"
 #include "audio.h"
 #include "driver/py25q16.h"
 #include "driver/system.h"
 #include "k10_channels.h"
+#include "k10_signaling.h"
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
 #include "k10_tx.h"
 #endif
@@ -41,6 +43,7 @@ enum { BEEP_IDLE, BEEP_PENDING, BEEP_RAMP, BEEP_SOUND, BEEP_GAP };
 static struct {
     uint16_t af, gain, tone, pitch, requested;
     uint8_t phase, wait, ticks, count;
+    bool ring;
 } beep;
 
 static void cancel_beep(void)
@@ -56,18 +59,35 @@ static void cancel_beep(void)
     beep.phase = BEEP_IDLE;
 }
 
-void K10_RX_RequestBeep(unsigned pitch, unsigned duration, unsigned repetitions)
+static void request_beep(unsigned pitch, unsigned duration, unsigned repetitions, bool ring)
 {
     if (!rx.armed || rx.carrier || rx.empty_irq_ticks || beep.phase != BEEP_IDLE ||
         !repetitions || !duration || GPIO_IsPttPressed())
         return;
     if (BK4819_ReadRegister(BK4819_REG_30) != 0xbff1)
         return;
-    beep.requested = (pitch * 10324u + 500u) / 1000u;
+    beep.requested = ring ? 4542 : (pitch * 10324u + 500u) / 1000u;
     beep.wait = 2;
     beep.ticks = (duration + 9u) / 10u;
     beep.count = repetitions;
+    beep.ring = ring;
     beep.phase = BEEP_PENDING;
+}
+
+void K10_RX_RequestBeep(unsigned pitch, unsigned duration, unsigned repetitions)
+{
+    request_beep(pitch, duration, repetitions, false);
+}
+
+void K10_RX_RequestRing(void)
+{
+    request_beep(440, 500, 1, true);
+}
+
+void K10_RX_DismissRing(void)
+{
+    if (beep.ring)
+        cancel_beep();
 }
 
 static void beep_tick(void)
@@ -125,6 +145,7 @@ static void beep_tick(void)
 static void disarm_receive(void)
 {
     cancel_beep();
+    K10_SIGNAL_Stop();
     BK4819_WriteRegister(BK4819_REG_3F, 0);
     BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
     rx = (typeof(rx)){0};
@@ -306,6 +327,7 @@ void K10_RX_Configure(VFO_Info_t *vfo)
         return;
 
     uint16_t mask = apply_tone(vfo);
+    mask |= K10_SIGNAL_Configure(vfo);
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
     mask |= K10_TX_ArmVox(vfo->Modulation);
 #endif
@@ -325,6 +347,8 @@ static void close_carrier(void)
 
 static void receive_events(uint16_t status, uint16_t events, bool listening)
 {
+    if (events & BK4819_REG_02_DTMF_5TONE_FOUND)
+        K10_SIGNAL_Decode();
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
     K10_TX_VoxEvents(events);
 #endif
@@ -358,7 +382,8 @@ static void receive_events(uint16_t status, uint16_t events, bool listening)
 
 static bool audio_qualified(void)
 {
-    return rx.carrier && (rx.tone_type == CODE_TYPE_OFF || rx.tone_match || rx.tone_ticks || rx.tail_ticks);
+    const bool qualified = rx.carrier && (rx.tone_type == CODE_TYPE_OFF || rx.tone_match || rx.tone_ticks || rx.tail_ticks);
+    return K10_SIGNAL_QualifyAudio(qualified, gScanStateDir != SCAN_OFF || gCssBackgroundScan);
 }
 
 bool K10_RX_TailMuted(void)
@@ -381,7 +406,7 @@ bool K10_RX_Poll10ms(bool listening)
     if (rx.tail_ticks && --rx.tail_ticks == 0) {
         close_carrier();
         BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
-        return false;
+        return audio_qualified();
     }
     const bool retry = rx.empty_irq_ticks != 0;
     if (retry && --rx.empty_irq_ticks)

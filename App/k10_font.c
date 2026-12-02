@@ -33,9 +33,9 @@ static struct glyph_layout layout(void)
     return (struct glyph_layout){0, 16, 0};
 }
 
-static bool is_pair(const uint8_t *name, unsigned i)
+static bool is_pair(const uint8_t *name, unsigned i, unsigned length)
 {
-    return i + 1u < NAME_BYTES && name[i] >= 0xa1 && name[i] <= 0xf7 &&
+    return i + 1u < length && name[i] >= 0xa1 && name[i] <= 0xf7 &&
            name[i + 1u] >= 0xa1 && name[i + 1u] <= 0xfe;
 }
 
@@ -87,7 +87,8 @@ static void draw_glyph(const uint8_t *gb, unsigned x, unsigned page, bool tall, 
     }
 }
 
-static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned page, bool tall)
+static bool draw_text(const uint8_t *name, unsigned capacity, unsigned start, unsigned end,
+                      unsigned page, bool tall, bool require_chinese)
 {
     const bool centered = end != 0;
     if (!end || end > LCD_WIDTH)
@@ -95,24 +96,22 @@ static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned p
     if (start >= end || page >= FRAME_LINES - (tall ? 1u : 0u))
         return false;
 
-    uint8_t name[NAME_BYTES];
-    PY25Q16_ReadBuffer(address, name, sizeof(name));
     bool chinese = false;
     unsigned length = 0;
-    for (; length < sizeof(name) && name[length] && name[length] != UINT8_MAX; ++length)
-        if (is_pair(name, length)) {
+    for (; length < capacity && name[length] && name[length] != UINT8_MAX; ++length)
+        if (is_pair(name, length, capacity)) {
             chinese = true;
             ++length;
         }
-    if (!chinese)
+    if (require_chinese && !chinese)
         return false;
 
-    const struct glyph_layout shape = layout();
+    const struct glyph_layout shape = chinese ? layout() : (struct glyph_layout){0};
     const unsigned ascii_width = tall ? 8u : FONT_SMALL_WIDTH + 1u;
     const unsigned glyph_width = (tall ? shape.columns : (shape.columns + 1u) / 2u) + 1u;
     unsigned i = 0, width = 0;
     while (i < length) {
-        const bool pair = is_pair(name, i);
+        const bool pair = is_pair(name, i, length);
         const unsigned columns = pair ? glyph_width : ascii_width;
         if (width + columns > end - start)
             break;
@@ -125,7 +124,7 @@ static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned p
     if (centered)
         start += (end - start - width) / 2u;
     for (unsigned index = 0; index < i;) {
-        if (is_pair(name, index)) {
+        if (is_pair(name, index, length)) {
             draw_glyph(name + index, start, page, tall, shape);
             start += glyph_width;
             index += 2;
@@ -135,6 +134,18 @@ static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned p
         }
     }
     return true;
+}
+
+static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned page, bool tall)
+{
+    uint8_t name[NAME_BYTES];
+    PY25Q16_ReadBuffer(address, name, sizeof(name));
+    return draw_text(name, sizeof(name), start, end, page, tall, true);
+}
+
+bool K10_FONT_Text(const char *text, unsigned length, unsigned start, unsigned page)
+{
+    return draw_text((const uint8_t *)text, length, start, 0, page, false, false);
 }
 
 bool K10_FONT_ChannelName(uint16_t channel, unsigned start, unsigned end, unsigned page, bool tall)

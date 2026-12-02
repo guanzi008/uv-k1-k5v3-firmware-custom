@@ -41,6 +41,7 @@
 #include "k10_channels.h"
 #include "k10_font.h"
 #include "k10_scan.h"
+#include "k10_signaling.h"
 #endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     #include "k5viewer.h"
@@ -2484,6 +2485,22 @@ void UI_DisplayMain(void)
 
         const bool rx = FUNCTION_IsRx();
 
+#ifdef K10PRO_PORT
+        const char *signaling = K10_SIGNAL_Text();
+        if (*signaling && gCurrentFunction != FUNCTION_TRANSMIT && gScanStateDir == SCAN_OFF && gKeypadLocked == 0) {
+            const char *label = K10_SIGNAL_Prefix();
+            const unsigned page = isMainOnly() ? 5 : 3;
+            const unsigned x = 2 + (FONT_SMALL_WIDTH + 1u) * strlen(label);
+            const unsigned visible = (LCD_WIDTH - x) / (FONT_SMALL_WIDTH + 1u);
+            const unsigned length = strlen(signaling);
+            if (length > visible)
+                signaling += length - visible;
+            center_line = CENTER_LINE_DTMF_DEC;
+            UI_PrintStringSmallNormal(label, 2, 0, page);
+            K10_FONT_Text(signaling, strlen(signaling), x, page);
+        }
+        else
+#endif
 #ifdef ENABLE_FEAT_F4HWN_BEAM
         if (gBeamActive) {
             center_line = CENTER_LINE_BEAM;

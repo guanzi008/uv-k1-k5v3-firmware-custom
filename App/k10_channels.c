@@ -358,6 +358,8 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
     info->channelBandwidth = raw[0x0d] == 1 ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
     info->busyChannelLock = raw[0x11] == 1;
     info->squelchLevel = raw[0x17] <= 9 ? raw[0x17] : 4;
+    info->stockSignaling = (raw[0x13] == 1 ? K10_SIGNAL_CHANNEL : 0) |
+                           (raw[0x3c] == 1 ? K10_SIGNAL_FIVE : 0);
     info->txLock = true;
 #ifdef K10PRO_TX
     const unsigned level = raw[0x10] <= K10_CHANNEL_MaxPower() ? raw[0x10] : 1;
@@ -395,6 +397,8 @@ bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo)
             break;
         }
     record[0x11] = vfo->BUSY_CHANNEL_LOCK != 0;
+    record[0x13] = (vfo->StockSignaling & K10_SIGNAL_CHANNEL) != 0;
+    record[0x3c] = (vfo->StockSignaling & K10_SIGNAL_FIVE) != 0;
 #ifdef K10PRO_TX
     record[0x10] = K10_CHANNEL_PowerLevel(vfo->OUTPUT_POWER);
 #endif

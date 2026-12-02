@@ -15,5 +15,7 @@ bool K10_RX_CarrierPresent(void);
 bool K10_RX_Poll10ms(bool listening);
 bool K10_RX_TailMuted(void);
 void K10_RX_RequestBeep(unsigned pitch, unsigned duration, unsigned repetitions);
+void K10_RX_RequestRing(void);
+void K10_RX_DismissRing(void);
 
 #endif

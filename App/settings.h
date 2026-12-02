@@ -318,6 +318,7 @@ typedef struct {
     uint8_t          txLock;
 #ifdef K10PRO_PORT
     uint8_t          squelchLevel;
+    uint8_t          stockSignaling;
 #endif
 #ifdef ENABLE_DTMF_CALLING
     uint8_t          dtmfDecodingEnable;

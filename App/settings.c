@@ -968,6 +968,7 @@ void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, con
     vfo->TX_LOCK = info->txLock;
 #ifdef K10PRO_PORT
     vfo->SquelchLevel = info->squelchLevel;
+    vfo->StockSignaling = info->stockSignaling;
 #endif
 #ifdef ENABLE_DTMF_CALLING
     vfo->DTMF_DECODING_ENABLE = info->dtmfDecodingEnable;

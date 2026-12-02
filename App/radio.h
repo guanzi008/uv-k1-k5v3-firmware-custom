@@ -113,6 +113,7 @@ typedef struct VFO_Info_t
     uint8_t        SquelchOpenGlitchThresh;
 #ifdef K10PRO_PORT
     uint8_t        SquelchLevel;
+    uint8_t        StockSignaling;
 #endif
 
     STEP_Setting_t STEP_SETTING;
