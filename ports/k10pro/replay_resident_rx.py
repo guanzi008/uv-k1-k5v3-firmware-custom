@@ -92,7 +92,7 @@ class Receiver(Resident):
                 assert self.samples == 16
             else:
                 reg, result = self.command, self.word
-                assert not (reg == 0x30 and result & 0x000e)
+                assert not (reg == 0x30 and result != 0x0302 and result & 0x000e)
                 assert not (reg == 0x36 and result & 0xff80)
                 assert not (reg == 0x33 and result & 0x0020)
                 self.registers[reg] = result
@@ -319,6 +319,29 @@ def verify(elf):
     app.select(0)
     assert app.registers[0x3f] == 0x00cc
     print("Resident ARM RX: custom CTCSS, raw 23/24-bit DCS, bounds and 400 ms tail mute passed")
+
+    nor = fixture()
+    nor[0x13010] = 1
+    app = Receiver(elf, nor)
+    af, gain, tone, pitch = (app.registers[reg] for reg in (0x47, 0x50, 0x70, 0x71))
+    app.call("AUDIO_PlayBeep", 1)  # Normal 1000 Hz keypad tone.
+    app.tick()
+    assert not app.gate
+    app.tick()
+    assert app.gate and app.registers[0x30] == 0x0302 and app.registers[0x71] == 10324
+    app.tick(6)
+    assert app.registers[0x50] == 0x3b18
+    app.tick(8)
+    assert not app.gate and app.registers[0x30] == 0xbff1
+    assert (af, gain, tone, pitch) == tuple(app.registers[reg] for reg in (0x47, 0x50, 0x70, 0x71))
+    app.call("AUDIO_PlayBeep", 2)
+    app.tick(2)
+    assert app.registers[0x71] == 5162 and app.gate
+    app.event(OPEN)
+    assert app.registers[0x30] == 0xbff1 and not app.gate
+    app.tick()
+    assert app.gate and app.function == RECEIVE
+    print("Resident ARM RX: safe local DAC tones and carrier preemption passed")
 
 
 def compare_stock(elf, stock, research, nor_path):

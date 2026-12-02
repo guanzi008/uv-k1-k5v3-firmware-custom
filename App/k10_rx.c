@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_rx.h"
 
+#include "audio.h"
 #include "driver/py25q16.h"
 #include "driver/system.h"
 #include "k10_channels.h"
@@ -33,8 +34,94 @@ static struct {
     uint8_t tail_ticks;
 } rx;
 
+enum { BEEP_IDLE, BEEP_PENDING, BEEP_RAMP, BEEP_SOUND, BEEP_GAP };
+static struct {
+    uint16_t af, gain, tone, pitch, requested;
+    uint8_t phase, wait, ticks, count;
+} beep;
+
+static void cancel_beep(void)
+{
+    if (beep.phase >= BEEP_RAMP) {
+        AUDIO_AudioPathOff();
+        BK4819_WriteRegister(BK4819_REG_70, beep.tone);
+        BK4819_WriteRegister(BK4819_REG_50, beep.gain);
+        BK4819_WriteRegister(BK4819_REG_71, beep.pitch);
+        BK4819_WriteRegister(BK4819_REG_47, beep.af);
+        BK4819_RX_TurnOn();
+    }
+    beep.phase = BEEP_IDLE;
+}
+
+void K10_RX_RequestBeep(unsigned pitch, unsigned duration, unsigned repetitions)
+{
+    if (!rx.armed || rx.carrier || rx.empty_irq_ticks || beep.phase != BEEP_IDLE ||
+        !repetitions || !duration || GPIO_IsPttPressed())
+        return;
+    if (BK4819_ReadRegister(BK4819_REG_30) != 0xbff1)
+        return;
+    beep.requested = (pitch * 10324u + 500u) / 1000u;
+    beep.wait = 2;
+    beep.ticks = (duration + 9u) / 10u;
+    beep.count = repetitions;
+    beep.phase = BEEP_PENDING;
+}
+
+static void beep_tick(void)
+{
+    if (beep.phase == BEEP_IDLE)
+        return;
+    if (GPIO_IsPttPressed()) {
+        cancel_beep();
+        return;
+    }
+    if (--beep.wait)
+        return;
+    switch (beep.phase) {
+    case BEEP_PENDING:
+        beep.af = BK4819_ReadRegister(BK4819_REG_47);
+        beep.gain = BK4819_ReadRegister(BK4819_REG_50);
+        beep.tone = BK4819_ReadRegister(BK4819_REG_70);
+        beep.pitch = BK4819_ReadRegister(BK4819_REG_71);
+        beep.phase = BEEP_RAMP;  /* Restore the saved registers on any setup failure. */
+        BK4819_WriteRegister(BK4819_REG_50, 0xbb18);
+        BK4819_WriteRegister(BK4819_REG_47, 0x6342);
+        BK4819_WriteRegister(BK4819_REG_70, 0xa300);
+        BK4819_WriteRegister(BK4819_REG_30, 0);
+        if (!BK4819_K10StartLocalTone()) {
+            cancel_beep();
+            break;
+        }
+        BK4819_WriteRegister(BK4819_REG_71, beep.requested);
+        SYSTEM_DelayMs(2);
+        AUDIO_AudioPathOn();
+        beep.wait = 6;
+        break;
+    case BEEP_GAP:
+        if (!beep.count) {
+            AUDIO_AudioPathOff();
+            SYSTEM_DelayMs(5);
+            cancel_beep();
+            break;
+        }
+        [[fallthrough]];
+    case BEEP_RAMP:
+        BK4819_WriteRegister(BK4819_REG_50, 0x3b18);
+        beep.phase = BEEP_SOUND;
+        beep.wait = beep.ticks;
+        break;
+    case BEEP_SOUND:
+        BK4819_WriteRegister(BK4819_REG_50, 0xbb18);
+        beep.phase = BEEP_GAP;
+        beep.wait = 2;
+        --beep.count;
+        break;
+    }
+}
+
 static void disarm_receive(void)
 {
+    cancel_beep();
     BK4819_WriteRegister(BK4819_REG_3F, 0);
     BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
     rx = (typeof(rx)){0};
@@ -296,8 +383,11 @@ bool K10_RX_Poll10ms(bool listening)
         return false;
     }
     if (!retry) {
-        if (!(status & IRQ_PENDING))
+        if (!(status & IRQ_PENDING)) {
+            beep_tick();
             return audio_qualified();
+        }
+        cancel_beep();
         BK4819_WriteRegister(BK4819_REG_02, 0);
     }
     const uint16_t events = BK4819_ReadRegister(BK4819_REG_02);

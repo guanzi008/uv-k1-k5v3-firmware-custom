@@ -10,5 +10,6 @@ void K10_RX_Stop(void);
 bool K10_RX_IsTuned(void);
 bool K10_RX_Poll10ms(bool listening);
 bool K10_RX_TailMuted(void);
+void K10_RX_RequestBeep(unsigned pitch, unsigned duration, unsigned repetitions);
 
 #endif

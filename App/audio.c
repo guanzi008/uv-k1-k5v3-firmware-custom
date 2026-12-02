@@ -29,6 +29,10 @@
 #include "driver/voice.h"
 #include "driver/py25q16.h"
 #include "functions.h"
+#ifdef K10PRO_PORT
+#include "k10_broadcast.h"
+#include "k10_rx.h"
+#endif
 #include "misc.h"
 #include "settings.h"
 #include "ui/ui.h"
@@ -53,11 +57,6 @@ BEEP_Type_t gBeepToPlay = BEEP_NONE;
 
 void AUDIO_PlayBeep(BEEP_Type_t Beep)
 {
-#ifdef K10PRO_PORT
-    /* The legacy tone sequence borrows TX DSP and replaces the K10 RX profile. */
-    (void)Beep;
-    return;
-#endif
     if (Beep == BEEP_NONE)
         return;
 
@@ -74,6 +73,17 @@ void AUDIO_PlayBeep(BEEP_Type_t Beep)
 
     if (Beep >= ARRAY_SIZE(BEEP_Classic_array))
         return;
+
+#ifdef K10PRO_PORT
+    if (!K10_Broadcast_Active()
+#ifdef ENABLE_FMRADIO_EMBEDDED
+        && !gFmRadioMode
+#endif
+    )
+        K10_RX_RequestBeep(BEEP_Classic_array[Beep][BEEP_TONE], BEEP_Classic_array[Beep][BEEP_DURATION],
+                            BEEP_Classic_array[Beep][BEEP_REPEATS]);
+    return;
+#endif
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFmRadioMode)

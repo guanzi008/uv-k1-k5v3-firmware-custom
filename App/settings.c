@@ -79,7 +79,9 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SET_NAV                   = false;
     gEeprom.VOX_SWITCH                = false;
     gEeprom.VOX_LEVEL                 = 1;
-    gEeprom.BEEP_CONTROL              = false;
+    uint8_t beep_setting;
+    PY25Q16_ReadBuffer(0x13010u, &beep_setting, 1);
+    gEeprom.BEEP_CONTROL              = beep_setting != 0 && beep_setting != UINT8_MAX;
     uint8_t display_mode;
     PY25Q16_ReadBuffer(0x13009u, &display_mode, 1);
     gEeprom.CHANNEL_DISPLAY_MODE      = display_mode <= MDF_NAME_FREQ ? display_mode : MDF_FREQUENCY;

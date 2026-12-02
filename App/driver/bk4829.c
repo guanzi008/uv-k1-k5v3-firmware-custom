@@ -342,6 +342,36 @@ uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register)
     return Value;
 }
 
+static void send_register(BK4819_REGISTER_t reg, uint16_t value)
+{
+    CS_Release();
+    SCL_Reset();
+    SHORT_DELAY();
+    CS_Assert();
+    BK4819_WriteU8(reg);
+    SHORT_DELAY();
+    BK4819_WriteU16(value);
+    SHORT_DELAY();
+    CS_Release();
+    SHORT_DELAY();
+    SCL_Set();
+    SDA_Set();
+}
+
+#ifdef K10PRO_PORT
+bool BK4819_K10StartLocalTone(void)
+{
+    /* The stock local DAC pattern has no receive link, PLL, PA or microphone.
+     * Generic writes still mask the DSP transmit bit. */
+    if (!gBK4819Present || (gBK4819_GpioOutState & K10_PA_ENABLE) || reg_30_cache != 0 ||
+        (BK4819_ReadRegister(BK4819_REG_36) & 0xff80u))
+        return false;
+    send_register(BK4819_REG_30, 0x0302);
+    reg_30_cache = 0x0302;
+    return true;
+}
+#endif
+
 void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
 {
 #ifdef K10PRO_PORT
@@ -372,22 +402,7 @@ void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
         reg_47_cache = Data;
     }
 
-    CS_Release();
-    SCL_Reset();
-    SHORT_DELAY();
-
-    CS_Assert();
-    BK4819_WriteU8(Register);
-    SHORT_DELAY();
-
-    BK4819_WriteU16(Data);
-    SHORT_DELAY();
-
-    CS_Release();
-    SHORT_DELAY();
-
-    SCL_Set();
-    SDA_Set();
+    send_register(Register, Data);
 }
 
 void BK4819_WriteU8(uint8_t Data)

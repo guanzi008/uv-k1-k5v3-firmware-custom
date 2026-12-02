@@ -379,8 +379,8 @@ void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size)
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append)
 {
 #ifdef K10PRO_PORT
-    /* The K10 Pro NOR is a read-only source of stock identity, calibration and
-     * channel data.  Never expose a program/erase path from this image. */
+    /* This API receives legacy F4HWN addresses. K10 channel writes use the
+     * separately bounded transaction and its dedicated NOR commands. */
     (void)Address;
     (void)pBuffer;
     (void)Size;
