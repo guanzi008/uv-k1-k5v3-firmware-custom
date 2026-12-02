@@ -11,6 +11,10 @@ if(K10PRO_PORT)
         k10/aprs/ax25.c k10/aprs/modem.c k10/si4732/si4732.c
         k10/nmea/gnss.c k10/nmea/fields.c
     )
+    if(NOT K10PRO_FT8 AND NOT K10PRO_DOPPLER)
+        target_compile_definitions(App INTERFACE K10PRO_APRS_HISTORY=1)
+        target_sources(App INTERFACE k10/aprs/history.c)
+    endif()
 endif()
 
 if(K10PRO_TX)

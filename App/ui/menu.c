@@ -550,6 +550,9 @@ static const uint8_t CatRadio[]   = {
     MENU_K10_BC_PRESET, MENU_K10_BC_SAVE,
     MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
+#ifdef K10PRO_APRS_HISTORY
+    MENU_K10_APRS_REPORTS, MENU_K10_APRS_INBOX, MENU_K10_APRS_OUTBOX,
+#endif
 #ifdef K10PRO_DOPPLER
     MENU_K10_SAT,
 #endif
@@ -1049,9 +1052,23 @@ void UI_DisplayMenu(void)
             sprintf(String, "%u Hz", (unsigned)gSubMenuSelection * 25u / 4u);
             break;
 #endif
+#ifdef K10PRO_APRS_HISTORY
+        case MENU_K10_APRS_REPORTS:
+        case MENU_K10_APRS_INBOX:
+        case MENU_K10_APRS_OUTBOX:
+#endif
         case MENU_K10_APRS: {
             const struct aprs_packet *packet = K10_APRS_LastPacket();
-            UI_PrintStringSmallNormal(K10_APRS_Status(), menu_item_x1, menu_item_x2, 0);
+            const char *status = K10_APRS_Status();
+#ifdef K10PRO_APRS_HISTORY
+            struct aprs_packet stored;
+            if (m != MENU_K10_APRS) {
+                packet = aprs_history_read(m - MENU_K10_APRS_REPORTS, gSubMenuSelection, &stored) ? &stored : NULL;
+                sprintf(String, "REC %u", (unsigned)gSubMenuSelection + 1u);
+                status = packet ? String : "NO RECORD";
+            }
+#endif
+            UI_PrintStringSmallNormal(status, menu_item_x1, menu_item_x2, 0);
             if (packet) {
                 UI_PrintString(packet->sender, menu_item_x1, menu_item_x2, 1, 8);
                 const unsigned columns = (menu_item_x2 - menu_item_x1) / (FONT_SMALL_WIDTH + 1u);

@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { ATTR = 0x11000, OWNER = 0xc4000, SECTOR = 4096 };
+enum { ATTR = 0x11000, APRS = 0x22000, OWNER = 0xc4000, SECTOR = 4096 };
 static uint8_t simulated[0xc8000], initial[sizeof(simulated)], expected[sizeof(simulated)];
 static unsigned mutations, cut_at;
 static bool powered, writable, torn;
@@ -60,6 +60,65 @@ static void reset(void)
     cut_at = mutations = 0;
     powered = writable = true;
     torn = false;
+}
+
+static void test_aprs(void)
+{
+    uint8_t page[256];
+    memset(page, 0x42, sizeof(page));
+    memset(initial + APRS, 0xff, SECTOR);
+    initial[APRS - 1] = 0x5a;
+    initial[APRS + SECTOR] = 0xa5;
+    reset();
+    assert(K10_MEMORY_WriteAprsPage(APRS, page) && mutations == 3);
+    memcpy(expected, initial, sizeof(expected));
+    memcpy(expected + APRS, page, sizeof(page));
+    assert(!memcmp(simulated, expected, sizeof(expected)));
+    for (unsigned partial = 0; partial < 2; ++partial)
+        for (unsigned point = 1; point <= 3; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!K10_MEMORY_WriteAprsPage(APRS, page));
+            powered = true;
+            cut_at = 0;
+            /* A visible sequence always has its complete original body. */
+            assert((simulated[APRS + 3] & 0x80) || !memcmp(simulated + APRS, page, sizeof(page)));
+            assert(!memcmp(simulated, initial, APRS));
+            assert(!memcmp(simulated + APRS + sizeof(page), initial + APRS + sizeof(page),
+                           sizeof(initial) - APRS - sizeof(page)));
+            assert(K10_MEMORY_WriteAprsPage(APRS, page));
+            assert(!memcmp(simulated, expected, OWNER));
+        }
+
+    memset(initial + APRS, 0x35, SECTOR);
+    reset();
+    assert(K10_MEMORY_WriteAprsPage(APRS, page));
+    const unsigned points = mutations;
+    memcpy(expected, initial, sizeof(expected));
+    memcpy(expected + APRS, page, sizeof(page));
+    assert(!memcmp(simulated, expected, OWNER));
+    for (unsigned partial = 0; partial < 2; ++partial)
+        for (unsigned point = 1; point <= points; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!K10_MEMORY_WriteAprsPage(APRS, page));
+            powered = true;
+            cut_at = 0;
+            if (!(partial && point == 1))
+                assert(K10_MEMORY_Recover());
+            assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
+        }
+    reset();
+    assert(!K10_MEMORY_WriteAprsPage(APRS - 256, page));
+    assert(!K10_MEMORY_WriteAprsPage(APRS + 1, page));
+    assert(!K10_MEMORY_WriteAprsPage(0x2e000, page));
+    assert(!K10_MEMORY_WriteConfig(APRS, page, 128));
+    page[3] |= 0x80;
+    assert(!K10_MEMORY_WriteAprsPage(APRS, page));
+    assert(!mutations);
+    printf("K10 memory: 6 APRS append and %u APRS overwrite power interruption cases passed\n", 2 * points);
 }
 
 int main(void)
@@ -154,4 +213,5 @@ int main(void)
     assert(!mutations);
     printf("K10 memory: %u channel and %u configuration full/torn power interruption cases passed\n",
            2 * points, 2 * config_points);
+    test_aprs();
 }

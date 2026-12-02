@@ -68,6 +68,11 @@
     MENU_ITEM("CWWPM",       MENU_K10_CW_WPM    )
     MENU_ITEM("AprsRx",      MENU_K10_APRS      )
     MENU_ITEM("PktRx",       MENU_K10_APRS_CH   )
+#ifdef K10PRO_APRS_HISTORY
+    MENU_ITEM("ApHist",      MENU_K10_APRS_REPORTS)
+    MENU_ITEM("ApIn",        MENU_K10_APRS_INBOX)
+    MENU_ITEM("ApOut",       MENU_K10_APRS_OUTBOX)
+#endif
 #ifdef K10PRO_DOPPLER
     MENU_ITEM("SatRx",       MENU_K10_SAT       )
 #endif

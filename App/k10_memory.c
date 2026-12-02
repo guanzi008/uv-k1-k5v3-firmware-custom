@@ -101,7 +101,8 @@ static uint32_t crc_sector(uint32_t address)
 static bool target_sector(uint32_t sector)
 {
     return !(sector & (SECTOR - 1u)) &&
-           (sector < 0x10000u || sector == ATTRIBUTES || K10_MEMORY_ConfigSector(sector));
+           (sector < 0x10000u || sector == ATTRIBUTES ||
+            K10_MEMORY_ConfigSector(sector) || K10_MEMORY_AprsSector(sector));
 }
 
 static bool write_image(uint32_t address, uint32_t image)
@@ -262,4 +263,29 @@ bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size
         return false;
     const struct change change = {address, data, size};
     return apply(&change, 1);
+}
+
+bool K10_MEMORY_WriteAprsPage(uint32_t address, const uint8_t page[256])
+{
+    if ((address % PAGE) || !K10_MEMORY_AprsSector(address) || (page[3] & 0x80) ||
+        !K10_MEMORY_Recover() || !PY25Q16_K10DetectWritableNor())
+        return false;
+
+    uint8_t old[PAGE];
+    PY25Q16_ReadBuffer(address, old, sizeof(old));
+    if (!erased(old, sizeof(old))) {
+        if (!memcmp(old, page, sizeof(old)))
+            return true;
+        const struct change change = {address, page, PAGE};
+        return apply(&change, 1);
+    }
+
+    /* Stock readers skip entries whose sequence still has bit 31 set.
+     * Publish it only after verifying the payload and the other sequence bits. */
+    uint8_t sequence[4];
+    memcpy(sequence, page, sizeof(sequence));
+    sequence[3] |= 0x80;
+    return program(address + 4, page + 4, PAGE - 4) &&
+           program(address, sequence, sizeof(sequence)) &&
+           program(address + 3, page + 3, 1);
 }

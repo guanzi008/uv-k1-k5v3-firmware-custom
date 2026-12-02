@@ -2,7 +2,7 @@
 #ifndef K10_APRS_PORT_H
 #define K10_APRS_PORT_H
 
-#include "k10/aprs/ax25.h"
+#include "k10/aprs/history.h"
 
 void K10_APRS_SetMonitor(bool enabled);
 bool K10_APRS_Monitor(void);

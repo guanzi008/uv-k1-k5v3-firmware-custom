@@ -253,7 +253,12 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
 - `AprsRx` displays the last valid AX.25 UI frame from the FM receiver.
   `PktRx` enables background reception for the current channel when
   carrier is present. APRS uses the stock frame-type filter and shares
-  the PB1 capture path with the CW decoder. In `K10ProTx`, side key 3 sends
+  the PB1 capture path with the CW decoder. `K10Pro` and `K10ProTx`
+  display the original NOR records under `ApHist`, `ApIn` and `ApOut`.
+  Reports and messages addressed to the configured station are saved
+  after the carrier closes. Blank slots publish their sequence after
+  a verified page write. Overwriting a slot uses the NOR journal.
+  In `K10ProTx`, side key 3 sends
   one position beacon using the stock identity, symbol, path, location
   source and optional transmit preset. The PA rules are shared with PTT.
   TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
@@ -297,8 +302,7 @@ recorded research revision. All four linked resident images fit their
 143,852 bytes and the linker rejected it. The report records the inputs,
 build settings and measured usage. [Current replay report](verification/mainline-2026-12-02-extended.json)
 
-The whole product still has open work. This includes APRS messaging and persistent
-APRS history,
+The whole product still has open work. This includes APRS message transmission,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

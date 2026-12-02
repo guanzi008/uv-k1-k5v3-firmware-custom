@@ -71,7 +71,7 @@ bool aprs_load_config(struct aprs_config *c)
            c->symbol[1] >= 32 && c->symbol[1] <= 126;
 }
 
-static uint16_t aprs_fcs(const uint8_t *data, unsigned length)
+uint16_t aprs_fcs(const uint8_t *data, unsigned length)
 {
     uint16_t crc = 0xffff;
     while (length--) {
@@ -90,6 +90,28 @@ static bool valid_call(const char *call, unsigned size)
         if (!(call[i] >= '0' && call[i] <= '9') && !(call[i] >= 'A' && call[i] <= 'Z'))
             return false;
     return true;
+}
+
+bool aprs_message_for_local(const uint8_t *info, unsigned length)
+{
+    if (length <= 11 || info[0] != ':' || info[10] != ':')
+        return false;
+    uint8_t number;
+    char raw[6], callsign[9];
+    PY25Q16_ReadBuffer(0x1e028u, raw, sizeof(raw));
+    PY25Q16_ReadBuffer(0x1e00eu, &number, 1);
+    unsigned count = 0;
+    while (count < sizeof(raw) && raw[count] && (uint8_t)raw[count] != 0xff)
+        ++count;
+    if (!valid_call(raw, count))
+        return false;
+    memset(callsign, ' ', sizeof(callsign));
+    memcpy(callsign, raw, count);
+    if (number && number <= 15) {
+        callsign[count++] = '-';
+        decimal_bytes((uint8_t *)callsign + count, number, 1);
+    }
+    return !memcmp(info + 1, callsign, sizeof(callsign));
 }
 
 static bool address(uint8_t *frame, const char *call, unsigned size, unsigned ssid)

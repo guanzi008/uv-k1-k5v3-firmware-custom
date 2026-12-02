@@ -627,7 +627,8 @@ bool PY25Q16_K10DetectWritableNor(void)
 
 static bool k10_write_area(uint32_t sector)
 {
-    return sector < 0x10000u || sector == 0x11000u || K10_MEMORY_ConfigSector(sector) ||
+    return sector < 0x10000u || sector == 0x11000u ||
+           K10_MEMORY_ConfigSector(sector) || K10_MEMORY_AprsSector(sector) ||
            (sector >= 0xc4000u && sector < 0xc8000u);
 }
 

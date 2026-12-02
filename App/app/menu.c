@@ -298,6 +298,15 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMin = -16000;
             *pMax = 16000;
             break;
+#ifdef K10PRO_APRS_HISTORY
+        case MENU_K10_APRS_REPORTS:
+        case MENU_K10_APRS_INBOX:
+        case MENU_K10_APRS_OUTBOX: {
+            const unsigned count = aprs_history_count(menu_id - MENU_K10_APRS_REPORTS);
+            *pMax = count ? count - 1u : 0;
+            break;
+        }
+#endif
         case MENU_K10_GPS:
         case MENU_K10_BT:
         case MENU_K10_AUDIO:
@@ -1230,6 +1239,13 @@ void MENU_ShowCurrentSetting(void)
         case MENU_K10_APRS:
             gSubMenuSelection = K10_APRS_Monitor();
             break;
+#ifdef K10PRO_APRS_HISTORY
+        case MENU_K10_APRS_REPORTS:
+        case MENU_K10_APRS_INBOX:
+        case MENU_K10_APRS_OUTBOX:
+            gSubMenuSelection = 0;
+            break;
+#endif
         case MENU_K10_APRS_CH:
             gSubMenuSelection = (gTxVfo->StockSignaling & K10_SIGNAL_APRS) != 0;
             break;

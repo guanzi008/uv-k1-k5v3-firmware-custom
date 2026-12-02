@@ -10,12 +10,14 @@ import struct
 
 from unicorn import UC_HOOK_MEM_WRITE
 
+from replay_resident_cps import model_nor_writes
 from replay_resident_cw import BLOCK, Decoder
 from replay_resident_rx import CLOSE, GPIOC, IDR, OPEN
 from replay_resident_tx import Transceiver, tx_fixture
 
 TIM16 = 0x40014400
 NVIC = 0xe000e100
+REPORTS, INBOX, OUTBOX = 0x22000, 0x26000, 0x2a000
 
 
 def fcs(payload):
@@ -76,8 +78,9 @@ def feed(app, audio):
         app.audio(audio[offset:offset + BLOCK])
 
 
-def read_packet(app):
-    pointer = app.call("K10_APRS_LastPacket")
+def read_packet(app, pointer=None):
+    if pointer is None:
+        pointer = app.call("K10_APRS_LastPacket")
     if not pointer:
         return None
     data = bytes(app.cpu.mem_read(pointer, 93))
@@ -87,6 +90,7 @@ def read_packet(app):
 def verify_rx(elf):
     for baud, noise in ((1200, 0), (1194, 28), (1206, 50)):
         app = Decoder(elf)
+        model_nor_writes(app)
         app.menu(1, b"AprsRx")
         app.call("APP_Update")
         assert app.call("K10_APRS_Capturing")
@@ -101,6 +105,7 @@ def verify_rx(elf):
         app.restored()
 
     app = Decoder(elf)
+    model_nor_writes(app)
     app.nor[0x1e007] = 1
     app.menu(1, b"PktRx")
     app.set_value("gScreenToDisplay", 0)
@@ -123,6 +128,62 @@ def verify_rx(elf):
     app.event(CLOSE)
     app.restored()
     print("Resident APRS RX: three audio rates, noise, CRC, type filter, panel and carrier/PTT recovery passed")
+
+
+def history_page(sequence, payload, station=b"N0CALL-7", kind=7):
+    assert len(payload) <= 233
+    header = struct.pack("<II12sB3s", sequence, 0, station, kind, b"\xff" * 3)
+    return header + payload[:-2].ljust(232, b"\0")
+
+
+def read_history(app, ring, age=0):
+    pointer = 0x20003900
+    return read_packet(app, pointer) if app.call("aprs_history_read", ring, age, pointer) else None
+
+
+def verify_history(elf):
+    class HistoryDecoder(Decoder):
+        def call(self, name, *args, limit=500000):
+            # Journal overwrites perform several full-sector CRC passes.
+            if name == "APP_Update":
+                limit = max(limit, 5000000)
+            return super().call(name, *args, limit=limit)
+
+    app = HistoryDecoder(elf)
+    mutations = model_nor_writes(app)
+    app.nor[0x1e028:0x1e02e] = b"K1XYZ\0"
+    app.nor[0x1e00e] = 7
+    app.nor[0x1e007] = (1 << 7) | (1 << 2)
+    for slot in range(64):
+        address = REPORTS + slot * 256
+        record = history_page(0x7fffffc0 + slot, frame((">Report %02d" % slot).encode()))
+        app.nor[address:address + 256] = record
+    assert read_history(app, 0) == (b"N0CALL-7", b">Report 63", 7)
+    assert read_history(app, 0, 63) == (b"N0CALL-7", b">Report 00", 7)
+    assert read_history(app, 0, 64) is None
+
+    app.menu(1, b"PktRx")
+    app.set_value("gScreenToDisplay", 0)
+    app.event(OPEN)
+    for info in (b":K1XYZ-6  :OTHER SSID", b":K1XYZ-7  :ack7", b">NEW", b":K1XYZ-7  :HELLO{7"):
+        feed(app, afsk(frame(info)))
+    assert not mutations
+    app.event(CLOSE)
+    app.call("APP_Update")
+    assert read_history(app, 0) == (b"N0CALL-7", b">NEW", 7)
+    assert read_history(app, 0, 63) == (b"N0CALL-7", b">Report 01", 7)
+    assert struct.unpack_from("<I", app.nor, REPORTS)[0] == 0
+    assert read_history(app, 1) == (b"N0CALL-7", b":K1XYZ-7  :HELLO{7", 2)
+    assert read_history(app, 1, 1) is None
+    assert app.nor[INBOX:INBOX + 256] == history_page(0, frame(b":K1XYZ-7  :HELLO{7"), kind=2)
+    assert not any(OUTBOX <= address < 0x2e000 for address in mutations)
+    app.set_value("gScreenToDisplay", 1)
+    app.menu(0, b"ApIn")
+    labels = app.visible_text()
+    assert "REC 1" in labels and "N0CALL-7" in labels and "HELLO{7" in "".join(labels), labels
+    app.menu(0, b"ApOut")
+    assert "NO RECORD" in app.visible_text()
+    print("Resident APRS history: stock records, sequence rollover, carrier-idle commit, SSID and receipt filters passed")
 
 
 def beacon_nor():
@@ -281,4 +342,8 @@ if __name__ == "__main__":
     parser.add_argument("elf", type=Path)
     parser.add_argument("--tx", action="store_true")
     args = parser.parse_args()
-    (verify_tx if args.tx else verify_rx)(args.elf)
+    if args.tx:
+        verify_tx(args.elf)
+    else:
+        verify_rx(args.elf)
+        verify_history(args.elf)

@@ -41,6 +41,8 @@ struct aprs_demodulator {
 };
 
 bool aprs_load_config(struct aprs_config *config);
+uint16_t aprs_fcs(const uint8_t *data, unsigned length);
+bool aprs_message_for_local(const uint8_t *info, unsigned length);
 bool aprs_unpack(struct aprs_packet *packet, const uint8_t *frame, unsigned length);
 unsigned aprs_position_frame(uint8_t frame[APRS_FRAME_MAX], const struct aprs_config *config,
                              const struct aprs_position *position);
