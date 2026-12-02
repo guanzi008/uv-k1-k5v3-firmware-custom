@@ -302,7 +302,13 @@ void BOARD_PowerSenseService(void)
 void BOARD_ADC_Init(void)
 {
     LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOB);
+#ifdef K10PRO_PORT
+    /* LL_GPIO_SetPinMode takes one pin. PB2 is the LCD chip select. */
+    LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_0, LL_GPIO_MODE_ANALOG);
+    LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_1, LL_GPIO_MODE_ANALOG);
+#else
     LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_0 | LL_GPIO_PIN_1, LL_GPIO_MODE_ANALOG);
+#endif
 
     LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_ADC1);
     LL_RCC_SetADCClockSource(LL_RCC_ADC_CLKSOURCE_PCLK_DIV4);
