@@ -1,0 +1,202 @@
+{
+  "revisions": {
+    "firmware": "6e00601de3384d87fd6a1d8d31367b21ed19e529",
+    "research": "3c71c1bd66acae32ce4d54b01f14220078766004"
+  },
+  "inputs": {
+    "stock": true,
+    "nor": true,
+    "v7_reference": false
+  },
+  "sha256": {
+    "stock_firmware": "e9f1779cb1017aeba22dd5d5299c351399bb0ee409ed72e45b7bc203e30f50fd",
+    "nor": "ec64ba4d721d9cb14a0fbc5185ca587a15c833d4fe4d89fb00a49fa77fe90dfd",
+    "ft8_pcm": "ee04fe5df51a58656aff7aafa92ed82e1ae615928b24157d3cd0f3fc2adaf051",
+    "reference_nor": null,
+    "v6_font": null
+  },
+  "checks": {
+    "configure_k10": {
+      "status": "passed"
+    },
+    "build_k10": {
+      "status": "passed",
+      "RAM": 8600,
+      "FLASH": 108052
+    },
+    "configure_replay": {
+      "status": "passed"
+    },
+    "build_replay": {
+      "status": "passed",
+      "RAM": 8608,
+      "FLASH": 112692
+    },
+    "configure_tx": {
+      "status": "passed"
+    },
+    "build_tx": {
+      "status": "passed",
+      "RAM": 9064,
+      "FLASH": 118248
+    },
+    "configure_tx_replay": {
+      "status": "passed"
+    },
+    "build_tx_replay": {
+      "status": "passed",
+      "RAM": 8000,
+      "FLASH": 112520
+    },
+    "configure_ft8": {
+      "status": "passed"
+    },
+    "build_ft8": {
+      "status": "passed",
+      "RAM": 13784,
+      "FLASH": 119900
+    },
+    "configure_ft8_replay": {
+      "status": "passed"
+    },
+    "build_ft8_replay": {
+      "status": "passed",
+      "RAM": 12704,
+      "FLASH": 115540
+    },
+    "configure_sat": {
+      "status": "passed"
+    },
+    "build_sat": {
+      "status": "passed",
+      "RAM": 9000,
+      "FLASH": 121868
+    },
+    "configure_sat_replay": {
+      "status": "passed"
+    },
+    "build_sat_replay": {
+      "status": "passed",
+      "RAM": 7872,
+      "FLASH": 115524
+    },
+    "configure_fusion": {
+      "status": "passed"
+    },
+    "build_fusion": {
+      "status": "passed",
+      "RAM": 12528,
+      "FLASH": 107320
+    },
+    "host_and_p1": {
+      "status": "passed",
+      "channel_power_cuts": 148,
+      "configuration_power_cuts": 80
+    },
+    "image": {
+      "status": "passed"
+    },
+    "arm_startup": {
+      "status": "passed"
+    },
+    "arm_scan": {
+      "status": "passed"
+    },
+    "arm_rx": {
+      "status": "passed"
+    },
+    "arm_signaling": {
+      "status": "passed"
+    },
+    "arm_gnss": {
+      "status": "passed"
+    },
+    "arm_font": {
+      "status": "passed"
+    },
+    "arm_cps": {
+      "status": "passed"
+    },
+    "arm_bluetooth": {
+      "status": "passed"
+    },
+    "arm_memory": {
+      "status": "passed"
+    },
+    "arm_broadcast": {
+      "status": "passed"
+    },
+    "arm_audio": {
+      "status": "passed"
+    },
+    "arm_cw": {
+      "status": "passed"
+    },
+    "arm_aprs": {
+      "status": "passed"
+    },
+    "image_tx": {
+      "status": "passed"
+    },
+    "arm_tx": {
+      "status": "passed"
+    },
+    "arm_aprs_tx": {
+      "status": "passed",
+      "timer_bits": 922
+    },
+    "image_ft8": {
+      "status": "passed"
+    },
+    "arm_ft8": {
+      "status": "passed",
+      "stack_bytes": 2544,
+      "stack_margin_bytes": 2160,
+      "representative_dma_instructions": 110557
+    },
+    "image_sat": {
+      "status": "passed"
+    },
+    "arm_satellite": {
+      "status": "passed"
+    }
+  },
+  "toolchain": {
+    "arm_gcc": "14.2.1",
+    "cmake": "3.28.3",
+    "python": "3.10.20"
+  },
+  "stock_reference_replay": {
+    "research_revision": "3c71c1bd66acae32ce4d54b01f14220078766004",
+    "firmware_runner_revision": "d5eed212b3eaea78679d6267d11a99f5d047f37b",
+    "stock_firmware_sha256": "e9f1779cb1017aeba22dd5d5299c351399bb0ee409ed72e45b7bc203e30f50fd",
+    "nor_sha256": "f79ff74186390f89f40023e262e300dfac6fe1ad4c0637864d30ed033fb6971d",
+    "v6_font_sha256": "a8a4ae3709bb68079eb5b1274fabab94c4de35cbafd0802d0e41117d05e87e60",
+    "checks": {
+      "v7_stock_si4732": {
+        "status": "passed"
+      },
+      "v7_stock_bk1080": {
+        "status": "passed"
+      }
+    }
+  },
+  "combined_build_capacity": {
+    "preset": "K10ProTx",
+    "configure_options": [
+      "-DK10PRO_FT8=ON",
+      "-DK10PRO_DOPPLER=ON"
+    ],
+    "flash_bytes": 143852,
+    "flash_limit_bytes": 122624,
+    "flash_excess_bytes": 21228,
+    "ram_used_bytes": 14720,
+    "linker_result": "flash_capacity_exceeded"
+  },
+  "image_boundary_smoke": {
+    "diagnostic_max_bytes": 118784,
+    "resident_max_bytes": 122624,
+    "max_sizes_accepted": true,
+    "one_byte_over_each_limit_rejected": true
+  }
+}

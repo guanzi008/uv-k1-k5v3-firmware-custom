@@ -290,12 +290,19 @@ BK1080 builds. Each build is removed when the suite finishes.
 The symbol-level TX, FT8 and satellite replays disable spectrum to meet
 the flash limit with LTO disabled.
 
+The archived run passed 40 resident, diagnostic and build steps. The
+independent stock comparison passed for both broadcast frontends on the
+recorded research revision. All four linked resident images fit their
+122,624-byte window. Enabling both FT8 and Doppler on `K10ProTx` produced
+143,852 bytes and the linker rejected it. The report records the inputs,
+build settings and measured usage. [Current replay report](verification/mainline-2026-12-02-extended.json)
+
 The whole product still has open work. This includes APRS messaging and persistent
 APRS history,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent
-reference builds. [Run result](verification/mainline-2026-12-02.json)
+reference builds. [Earlier receive baseline](verification/mainline-2026-12-02.json)
 
 ## F4HWN mainline build and tests
 
