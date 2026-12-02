@@ -4,15 +4,24 @@
 #include <string.h>
 
 #include "driver/py25q16.h"
+#include "k10_memory.h"
 #ifdef ENABLE_USB
 #include "driver/vcp.h"
 #endif
 
 enum { BLOCK = 128, RECORD = 64, MEMORIES = 999, ATTRIBUTES = 0x11000 };
-enum { HELLO = 0x02bc, READ = 0x02c3, MODULE_INFO = 0x0320, MODULE_READY = 0x0322, MODULE_LINK = 0x0323 };
+enum { HELLO = 0x02bc, READ = 0x02c3, WRITE = 0x02c5, MODULE_INFO = 0x0320, MODULE_READY = 0x0322, MODULE_LINK = 0x0323 };
 static const uint8_t whitening[] = {
     0x16, 0x6c, 0x14, 0xe6, 0x2e, 0x91, 0x0d, 0x40, 0x21, 0x35, 0xd5, 0x40, 0x13, 0x03, 0xe9, 0x80
 };
+static bool memories_changed;
+
+bool K10_CPS_TakeMemoryChanges(void)
+{
+    const bool changed = memories_changed;
+    memories_changed = false;
+    return changed;
+}
 
 static uint16_t le16(const uint8_t *data)
 {
@@ -124,6 +133,19 @@ void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth)
     stream->bluetooth = bluetooth;
 }
 
+static bool write_memory(uint32_t address, unsigned count, const uint8_t *data, bool phone)
+{
+    if (address < MEMORIES * RECORD && address % RECORD == 0 && count == RECORD)
+        return K10_MEMORY_WriteChannel(address / RECORD, data);
+    if (address < ATTRIBUTES || address >= ATTRIBUTES + MEMORIES)
+        return false;
+    if (count == 1 && phone)
+        return K10_MEMORY_DeleteBlock(address, data, count);
+    const unsigned left = ATTRIBUTES + MEMORIES - address;
+    return !(address % BLOCK) && (count == BLOCK || (phone && count == (left < BLOCK ? left : BLOCK))) &&
+           K10_MEMORY_DeleteBlock(address, data, count);
+}
+
 static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned size)
 {
     const bool phone = stream->bluetooth != K10_BT_OFF;
@@ -168,11 +190,21 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         memcpy(body + 4, "K10F4", 5);
         return 56;
     }
-    if (command != READ || !stream->connected || size != 16 || payload != 12 ||
-        le16(body + 10) || le32(body + 12) != stream->session)
+    const bool write = command == WRITE;
+    if ((!write && command != READ) || !stream->connected ||
+        size != (write ? 144u : 16u) || payload != (phone && write ? 140u : 12u) ||
+        le16(body + 10) != (phone && write ? 1u : 0u) || le32(body + 12) != stream->session)
         return 0;
     const uint32_t address = le32(body + 4);
     const unsigned count = le16(body + 8);
+    if (write) {
+        if (!write_memory(address, count, body + 16, phone))
+            return 0;
+        memories_changed = true;
+        put16(body, WRITE + 1);
+        put16(body + 2, 4);
+        return 8;
+    }
     if (!read_allowed(address, count, phone))
         return 0;
     PY25Q16_ReadBuffer(address, body + 12, count);

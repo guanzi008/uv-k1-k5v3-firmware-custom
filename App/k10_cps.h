@@ -24,6 +24,7 @@ struct k10_cps_stream {
 void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth);
 void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte);
 bool K10_CPS_AccessAllowed(void);
+bool K10_CPS_TakeMemoryChanges(void);
 #ifdef ENABLE_USB
 void K10_CPS_PollUsb(void);
 #endif

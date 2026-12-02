@@ -607,6 +607,75 @@ static void WaitWIP()
     }
 }
 
+#ifdef K10PRO_PORT
+static bool writable_nor;
+
+bool PY25Q16_K10DetectWritableNor(void)
+{
+    CS_Assert();
+    SPI_WriteByte(0x9f);
+    const uint8_t manufacturer = SPI_WriteByte(0xff);
+    const uint8_t family = SPI_WriteByte(0xff);
+    const uint8_t capacity = SPI_WriteByte(0xff);
+    CS_Release();
+    writable_nor = capacity == 0x16 && ((manufacturer == 0x85 && family == 0x60) ||
+                   (manufacturer == 0xc8 && family == 0x40) ||
+                   (manufacturer == 0xef && (family == 0x40 || family == 0x70)));
+    return writable_nor;
+}
+
+static bool k10_write_area(uint32_t sector)
+{
+    return sector < 0x10000u || sector == 0x11000u || (sector >= 0xc4000u && sector < 0xc8000u);
+}
+
+static bool k10_wait_ready(void)
+{
+    for (unsigned i = 0; i < 2000; ++i) {
+        const uint8_t status = ReadStatusReg(0);
+        if (status == 0xff)
+            return false;
+        if (!(status & 1u))
+            return true;
+        SYSTEM_DelayMs(1);
+    }
+    return false;
+}
+
+static bool k10_modify(uint8_t command, uint32_t address, const uint8_t *data, unsigned count)
+{
+    if (!writable_nor || !k10_wait_ready())
+        return false;
+    CS_Assert();
+    SPI_WriteByte(6);
+    CS_Release();
+    uint8_t status = ReadStatusReg(0);
+    if (status == 0xff || (status & 3u) != 2u)
+        return false;
+    CS_Assert();
+    SPI_WriteByte(command);
+    WriteAddr(address);
+    for (unsigned i = 0; i < count; ++i)
+        SPI_WriteByte(data[i]);
+    CS_Release();
+    return k10_wait_ready();
+}
+
+bool PY25Q16_K10EraseSector(uint32_t sector)
+{
+    return !(sector & (SECTOR_SIZE - 1u)) && k10_write_area(sector) && sector != 0xc4000u &&
+           k10_modify(0x20, sector, NULL, 0);
+}
+
+bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t length)
+{
+    const uint32_t sector = address & ~(SECTOR_SIZE - 1u);
+    return k10_write_area(sector) && data && length && length <= PAGE_SIZE - address % PAGE_SIZE &&
+           (sector != 0xc4000u || (address == sector && length == 16u)) &&
+           k10_modify(0x02, address, data, length);
+}
+#endif
+
 #ifndef K10PRO_PORT
 static void WriteEnable()
 {

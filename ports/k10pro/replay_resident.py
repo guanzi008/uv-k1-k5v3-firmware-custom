@@ -57,7 +57,7 @@ class Resident:
         cpu.mem_write(destination, bytes(data))
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    def call(self, name, *args):
+    def call(self, name, *args, limit=500000):
         entry, _ = self.symbols[name]
         for register, value in zip(REGISTERS, (*args, 0, 0, 0, 0)):
             self.cpu.reg_write(register, value & 0xffffffff)
@@ -68,7 +68,7 @@ class Resident:
         if extra:
             self.cpu.mem_write(stack, struct.pack(f"<{len(extra)}I", *(value & 0xffffffff for value in extra)))
         self.cpu.reg_write(UC_ARM_REG_SP, stack)
-        self.cpu.emu_start(entry | 1, RETURN, count=500000)
+        self.cpu.emu_start(entry | 1, RETURN, count=limit)
         assert self.cpu.reg_read(UC_ARM_REG_PC) == RETURN, name
         return self.cpu.reg_read(UC_ARM_REG_R0)
 

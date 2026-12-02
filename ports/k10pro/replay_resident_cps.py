@@ -50,6 +50,44 @@ def hello(phone=False):
 def read(address, count, *, session=SESSION):
     return struct.pack("<HHIHHI", 0x02c3, 12, address, count, 0, session)
 
+def write(address, data, *, phone=False):
+    return struct.pack("<HHIHHI", 0x02c5, 140 if phone else 12, address, len(data), int(phone), SESSION) + data.ljust(128, b"\0")
+
+
+def model_nor_writes(app):
+    app.nor.extend(b"\xff" * max(0, 0xc8000 - len(app.nor)))
+    mutations = []
+
+    def returned(cpu):
+        cpu.reg_write(UC_ARM_REG_R0, 1)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    def ready(cpu, *_):
+        returned(cpu)
+
+    def erase(cpu, *_):
+        address = cpu.reg_read(UC_ARM_REG_R0)
+        assert address % 4096 == 0 and address < len(app.nor)
+        app.nor[address:address + 4096] = b"\xff" * 4096
+        mutations.append(address)
+        returned(cpu)
+
+    def program(cpu, *_):
+        address, pointer, size = (cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
+        assert size and size <= 256 - address % 256 and address + size <= len(app.nor)
+        data = bytes(cpu.mem_read(pointer, size))
+        old = app.nor[address:address + size]
+        assert all(a & b == b for a, b in zip(old, data))
+        app.nor[address:address + size] = data
+        mutations.append(address)
+        returned(cpu)
+
+    for name, callback in (("PY25Q16_K10DetectWritableNor", ready), ("PY25Q16_K10EraseSector", erase),
+                           ("PY25Q16_K10ProgramPage", program)):
+        address = app.symbols[name][0] & ~1
+        app.cpu.hook_add(UC_HOOK_CODE, callback, begin=address, end=address)
+    return mutations
+
 
 class USB(Resident):
     def __init__(self, elf, nor):
@@ -87,7 +125,7 @@ class USB(Resident):
             self.cpu.mem_write(address, packet)
             self.call("usbd_cdc_acm_bulk_out", 2, len(packet))
             if poll:
-                self.call("K10_CPS_PollUsb")
+                self.call("K10_CPS_PollUsb", limit=5000000)
 
     def reply(self):
         frame_data, = self.transfers
@@ -139,6 +177,25 @@ def verify(elf):
     app.feed(frame(hello()))
     assert not app.transfers
     print("Resident ARM CPS: VID/PID, CDC fragments, ZLP, XOR/plain CRC, public reads, protection and session reset passed")
+
+    nor[0x18000] = 0xff
+    mutations = model_nor_writes(app)
+    app.feed(frame(hello()))
+    assert body(app.reply())[4:9] == b"K10F4"
+    new = struct.pack("<I", 43507500) + bytes(60)
+    app.feed(frame(write(998 * 64, new)))
+    assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, 998 * 64)
+    assert nor[998 * 64:999 * 64] == new and nor[0x11000 + 998] == 0x65
+    # Deleting a channel changes only its attribute; the reserved tail stays unchanged.
+    end_block = bytearray(nor[0x11380:0x11400])
+    end_block[102] = 0xff
+    app.feed(frame(write(0x11380, end_block)))
+    assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, 0x11380)
+    assert nor[998 * 64:999 * 64] == new and nor[0x11000 + 998] == 0xff
+    count = len(mutations)
+    app.feed(frame(write(0x20000, new)) + frame(write(999 * 64, new)))
+    assert not app.transfers and count == len(mutations)
+    print("Resident ARM CPS: CH999 write, acknowledge only after verified storage, protected ranges and logical deletion passed")
 
 
 if __name__ == "__main__":

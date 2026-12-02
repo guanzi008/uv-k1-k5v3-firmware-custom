@@ -25,6 +25,11 @@ void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append);
 void PY25Q16_SectorErase(uint32_t Address);
+#ifdef K10PRO_PORT
+bool PY25Q16_K10DetectWritableNor(void);
+bool PY25Q16_K10EraseSector(uint32_t sector);
+bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t length);
+#endif
 
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
 /* Raw read by physical address, bypassing the active config-bank mapping. */

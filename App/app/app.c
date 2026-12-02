@@ -1484,6 +1484,19 @@ void APP_Update(void)
 #endif
 #endif
 
+#ifdef K10PRO_PORT
+    if (!K10_Broadcast_Active() && K10_CPS_TakeMemoryChanges()) {
+        if (gScanStateDir != SCAN_OFF)
+            CHFRSCANNER_Stop();
+        MR_InvalidateChannelAttributesCache();
+        RADIO_ConfigureChannel(0, VFO_CONFIGURE_RELOAD);
+        RADIO_ConfigureChannel(1, VFO_CONFIGURE_RELOAD);
+        RADIO_SelectVfos();
+        RADIO_SetupRegisters(true);
+        gUpdateDisplay = true;
+    }
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
     if (gCurrentFunction == FUNCTION_TRANSMIT && (gTxTimeoutReachedAlert || SerialConfigInProgress()))
     {

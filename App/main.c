@@ -26,6 +26,9 @@
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
+#ifdef K10PRO_PORT
+#include "k10_memory.h"
+#endif
 #include "version.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
     #include "stack_usage.h"
@@ -97,6 +100,9 @@ void Main(void)
 #endif
     SYSTICK_Init();
     BOARD_Init();
+#ifdef K10PRO_PORT
+    K10_MEMORY_Recover();
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     /* Resolve the active settings bank BEFORE any EEPROM/settings access
