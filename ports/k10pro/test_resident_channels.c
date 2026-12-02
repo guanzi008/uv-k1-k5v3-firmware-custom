@@ -51,11 +51,23 @@ static void synthetic(void)
 
     ChannelAttributes_t attributes;
     K10_CHANNEL_ReadAttributes(998, &attributes);
-    assert(attributes.band == 2 && attributes.scanlist == SCAN_LIST_MODE_ALL);
+    assert(attributes.band == 2 && attributes.scanlist == 1 && !attributes.exclude);
     K10_CHANNEL_ReadAttributes(997, &attributes);
-    assert(attributes.__val == UINT16_MAX && reads == 1);
+    assert(attributes.__val == UINT16_MAX && reads == 2);
     K10_CHANNEL_ReadAttributes(FREQ_CHANNEL_LAST + 1, &attributes);
-    assert(attributes.__val == UINT16_MAX && reads == 1);
+    assert(attributes.__val == UINT16_MAX && reads == 2);
+
+    last[0x16] = 31;
+    assert(K10_CHANNEL_ReadScanSelector(998) == 32);
+    last[0x16] = 32;
+    assert(K10_CHANNEL_ReadScanSelector(998) == SCAN_LIST_MODE_ALL);
+    last[0x16] = 0xff;
+    assert(K10_CHANNEL_ReadScanSelector(998) == 0);
+    K10_CHANNEL_SetScanExcluded(998, true);
+    K10_CHANNEL_InvalidateAttributes();
+    K10_CHANNEL_ReadAttributes(998, &attributes);
+    assert(attributes.exclude);
+    K10_CHANNEL_ResetScanExclusions();
 
     ChannelScanDisplayInfo_t info;
     assert(!K10_CHANNEL_Read(997, 0, &info));

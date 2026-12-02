@@ -40,15 +40,19 @@
 #ifdef ENABLE_FEAT_F4HWN
     MENU_ITEM("TXLock",      MENU_TX_LOCK       )
 #endif
+#ifndef K10PRO_PORT
     MENU_ITEM("ChList",      MENU_LIST_CH       )
+#endif
     MENU_ITEM("ChSave",      MENU_MEM_CH        ) // was "MEM-CH"
     MENU_ITEM("ChDele",      MENU_DEL_CH        ) // was "DEL-CH"
     MENU_ITEM("ChName",      MENU_MEM_NAME      )
 
     MENU_ITEM("ScList",       MENU_S_LIST       )
     MENU_ITEM("ScPri",        MENU_S_PRI        )
+#ifndef K10PRO_PORT
     MENU_ITEM("PriCh1",       MENU_S_PRI_CH_1   )
     MENU_ITEM("PriCh2",       MENU_S_PRI_CH_2   )
+#endif
     MENU_ITEM("ScnRev",      MENU_SC_REV        )
 #ifndef ENABLE_FEAT_F4HWN
     #ifdef ENABLE_NOAA

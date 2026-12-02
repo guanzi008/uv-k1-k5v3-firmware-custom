@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_channels.h"
 
+#include <string.h>
+
 #include "driver/py25q16.h"
 
 enum {
@@ -8,6 +10,7 @@ enum {
     VFO_BASE = 0x10000,
     ATTRIBUTES_BASE = 0x11000,
     BOOKMARKS_BASE = 0x15000,
+    SCAN_SELECTOR_OFFSET = 0x16,
     NAME_OFFSET = 0x18,
     NAME_BYTES = 10,
     MIN_FREQUENCY = 2500000,
@@ -16,6 +19,7 @@ enum {
 
 static uint8_t attribute_block[64];
 static uint16_t attribute_start = UINT16_MAX;
+static uint8_t scan_excluded[(MR_CHANNELS_MAX + 7u) / 8u];
 
 static uint16_t read_le16(const uint8_t *data)
 {
@@ -30,6 +34,23 @@ static uint32_t read_le32(const uint8_t *data)
 void K10_CHANNEL_InvalidateAttributes(void)
 {
     attribute_start = UINT16_MAX;
+}
+
+void K10_CHANNEL_ResetScanExclusions(void)
+{
+    memset(scan_excluded, 0, sizeof(scan_excluded));
+}
+
+void K10_CHANNEL_SetScanExcluded(uint16_t channel, bool excluded)
+{
+    if (channel >= MR_CHANNELS_MAX)
+        return;
+
+    unsigned bit = 1u << (channel % 8u);
+    if (excluded)
+        scan_excluded[channel / 8u] |= bit;
+    else
+        scan_excluded[channel / 8u] &= ~bit;
 }
 
 static uint8_t read_band(uint16_t channel)
@@ -49,8 +70,14 @@ void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attribute
 {
     const uint8_t band = read_band(channel);
     attributes->__val = UINT16_MAX;
-    if (band < BAND_N_ELEM)
-        *attributes = (ChannelAttributes_t){.band = band, .scanlist = SCAN_LIST_MODE_ALL};
+    if (band >= BAND_N_ELEM)
+        return;
+
+    *attributes = (ChannelAttributes_t){.band = band, .scanlist = SCAN_LIST_MODE_ALL};
+    if (channel < MR_CHANNELS_MAX) {
+        attributes->scanlist = K10_CHANNEL_ReadScanSelector(channel);
+        attributes->exclude = (scan_excluded[channel / 8u] >> (channel % 8u)) & 1u;
+    }
 }
 
 void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings)
@@ -86,6 +113,17 @@ uint32_t K10_CHANNEL_ReadFrequency(uint16_t channel)
     uint8_t raw[4];
     PY25Q16_ReadBuffer(channel * RECORD_BYTES, raw, sizeof(raw));
     return decode_frequency(raw);
+}
+
+uint8_t K10_CHANNEL_ReadScanSelector(uint16_t channel)
+{
+    if (channel >= MR_CHANNELS_MAX || read_band(channel) >= BAND_N_ELEM)
+        return 0;
+
+    uint8_t selector;
+    PY25Q16_ReadBuffer(channel * RECORD_BYTES + SCAN_SELECTOR_OFFSET, &selector, 1);
+    /* Stock 0..31 names a group, 32 selects all, and FF marks no selection. */
+    return selector <= MR_CHANNELS_LIST ? selector + 1u : 0;
 }
 
 static void decode_tone(FREQ_Config_t *config, uint8_t type, uint32_t value)
@@ -174,9 +212,18 @@ void K10_CHANNEL_ReadName(uint16_t channel, char *name)
 
     uint8_t raw[NAME_BYTES];
     PY25Q16_ReadBuffer(channel * RECORD_BYTES + NAME_OFFSET, raw, sizeof(raw));
+    K10_CHANNEL_DecodeName(raw, name, NAME_BYTES + 1u);
+}
+
+/* Both channel and group names expose ten GB2312 bytes in the stock UI. */
+void K10_CHANNEL_DecodeName(const uint8_t *raw, char *name, unsigned size)
+{
+    if (size == 0)
+        return;
+
     unsigned length = 0;
-    for (unsigned i = 0; i < sizeof(raw) && raw[i] != 0 && raw[i] != UINT8_MAX; ++i) {
-        if (raw[i] >= 0xa1 && raw[i] <= 0xf7 && i + 1u < sizeof(raw) &&
+    for (unsigned i = 0; i < NAME_BYTES && length + 1u < size && raw[i] != 0 && raw[i] != UINT8_MAX; ++i) {
+        if (raw[i] >= 0xa1 && raw[i] <= 0xf7 && i + 1u < NAME_BYTES &&
             raw[i + 1u] >= 0xa1 && raw[i + 1u] <= 0xfe)
             ++i;
         name[length++] = raw[i] >= 32 && raw[i] <= 126 ? raw[i] : '?';

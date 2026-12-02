@@ -42,6 +42,7 @@
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
     #include "k10_channels.h"
+    #include "k10_scan.h"
 #endif
 
 VFO_Info_t    *gTxVfo;
@@ -126,11 +127,9 @@ const char gModulationStr[MODULATION_UKNOWN][4] = {
     }
 #endif
 
+#ifndef K10PRO_PORT
 bool RADIO_IsChannelInScanList(uint8_t channelScanList, uint8_t scanList)
 {
-#ifdef K10PRO_PORT
-    return channelScanList != 0 && scanList == SCAN_LIST_MODE_ALL;
-#else
     if (scanList < 1 || scanList > SCAN_LIST_MODE_MIX)
         return false;
 
@@ -150,13 +149,13 @@ bool RADIO_IsChannelInScanList(uint8_t channelScanList, uint8_t scanList)
     }
 
     return scanList >= 1 && scanList <= MR_CHANNELS_LIST && channelScanList == scanList;
-#endif
 }
+#endif
 
 bool RADIO_CheckValidList(uint8_t scanList)
 {
 #ifdef K10PRO_PORT
-    return scanList == SCAN_LIST_MODE_ALL;
+    return K10_SCAN_HasMembers(scanList);
 #else
     if (scanList == SCAN_LIST_MODE_ALL)
         return true;
@@ -225,11 +224,13 @@ void RADIO_NextValidList(int8_t direction)
 
 bool RADIO_CheckValidChannel(uint16_t channel, bool checkScanList, uint8_t scanList)
 {
-    const ChannelAttributes_t* att = MR_GetChannelAttributes(channel);
-
-    // return true if the channel appears valid
     if (!IS_MR_CHANNEL(channel))
         return false;
+#ifdef K10PRO_PORT
+    if (checkScanList && !K10_SCAN_Contains(scanList, channel))
+        return false;
+#endif
+    const ChannelAttributes_t* att = MR_GetChannelAttributes(channel);
     if (att == NULL)
         return false;
     if (checkScanList && att->exclude == true)
@@ -237,9 +238,8 @@ bool RADIO_CheckValidChannel(uint16_t channel, bool checkScanList, uint8_t scanL
     if (att->band > BAND7_470MHz)
         return false;
 #ifdef K10PRO_PORT
-    if (!K10_CHANNEL_ReadFrequency(channel))
-        return false;
-#endif
+    return K10_CHANNEL_ReadFrequency(channel) != 0;
+#else
     if (!checkScanList)
         return true;
     if (!RADIO_IsChannelInScanList(att->scanlist, scanList)) {
@@ -257,6 +257,7 @@ bool RADIO_CheckValidChannel(uint16_t channel, bool checkScanList, uint8_t scanL
     }
     
     return true;
+#endif
 }
 
 uint16_t RADIO_FindNextChannel(uint16_t Channel, int8_t Direction, bool bCheckScanList, uint8_t VFO)
@@ -393,7 +394,8 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
         }
         memset(pVfo, 0, sizeof(*pVfo));
         SETTINGS_ApplyChannelScanDisplayInfo(pVfo, channel, &info);
-        pVfo->SCANLIST_PARTICIPATION = SCAN_LIST_MODE_ALL;
+        pVfo->SCANLIST_PARTICIPATION = IS_MR_CHANNEL(channel)
+            ? K10_CHANNEL_ReadScanSelector(channel) : SCAN_LIST_MODE_ALL;
         SETTINGS_FetchChannelName(pVfo->Name, channel);
     } else {
         RADIO_ApplyOffset(pVfo);

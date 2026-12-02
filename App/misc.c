@@ -480,6 +480,9 @@ void MR_LoadChannelAttributesFromFlash(uint16_t channel_id, ChannelAttributes_t*
 // Save channel attributes to Flash
 void MR_SaveChannelAttributesToFlash(uint16_t channel_id, const ChannelAttributes_t* attributes)
 {
+#ifdef K10PRO_PORT
+    K10_CHANNEL_SetScanExcluded(channel_id, attributes->exclude);
+#else
     // CRITICAL: Validate channel_id
     if (channel_id >= (MR_CHANNELS_MAX + 7)) {
         return;
@@ -490,6 +493,7 @@ void MR_SaveChannelAttributesToFlash(uint16_t channel_id, const ChannelAttribute
     
     // Write 2 bytes to Flash
     PY25Q16_WriteBuffer(flash_addr, attributes, sizeof(ChannelAttributes_t), false);
+#endif
 }
 
 // Get channel attributes (from cache or Flash)

@@ -205,7 +205,12 @@ void UI_DisplayStatus()
                     }
                 }
 
-                if (gEeprom.SCAN_LIST_ENABLED) {
+                if (gEeprom.SCAN_LIST_ENABLED
+#ifdef K10PRO_PORT
+                    && (gEeprom.SCANLIST_PRIORITY_CH[0] < MR_CHANNELS_MAX ||
+                        gEeprom.SCANLIST_PRIORITY_CH[1] < MR_CHANNELS_MAX)
+#endif
+                ) {
                     strcat(str, "+");
                     end += 4;
                 }

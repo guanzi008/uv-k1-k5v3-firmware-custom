@@ -39,14 +39,17 @@
 #define FM_CHANNELS_MAX 48
 #ifdef K10PRO_PORT
 #define MR_CHANNELS_MAX 999
+#define MR_CHANNELS_LIST 32
+#define SCAN_LIST_MIX_SHORTCUT   33u
+#define SCAN_LIST_MIX_MASK_ALL   UINT32_MAX
 #else
 #define MR_CHANNELS_MAX 1024
-#endif
 #define MR_CHANNELS_LIST 24
-#define SCAN_LIST_MODE_ALL       (MR_CHANNELS_LIST + 1u)
-#define SCAN_LIST_MODE_MIX       (MR_CHANNELS_LIST + 2u)
 #define SCAN_LIST_MIX_SHORTCUT   25u
 #define SCAN_LIST_MIX_MASK_ALL   ((1u << MR_CHANNELS_LIST) - 1u)
+#endif
+#define SCAN_LIST_MODE_ALL       (MR_CHANNELS_LIST + 1u)
+#define SCAN_LIST_MODE_MIX       (MR_CHANNELS_LIST + 2u)
 // CACHE-BASED OPTIMIZATION: Only keep active channels in RAM
 // Full array stays in EEPROM, cache holds ~10 most-used channels
 #define MR_CHANNELS_CACHE_SIZE 10

@@ -9,6 +9,9 @@
 #include "driver/systick.h"
 #endif
 #include "functions.h"
+#ifdef K10PRO_PORT
+#include "k10_scan.h"
+#endif
 #include "misc.h"
 #include "settings.h"
 #include "ui/main.h"
@@ -683,12 +686,14 @@ static bool MemChannelFastPrecheck(uint16_t channel)
     return false;
 }
 
+#ifndef K10PRO_PORT
 static void AdvanceMemScanList(const bool enabled)
 {
     if (enabled)
         if (++currentScanList >= SCAN_NEXT_NUM)
             currentScanList = SCAN_NEXT_CHAN_SCANLIST1;
 }
+#endif
 
 static void SetMemScanProgressChannel(uint16_t channel)
 {
@@ -759,6 +764,9 @@ void CHFRSCANNER_Start(const bool storeBackupSettings, const int8_t scan_directi
         if (storeBackupSettings) {
             initialFrqOrChan = gRxVfo->CHANNEL_SAVE;
             lastFoundFrqOrChan = initialFrqOrChan;
+#ifdef K10PRO_PORT
+            K10_SCAN_Reset(initialFrqOrChan);
+#endif
         }
         NextMemChannel();
     }
@@ -927,6 +935,10 @@ void CHFRSCANNER_Stop(void)
     }
     
     gScanStateDir = SCAN_OFF;
+#ifdef K10PRO_PORT
+    K10_SCAN_Reset(MR_CHANNELS_MAX);
+    gUpdateStatus = true;
+#endif
 #if defined(ENABLE_FEAT_F4HWN_SCAN_FASTER) && defined(ENABLE_FEAT_F4HWN_SCAN_RSSI)
     ScanRssiSparklineReset();
 #endif
@@ -1021,6 +1033,16 @@ static void NextFreqChannel(void)
 
 static void NextMemChannel(void)
 {
+#ifdef K10PRO_PORT
+    const uint16_t prev_chan = gNextMrChannel;
+    const uint16_t channel = K10_SCAN_Next(prev_chan, gScanStateDir);
+    if (channel == UINT16_MAX) {
+        CHFRSCANNER_Stop();
+        return;
+    }
+    gNextMrChannel = channel;
+    gUpdateStatus = true;
+#else
     static uint16_t prev_mr_chan = 0;
     const bool      enabled      = (gEeprom.SCAN_LIST_DEFAULT > 0 && gEeprom.SCAN_LIST_DEFAULT <= SCAN_LIST_MODE_MIX) ? gEeprom.SCAN_LIST_ENABLED : true;
     const int16_t   chan1        = (gEeprom.SCAN_LIST_DEFAULT > 0 && gEeprom.SCAN_LIST_DEFAULT <= SCAN_LIST_MODE_MIX && gEeprom.SCANLIST_PRIORITY_CH[0] != MR_CHANNELS_MAX) ? gEeprom.SCANLIST_PRIORITY_CH[0] : -1;
@@ -1136,6 +1158,7 @@ static void NextMemChannel(void)
         //sprintf(str, "----> Chan %d\n", chan + 1);
         //LogUart(str);
     }
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
     SetMemScanProgressChannel(gNextMrChannel);
@@ -1144,7 +1167,9 @@ static void NextMemChannel(void)
     {
         gScanPauseDelayIn_10ms = 1;
         gUpdateDisplay = true;
+#ifndef K10PRO_PORT
         AdvanceMemScanList(enabled);
+#endif
         return;
     }
 #endif
@@ -1172,11 +1197,13 @@ static void NextMemChannel(void)
     gScanPauseDelayIn_10ms = scan_pause_delay_in_3_10ms;
 #endif
 
+#ifndef K10PRO_PORT
 #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
     AdvanceMemScanList(enabled);
 #else
     if (enabled)
         if (++currentScanList >= SCAN_NEXT_NUM)
             currentScanList = SCAN_NEXT_CHAN_SCANLIST1;  // back round we go
+#endif
 #endif
 }

@@ -37,6 +37,9 @@
 #include "fw_assets.h"
 #include "functions.h"
 #include "helper/battery.h"
+#ifdef K10PRO_PORT
+#include "k10_scan.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     #include "k5viewer.h"
 #endif
@@ -318,7 +321,11 @@ static bool ScanProgress_ChannelBelongsToList(uint16_t channel, const ChannelAtt
     if (att->band > BAND7_470MHz)
         return false;
 
+#ifdef K10PRO_PORT
+    if (!K10_SCAN_Contains(scan_list, channel) || !RADIO_CheckValidChannel(channel, false, 0))
+#else
     if (!RADIO_IsChannelInScanList(att->scanlist, scan_list))
+#endif
         return false;
 
     if (gEeprom.SCAN_LIST_ENABLED) {

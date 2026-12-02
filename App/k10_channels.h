@@ -6,11 +6,15 @@
 #include "settings.h"
 
 void K10_CHANNEL_InvalidateAttributes(void);
+void K10_CHANNEL_ResetScanExclusions(void);
+void K10_CHANNEL_SetScanExcluded(uint16_t channel, bool excluded);
 void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attributes);
 void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings);
 uint32_t K10_CHANNEL_ReadFrequency(uint16_t channel);
+uint8_t K10_CHANNEL_ReadScanSelector(uint16_t channel);
 bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t *info);
 void K10_CHANNEL_ReadName(uint16_t channel, char *name);
+void K10_CHANNEL_DecodeName(const uint8_t *raw, char *name, unsigned size);
 uint32_t K10_CHANNEL_OffsetFrequency(uint32_t frequency, uint32_t offset, unsigned direction);
 
 #endif

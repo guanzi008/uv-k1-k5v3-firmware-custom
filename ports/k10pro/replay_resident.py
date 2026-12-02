@@ -83,7 +83,7 @@ def put_record(nor, address, frequency, name=b""):
 
 
 def verify(elf):
-    nor = bytearray(b"\xff" * (BOOKMARK_BASE + 12))
+    nor = bytearray(b"\xff" * 0x17000)
     mr = CHANNEL_COUNT - 1
     mr_address = mr * RECORD_SIZE
     band = 5
@@ -107,7 +107,7 @@ def verify(elf):
     assert (mr_address, RECORD_SIZE) in app.reads and (vfo_b, RECORD_SIZE) in app.reads
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == mr
     assert app.call("RADIO_FindNextChannel", 0xffff, -1, 0, 0) == mr
-    assert all(size in (4, 10, 12, RECORD_SIZE) for _, size in app.reads), app.reads
+    assert all(size in (1, 4, 10, 12, RECORD_SIZE) for _, size in app.reads), app.reads
 
     settings_address, _ = app.symbols["gEeprom"]
     vfo_frequency = app.settings().index(struct.pack("<I", 43317500))

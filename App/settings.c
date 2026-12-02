@@ -32,6 +32,7 @@
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
     #include "k10_channels.h"
+    #include "k10_scan.h"
 #endif
 
 #define SETTINGS_SCAN_MIX_ADDR 0x00A170u
@@ -86,9 +87,7 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SCAN_RESUME_MODE          = 14;
     gEeprom.SCAN_LIST_DEFAULT         = SCAN_LIST_MODE_ALL;
     gEeprom.SCAN_LIST_MIX_MASK        = SCAN_LIST_MIX_MASK_ALL;
-    gEeprom.SCAN_LIST_ENABLED         = false;
-    gEeprom.SCANLIST_PRIORITY_CH[0]   = MR_CHANNELS_MAX;
-    gEeprom.SCANLIST_PRIORITY_CH[1]   = MR_CHANNELS_MAX;
+    gEeprom.SCAN_LIST_ENABLED         = true;
     gEeprom.CURRENT_STATE             = 0;
     gEeprom.CURRENT_LIST              = 0;
     gEeprom.AUTO_KEYPAD_LOCK          = 0;
@@ -138,7 +137,6 @@ static void SETTINGS_LoadK10Defaults(void)
     memset(gFM_Channels, 0xFF, sizeof(gFM_Channels));
 #endif
 
-    memset(gListName, 0, sizeof(gListName));
     gSetting_350EN                 = true;
     gSetting_F_LOCK                = F_LOCK_DEF;
     gSetting_ScrambleEnable        = false;
@@ -152,8 +150,16 @@ static void SETTINGS_LoadK10Defaults(void)
     gSetting_set_nfm               = false;
 #endif
 
+    K10_CHANNEL_ResetScanExclusions();
     MR_InitChannelAttributesCache();
     K10_CHANNEL_RestoreBookmarks(&gEeprom);
+    const uint16_t current = gEeprom.ScreenChannel[gEeprom.TX_VFO];
+    if (K10_CHANNEL_ReadFrequency(current)) {
+        uint8_t list = K10_CHANNEL_ReadScanSelector(current);
+        if (list)
+            gEeprom.SCAN_LIST_DEFAULT = list;
+    }
+    K10_SCAN_Init();
 }
 #endif
 

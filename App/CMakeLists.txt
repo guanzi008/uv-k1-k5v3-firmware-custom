@@ -5,7 +5,7 @@ target_link_libraries(App INTERFACE PY32F071_Driver)
 target_compile_definitions(App INTERFACE PRINTF_INCLUDE_CONFIG_H)
 
 if(K10PRO_PORT)
-    target_sources(App INTERFACE k10_channels.c)
+    target_sources(App INTERFACE k10_channels.c k10_scan.c)
 endif()
 
 target_sources(App INTERFACE

@@ -93,6 +93,11 @@ static void toggle_chan_scanlist(void)
     
     ChannelAttributes_t *att = MR_GetChannelAttributes(gTxVfo->CHANNEL_SAVE);
 
+#ifdef K10PRO_PORT
+    att->exclude = !att->exclude;
+    MR_SaveChannelAttributesToFlash(gTxVfo->CHANNEL_SAVE, att);
+    UI_MAIN_NotifyScanProgressDataChanged();
+#else
     // Remove exclude
     if(att->exclude == true)
     {
@@ -112,6 +117,7 @@ static void toggle_chan_scanlist(void)
 
         SETTINGS_UpdateChannel(gTxVfo->CHANNEL_SAVE, gTxVfo, true);
     }
+#endif
 
     gVfoConfigureMode = VFO_CONFIGURE;
     gFlagResetVfos    = true;
@@ -514,7 +520,7 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                 return;
             }
 
-            /* 25 = saved MIX selection */
+            /* Recall the saved MIX selection. */
             if (value == SCAN_LIST_MIX_SHORTCUT)
             {
                 gEeprom.SCAN_LIST_DEFAULT = SCAN_LIST_MODE_MIX;

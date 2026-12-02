@@ -31,7 +31,8 @@ and physical tests are recorded here.
 | Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core and dedicated keys mapped, hardware unverified |
 | Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
 | External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS, writes disabled | The independent P1 diagnostic also checks JEDEC ID |
-| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Resident read-only path and scan wrap replayed |
+| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Resident read-only path replayed |
+| Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
 | Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; identity probe only | No receiving/calibration path; TX hard-disabled |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
 | Si4732 | PB8/PB9 software I2C, address `0x11`; driver retained but not started | Coexistence with BK1080 unresolved |
@@ -111,11 +112,33 @@ and the CTCSS/DCS values available in F4HWN. The resident ASCII font displays
 each GB2312 character as a question mark. Stored SSB and CW both use the
 existing USB display mode until K10 demodulation is supported.
 
-The port currently offers all-channel browsing. The stock scan lists,
-per-band policy, startup side and forced-memory settings remain to be
-imported. Channel changes and calibration fallbacks stay in RAM. The stock
-VFO area overlaps legacy F4HWN calibration addresses, so K10 skips those
-reads and keeps TX locked.
+Channel changes and calibration fallbacks stay in RAM. The stock VFO area
+overlaps legacy F4HWN calibration addresses, so K10 skips those reads and
+keeps TX locked. The startup side and forced-memory settings remain to be
+imported.
+
+## Resident memory scanning
+
+`ScList` selects the 32 stock groups, `ALL`, or the F4HWN `MIX` selection.
+While scanning, enter `01`–`32` to select a group, `00` for `ALL`, or
+`33` for `MIX`. The panel shows up to three characters of the stored group
+name. A saved memory channel at boot supplies the initial group when its
+record names one. A VFO bookmark or an unassigned channel starts with `ALL`.
+
+Single-group scanning steps through the table in its stored order, including
+repeated normal members, and skips invalid or temporarily excluded channels.
+With `ScPri` on, the scheduler checks the two stored priorities before each
+normal member. The `0x5A5A` priority refers to the channel on which the scan
+started. An explicit priority index outside the selected group is ignored. `MIX`
+walks the union of the selected groups by channel number. The long `5`
+shortcut toggles a temporary exclusion for the current memory channel.
+Group assignment and priority definitions come from the read-only stock
+table.
+
+The panel selection stays active throughout the scan. Stock 8.01.49 can
+change its next selection when a member names a different list. F4HWN uses
+its own scan timing and keeps its selected list. Reception and timing on
+the physical radio still need measurement. [Stock instruction replay](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通信道与VFO扫描.md)
 
 ## F4HWN mainline build and tests
 
@@ -128,6 +151,7 @@ cmake --preset K10Pro -B "$k10_work/main"
 cmake --build "$k10_work/main" -j
 make -C ports/k10pro test verify BUILD="$k10_work/p1"
 python -B ports/k10pro/replay_resident.py "$k10_work/main/f4hwn.k10pro.elf"
+python -B ports/k10pro/replay_resident_scan.py "$k10_work/main/f4hwn.k10pro.elf"
 
 cmake --preset K10Pro -DENABLE_LTO=OFF -B "$k10_work/adc"
 cmake --build "$k10_work/adc" -j
@@ -146,6 +170,14 @@ chip select and selected channel 8 for battery conversion. On 2026-12-02,
 Arm GNU 14.2.Rel1 reported 72,388 B flash and 5,920 B RAM. The application
 passed the structural image check at `0x08002000`, and the K1/K5 Fusion
 preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
+
+Pass `--nor /path/to/snapshot.bin` to add the archived 4 MiB snapshot to
+the synthetic scan cases. The 2026-12-01 snapshot has one populated group
+with 16 members. The ARM replay compared membership for all 999 channels in
+all 32 groups and drove the panel scan and stop entry points. It covered
+groups 25 and 32, the last member slot, priorities, duplicates, empty-list
+fallback, reverse and RAM exclusions after cache eviction. The separate
+stock/v7 replay reproduced the 28 archived scan cases.
 
 `compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
 for structural inspection only until package and recovery work is complete.
