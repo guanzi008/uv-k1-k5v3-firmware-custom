@@ -27,6 +27,8 @@ def existing(path):
 
 
 def revision(path):
+    if not path.is_dir():
+        return None
     result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, text=True, capture_output=True)
     return result.stdout.strip() if result.returncode == 0 else None
 
@@ -72,6 +74,10 @@ def run(args):
         command = [sys.executable, "-B", PORT / f"replay_resident{script}.py", executable, *values]
         return run_step(f"arm_{script.lstrip('_') or 'startup'}", command)
 
+    def image(name, stage):
+        return run_step(name, [sys.executable, "-B", PORT / "research/tools/verify_image.py", "--layout", "resident",
+                               stage / "f4hwn.k10pro.bin"])
+
     with tempfile.TemporaryDirectory(prefix="k10pro-mainline-", dir="/tmp") as work:
         out = Path(work)
         target, replay_build, legacy = (out / sub for sub in ("k10", "replay", "fusion"))
@@ -107,7 +113,7 @@ def run(args):
         run_step("host_and_p1", ["make", "-C", PORT, "test", "verify", f"BUILD={out / 'p1'}", "KEYPAD=1", "RF_PROBE=1",
                                  f"PYTHON={sys.executable}", *([f"NOR={args.nor}"] if args.nor else [])])
         if target_ready:
-            run_step("image", [sys.executable, "-B", PORT / "research/tools/verify_image.py", target / "f4hwn.k10pro.bin"])
+            image("image", target)
             adc_arg = ["--adc-elf", replay_build / "f4hwn.k10pro.elf"] if replay_ready else []
             replay("", target, *adc_arg)
             replay("_scan", target, *nor_arg)
@@ -124,18 +130,18 @@ def run(args):
             replay("_cw", replay_build)
             replay("_aprs", replay_build)
         if tx_ready:
-            run_step("image_tx", [sys.executable, "-B", PORT / "research/tools/verify_image.py", tx_build / "f4hwn.k10pro.bin"])
+            image("image_tx", tx_build)
         if tx_replay_ready:
             replay("_tx", tx_replay, *nor_arg)
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
                                      tx_replay / "f4hwn.k10pro.elf", "--tx"])
         if ft8_ready:
-            run_step("image_ft8", [sys.executable, "-B", PORT / "research/tools/verify_image.py", ft8_build / "f4hwn.k10pro.bin"])
+            image("image_ft8", ft8_build)
         if ft8_replay_ready:
             run_step("arm_ft8", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
                                  ft8_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm"])
         if sat_ready:
-            run_step("image_sat", [sys.executable, "-B", PORT / "research/tools/verify_image.py", sat_build / "f4hwn.k10pro.bin"])
+            image("image_sat", sat_build)
         if sat_replay_ready:
             replay("_satellite", sat_replay)
 

@@ -14,7 +14,8 @@ import struct
 import sys
 
 APP_BASE = 0x08002000
-APP_LIMIT = 0x0801F000  # Reserve the top 4 KiB in this project's linked image.
+APP_LIMIT = 0x0801F000  # P1 keeps the diagnostic layout's 4 KiB reserve.
+RESIDENT_LIMIT = 0x0801FF00  # Core/py32f071xb-k10pro.ld reserves the final flash page.
 DEVICE_FLASH_END = 0x08020000
 SRAM_BASE = 0x20000000
 SRAM_END = 0x20004000
@@ -31,7 +32,7 @@ def verify_image(raw: bytes, *, app_limit: int = APP_LIMIT) -> dict:
     """Validate a raw image and return JSON-serializable diagnostic metadata.
 
     ``app_limit`` may be DEVICE_FLASH_END when inspecting a stock reference.
-    The CLI deliberately uses the conservative project limit.
+    The CLI selects the diagnostic or resident linker layout.
     """
     if not APP_BASE < app_limit <= DEVICE_FLASH_END:
         raise VerificationError("invalid application flash limit")
@@ -85,9 +86,11 @@ def verify_image(raw: bytes, *, app_limit: int = APP_LIMIT) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, help="raw .bin from this project's linker layout")
+    parser.add_argument("--layout", choices=("diagnostic", "resident"), default="diagnostic")
     args = parser.parse_args(argv)
     try:
-        report = verify_image(args.image.read_bytes())
+        limit = RESIDENT_LIMIT if args.layout == "resident" else APP_LIMIT
+        report = verify_image(args.image.read_bytes(), app_limit=limit)
     except (OSError, VerificationError) as error:
         print(f"verify_image: {error}", file=sys.stderr)
         return 1

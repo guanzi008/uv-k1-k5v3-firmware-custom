@@ -76,7 +76,7 @@ distributed.
 
 | Interface | Upstream K1/K5 V3 | K10 Pro evidence |
 |---|---|---|
-| Application | 0x08002800 | 0x08002000; 128 KiB flash, 16 KiB RAM; conservative upper bound 0x0801F000 |
+| Application | 0x08002800 | 0x08002000; 128 KiB flash, 16 KiB RAM; resident end 0x0801FF00 |
 | LCD | PA5/PA7/PB2, PA6 D/C | Same SPI1 pins, PF2 D/C; 128x64 page buffer, offset 4 |
 | Backlight | PF8/TIM7 | PB6 TIM1_CH3, PA15 TIM2_CH1, PB5 TIM3_CH2 |
 | Keypad | PB3..6 / PB12..15 | PF8/PB4/PB3/PA14 rows, PB15..12/PA8 columns; PC13 PTT |
