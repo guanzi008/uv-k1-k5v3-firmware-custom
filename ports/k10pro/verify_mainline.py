@@ -73,6 +73,13 @@ def run(args):
                                                            "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF",
                                                            "-B", ft8_replay])
         ft8_replay_ready = ft8_replay_ready and run_step("build_ft8_replay", ["cmake", "--build", ft8_replay, "-j", args.jobs])
+        sat_build, sat_replay = out / "sat", out / "sat-replay"
+        sat_ready = run_step("configure_sat", ["cmake", "--preset", "K10ProSat", "-B", sat_build])
+        sat_ready = sat_ready and run_step("build_sat", ["cmake", "--build", sat_build, "-j", args.jobs])
+        sat_replay_ready = run_step("configure_sat_replay", ["cmake", "--preset", "K10ProSat",
+                                                           "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF",
+                                                           "-B", sat_replay])
+        sat_replay_ready = sat_replay_ready and run_step("build_sat_replay", ["cmake", "--build", sat_replay, "-j", args.jobs])
         if run_step("configure_fusion", ["cmake", "--preset", "Fusion", "-DK10PRO_ALLOW_LEGACY_BUILD=ON", "-B", legacy]):
             run_step("build_fusion", ["cmake", "--build", legacy, "-j", args.jobs])
 
@@ -108,6 +115,10 @@ def run(args):
         if ft8_replay_ready:
             run_step("arm_ft8", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
                                  ft8_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm"])
+        if sat_ready:
+            run_step("image_sat", [sys.executable, "-B", PORT / "research/tools/verify_image.py", sat_build / "f4hwn.k10pro.bin"])
+        if sat_replay_ready:
+            replay("_satellite", sat_replay)
 
         if args.reference:
             for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):

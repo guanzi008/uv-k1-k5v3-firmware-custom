@@ -66,6 +66,9 @@
     MENU_ITEM("CWWPM",       MENU_K10_CW_WPM    )
     MENU_ITEM("AprsRx",      MENU_K10_APRS      )
     MENU_ITEM("PktRx",       MENU_K10_APRS_CH   )
+#ifdef K10PRO_DOPPLER
+    MENU_ITEM("SatRx",       MENU_K10_SAT       )
+#endif
 #ifdef K10PRO_FT8
     MENU_ITEM("FT8Rx",       MENU_K10_FT8       )
     MENU_ITEM("FT8Win",      MENU_K10_FT8_BIN   )

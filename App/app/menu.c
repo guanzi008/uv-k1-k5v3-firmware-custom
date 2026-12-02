@@ -61,6 +61,9 @@
 #ifdef K10PRO_FT8
     #include "k10_ft8.h"
 #endif
+#ifdef K10PRO_DOPPLER
+    #include "k10_satellite.h"
+#endif
 #include "../driver/st7565.h"
 #if defined(ENABLE_OVERLAY)
     #include "sram-overlay.h"
@@ -297,6 +300,9 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_CW:
         case MENU_K10_APRS:
         case MENU_K10_APRS_CH:
+#ifdef K10PRO_DOPPLER
+        case MENU_K10_SAT:
+#endif
 #ifdef K10PRO_FT8
         case MENU_K10_FT8:
 #endif
@@ -634,6 +640,14 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+#ifdef K10PRO_DOPPLER
+        case MENU_K10_SAT:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_Sat_Start();
+            else
+                K10_Sat_Stop();
+            break;
+#endif
 #ifdef K10PRO_FT8
         case MENU_K10_FT8:
             if (gSubMenuSelection)
@@ -1189,6 +1203,11 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+#ifdef K10PRO_DOPPLER
+        case MENU_K10_SAT:
+            gSubMenuSelection = K10_Sat_Active();
+            break;
+#endif
 #ifdef K10PRO_FT8
         case MENU_K10_FT8:
             gSubMenuSelection = K10_FT8_Active();

@@ -47,6 +47,9 @@
 #ifdef K10PRO_FT8
 #include "../k10_ft8.h"
 #endif
+#ifdef K10PRO_DOPPLER
+#include "../k10_satellite.h"
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     #include "../version.h"
@@ -546,6 +549,9 @@ static const uint8_t CatRadio[]   = {
     MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
     MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
+#ifdef K10PRO_DOPPLER
+    MENU_K10_SAT,
+#endif
 #ifdef K10PRO_FT8
     MENU_K10_FT8, MENU_K10_FT8_BIN,
 #endif
@@ -1002,6 +1008,20 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+#ifdef K10PRO_DOPPLER
+        case MENU_K10_SAT: {
+            UI_PrintStringSmallNormal(K10_Sat_Status(), menu_item_x1, menu_item_x2, 0);
+            const struct doppler_look *look = K10_Sat_Look();
+            if (look) {
+                sprintf(String, "AZ %d EL %d", (int)look->azimuth_deg, (int)look->elevation_deg);
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 2);
+                sprintf(String, "%d Hz", (int)look->shift_hz);
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 4);
+            }
+            already_printed = true;
+            break;
+        }
+#endif
 #ifdef K10PRO_FT8
         case MENU_K10_FT8: {
             UI_PrintStringSmallNormal(K10_FT8_Status(), menu_item_x1, menu_item_x2, 0);

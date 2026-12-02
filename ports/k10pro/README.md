@@ -259,6 +259,12 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   messages. The function restores the previous receiver and GPS ownership
   on exit. The symbol-level replay disables spectrum to fit a non-LTO
   image and decodes the archived 1234 Hz sample from the v7 repository.
+- `K10ProSat` adds `SatRx`. It reads the v6 `KDP1` profile at
+  `0x0BFF00` with a 10 Hz downlink frequency and two checked TLE lines.
+  GNSS location and UTC feed SGP4 propagation. The panel shows azimuth,
+  elevation and calculated offset. The BK4829 tracks above the horizon
+  at 10 Hz resolution with current elements and a fresh fix. Otherwise
+  it uses the nominal downlink, and leaving the tool restores the VFO.
 
 The NMEA parser and Si4732 command implementation reuse project code from
 `uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
@@ -270,14 +276,14 @@ their MIT notices.
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
 ```
 
-The runner builds K10Pro, K10ProTx and K10ProFt8 with and without LTO, builds K1/K5 Fusion and
+The runner builds K10Pro, K10ProTx, K10ProFt8 and K10ProSat with and without LTO, builds K1/K5 Fusion and
 runs the diagnostic host checks and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
 The whole product still has open work. This includes APRS messaging, persistent
-APRS history, scheduled beacons and Doppler tracking,
+APRS history and scheduled beacons,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

@@ -28,6 +28,15 @@ if(K10PRO_FT8)
     )
 endif()
 
+if(K10PRO_DOPPLER)
+    target_include_directories(App INTERFACE k10/nmea k10/satellite k10/satellite/losehu)
+    target_compile_definitions(App INTERFACE K10_COMPACT_ORBIT=1)
+    target_sources(App INTERFACE
+        k10_satellite.c k10/satellite/doppler.c k10/satellite/orbit_math.c
+        k10/satellite/losehu/sgp.c k10/satellite/losehu/vec.c
+    )
+endif()
+
 target_sources(App INTERFACE
     # libgcc override (signed division)
     compact_div.S

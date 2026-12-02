@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "driver/bk4819.h"
-#ifdef K10PRO_FT8
+#if defined(K10PRO_FT8) || defined(K10PRO_DOPPLER)
 #include "scheduler.h"
 #endif
 #ifdef K10PRO_TX
@@ -191,7 +191,7 @@ bool K10_GNSS_Poll(void)
     if (!active)
         return false;
 
-#ifdef K10PRO_FT8
+#if defined(K10PRO_FT8) || defined(K10PRO_DOPPLER)
     now_ms = SCHEDULER_GetTick10ms() * 10u;
 #endif
     if (lost_input) {

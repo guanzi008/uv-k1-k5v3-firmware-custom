@@ -85,6 +85,9 @@
 #ifdef K10PRO_FT8
     #include "k10_ft8.h"
 #endif
+#ifdef K10PRO_DOPPLER
+    #include "k10_satellite.h"
+#endif
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
@@ -1490,6 +1493,14 @@ void APP_Update(void)
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
+#ifdef K10PRO_DOPPLER
+    if (K10_Sat_Active() &&
+        (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_SAT)) {
+        K10_Sat_Stop();
+    } else if (K10_Sat_Poll()) {
+        gUpdateDisplay = true;
+    }
+#endif
 #ifdef K10PRO_FT8
     if (K10_FT8_Active() &&
         (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_FT8)) {
@@ -1548,6 +1559,9 @@ void APP_Update(void)
     if (!K10_Broadcast_Active() && !K10_CW_Active()
 #ifdef K10PRO_FT8
         && !K10_FT8_Active()
+#endif
+#ifdef K10PRO_DOPPLER
+        && !K10_Sat_Active()
 #endif
     ) {
         const uint8_t config = K10_CPS_TakeConfigChanges();

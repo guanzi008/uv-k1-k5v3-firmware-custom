@@ -226,6 +226,14 @@
                 "K10PRO_FT8": true,
                 "EDITION_STRING": "K10 Pro FT8"
             }
+        },
+        {
+            "name": "K10ProSat",
+            "inherits": "K10Pro",
+            "cacheVariables": {
+                "K10PRO_DOPPLER": true,
+                "EDITION_STRING": "K10 Pro Sat"
+            }
         }
     ],
     "buildPresets": [
@@ -252,6 +260,10 @@
         {
             "name": "K10ProFt8",
             "configurePreset": "K10ProFt8"
+        },
+        {
+            "name": "K10ProSat",
+            "configurePreset": "K10ProSat"
         }
     ]
 }

@@ -53,6 +53,9 @@
 #ifdef K10PRO_FT8
     #include "k10_ft8.h"
 #endif
+#ifdef K10PRO_DOPPLER
+    #include "k10_satellite.h"
+#endif
 
 VFO_Info_t    *gTxVfo;
 VFO_Info_t    *gRxVfo;
@@ -911,6 +914,10 @@ void RADIO_SetupRegisters(bool switchToForeground)
 #ifdef K10PRO_PORT
 #ifdef K10PRO_FT8
     if (K10_FT8_Active())
+        return;
+#endif
+#ifdef K10PRO_DOPPLER
+    if (K10_Sat_Active())
         return;
 #endif
 #ifdef K10PRO_TX
