@@ -50,6 +50,7 @@
 #include "radio.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_audio.h"
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_channels.h"
@@ -280,6 +281,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
         case MENU_K10_GPS:
         case MENU_K10_BT:
+        case MENU_K10_AUDIO:
             *pMax = 1;
             break;
 #endif
@@ -600,6 +602,12 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_AUDIO:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_Audio_Start();
+            else
+                K10_Audio_Stop();
+            break;
         case MENU_K10_BC_MODE:
             K10_Broadcast_SetMode(gSubMenuSelection);
             break;
@@ -1092,6 +1100,9 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_AUDIO:
+            gSubMenuSelection = K10_Audio_Active();
+            break;
         case MENU_K10_BC_MODE:
             gSubMenuSelection = K10_Broadcast_Mode();
             break;

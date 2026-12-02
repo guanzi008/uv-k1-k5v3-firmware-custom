@@ -173,6 +173,7 @@ enum
     MENU_K10_BC_MODE,
     MENU_K10_BC_FREQ,
     MENU_K10_BC_BFO,
+    MENU_K10_AUDIO,
 #endif
 };
 

@@ -67,6 +67,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_audio.h"
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
     #include "k10_cps.h"
@@ -1457,6 +1458,15 @@ void APP_Update(void)
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
+    if (K10_Audio_Active() && gScreenToDisplay != DISPLAY_MENU)
+        K10_Audio_Stop();
+    if (K10_Audio_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO) {
+        static unsigned blocks;
+        if (++blocks >= 8 || K10_Audio_Fault()) {
+            blocks = 0;
+            gUpdateDisplay = true;
+        }
+    }
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER

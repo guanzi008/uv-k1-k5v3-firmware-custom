@@ -48,6 +48,7 @@
 #include "misc.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_audio.h"
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_gnss.h"
@@ -290,6 +291,7 @@ void BOARD_PowerSenseService(void)
     /* Remove every RF and audio source before dropping the MCU. PB7 is the
      * stock power-knob hand-off to the bootloader, which performs the actual
      * power-down reset sequence. */
+    K10_Audio_Stop();
     K10_Bluetooth_Stop();
     K10_GNSS_Stop();
     K10_Broadcast_Shutdown();
@@ -347,6 +349,15 @@ void BOARD_ADC_Init(void)
 
 void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
 {
+#ifdef K10PRO_PORT
+    /* PB1 audio acquisition owns ADC1 until it restores the PB0 setup. */
+    static uint16_t cached_battery;
+    if (K10_Audio_Active()) {
+        *pVoltage = cached_battery;
+        *pCurrent = 0;
+        return;
+    }
+#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     /* An overlay app may hold the ADC on PA4 (RX audio capture): the battery
      * channel back for this conversion, whoever asks for it. */
@@ -359,6 +370,9 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
 
     *pVoltage = LL_ADC_REG_ReadConversionData12(ADC1);
     *pCurrent = 0;
+#ifdef K10PRO_PORT
+    cached_battery = *pVoltage;
+#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (capture)
         APP_AfCaptureResumeAdc();
