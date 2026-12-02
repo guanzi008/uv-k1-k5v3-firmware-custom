@@ -433,6 +433,11 @@ int16_t BK4819_GetRSSI_dBm(void)
 
 void BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet)
 {
+#ifdef K10PRO_PORT
+    if (Pin == BK4819_GPIO1_PIN29_PA_ENABLE)
+        bSet = false;
+#endif
+
     if (bSet)
         gBK4819_GpioOutState |=  (0x40u >> Pin);
     else
@@ -728,6 +733,15 @@ void BK4819_SetFilterBandwidth(const BK4819_FilterBandwidth_t Bandwidth, const b
 
 void BK4819_SetupPowerAmplifier(const uint8_t bias, const uint32_t frequency)
 {
+#ifdef K10PRO_PORT
+    (void)bias;
+    (void)frequency;
+    /* K10 Pro is receive-only in this port: never load a PA bias or select
+     * either internal PA gain path, even if a BK4829 was detected. */
+    BK4819_WriteRegister(BK4819_REG_36, 0);
+    return;
+#endif
+
     // REG_36 <15:8> 0 PA Bias output 0 ~ 3.2V
     //               255 = 3.2V
     //                 0 = 0V
@@ -1033,6 +1047,14 @@ void BK4819_PlayToneRaw(const unsigned int tone_Hz, const unsigned int delay) {
 // level 0 ~ 127
 void BK4819_PlaySingleTone(const unsigned int tone_Hz, const unsigned int delay, const unsigned int level, const bool play_speaker)
 {
+#ifdef K10PRO_PORT
+    (void)tone_Hz;
+    (void)delay;
+    (void)level;
+    (void)play_speaker;
+    return;
+#endif
+
     BK4819_EnterTxMute();
 
     if (play_speaker)
@@ -1192,6 +1214,10 @@ void BK4819_ExitBypass(void)
 
 void BK4819_PrepareTransmit(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
+
     BK4819_ExitBypass();
     BK4819_ExitTxMute();
     BK4819_TxOn_Beep();
@@ -1199,6 +1225,10 @@ void BK4819_PrepareTransmit(void)
 
 void BK4819_TxOn_Beep(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
+
     BK4819_WriteRegister(BK4819_REG_36, 0);
     BK4819_WriteRegister(BK4819_REG_37, 0x9D1F);
     BK4819_WriteRegister(BK4819_REG_52, 0x028F);
@@ -1259,6 +1289,11 @@ void BK4819_Conditional_RX_TurnOn_and_GPIO6_Enable(void)
 
 void BK4819_EnterDTMF_TX(bool bLocalLoopback)
 {
+#ifdef K10PRO_PORT
+    (void)bLocalLoopback;
+    return;
+#endif
+
     BK4819_EnableDTMF();
     BK4819_EnterTxMute();
     BK4819_SetAF(bLocalLoopback ? BK4819_AF_BEEP : BK4819_AF_MUTE);
@@ -1275,6 +1310,11 @@ void BK4819_EnterDTMF_TX(bool bLocalLoopback)
 
 void BK4819_ExitDTMF_TX(bool bKeep)
 {
+#ifdef K10PRO_PORT
+    (void)bKeep;
+    return;
+#endif
+
     BK4819_EnterTxMute();
     BK4819_SetAF(BK4819_AF_MUTE);
     BK4819_WriteRegister(BK4819_REG_70, 0x0000);
@@ -1286,6 +1326,10 @@ void BK4819_ExitDTMF_TX(bool bKeep)
 
 void BK4819_EnableTXLink(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
+
     BK4819_WriteRegister(BK4819_REG_30,
         BK4819_REG_30_ENABLE_VCO_CALIB |
         BK4819_REG_30_ENABLE_UNKNOWN   |
@@ -1370,6 +1414,12 @@ void BK4819_PlayDTMFString(const char *pString, bool bDelayFirst, uint16_t First
 
 void BK4819_TransmitTone(bool bLocalLoopback, uint32_t Frequency)
 {
+#ifdef K10PRO_PORT
+    (void)bLocalLoopback;
+    (void)Frequency;
+    return;
+#endif
+
     BK4819_EnterTxMute();
 
     // REG_70
@@ -1457,12 +1507,20 @@ void BK4819_GenTail(uint8_t Tail)
 
 void BK4819_PlayCDCSSTail(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
+
     BK4819_GenTail(0);     // CTC134
     BK4819_WriteRegister(BK4819_REG_51, 0x8040); // 1 0 0 0 0 0 0 0  0  1001010
 }
 
 void BK4819_PlayCTCSSTail(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
+
     #ifdef ENABLE_CTCSS_TAIL_PHASE_SHIFT
         BK4819_GenTail(2);       // 180° phase shift
     #else
@@ -1833,6 +1891,11 @@ void BK4819_PlayRogerMDC(void)
 
 void BK4819_PlayRoger(BK4819_FilterBandwidth_t Bandwidth)
 {
+#ifdef K10PRO_PORT
+    (void)Bandwidth;
+    return;
+#endif
+
     if (gEeprom.ROGER == ROGER_MODE_ROGER) {
         BK4819_PlayRogerNormal(Bandwidth);
     } else if (gEeprom.ROGER == ROGER_MODE_MDC) {
@@ -1858,6 +1921,12 @@ void BK4819_SetScrambleFrequencyControlWord(uint32_t Frequency)
 
 void BK4819_PlayDTMFEx(bool bLocalLoopback, char Code)
 {
+#ifdef K10PRO_PORT
+    (void)bLocalLoopback;
+    (void)Code;
+    return;
+#endif
+
     BK4819_EnableDTMF();
     BK4819_EnterTxMute();
 
