@@ -38,10 +38,10 @@ def verify(elf):
 
     app.cpu.hook_add(UC_HOOK_MEM_WRITE, ack, begin=DMA + 4, end=DMA + 4)
     app.write32(CH, 1)
-    app.menu(True, b"RxADC")
+    app.menu(True, "音频采")
     assert not app.call("K10_Audio_Active") and app.read32(CH) == 1
     app.write32(CH, 0)
-    app.menu(True, b"RxADC")
+    app.menu(True, "音频采")
     assert app.call("K10_Audio_Active") and app.read32(TIMER + 0x2c) == 5999
     assert app.read32(TIMER + 4) == 0x20 and app.read32(ADC + 0x38) == 9
     assert app.read32(CH + 4) == 192 and app.read32(CH + 8) == ADC_DR and app.read32(CH) == 0x25a1
@@ -61,8 +61,8 @@ def verify(elf):
     assert not app.call("K10_Audio_Active") and app.call("K10_Audio_Fault")
     assert app.read32(ADC + 0x38) == 8 and app.read32(ADC + 8) == 1 and app.read32(ADC + 0x10) == 0x1133
     assert app.read32(TIMER + 0x2c) == 99 and app.read32(CH + 4) == 7 and app.read32(CONFIG) == 0x4b
-    assert "DMA OVERRUN" in app.visible_text()
-    app.menu(True, b"RxADC")
+    assert "采样溢出" in app.visible_text()
+    app.menu(True, "音频采")
     assert app.call("K10_Audio_Active") and not app.call("K10_Audio_Fault")
     app.set_value("gScreenToDisplay", 0)
     app.call("APP_Update")

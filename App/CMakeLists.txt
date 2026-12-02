@@ -5,6 +5,10 @@ target_link_libraries(App INTERFACE PY32F071_Driver)
 target_compile_definitions(App INTERFACE PRINTF_INCLUDE_CONFIG_H)
 
 if(K10PRO_PORT)
+    target_compile_options(App INTERFACE
+        $<$<COMPILE_LANGUAGE:C>:-finput-charset=UTF-8>
+        $<$<COMPILE_LANGUAGE:C>:-fexec-charset=GB2312>
+    )
     target_sources(App INTERFACE
         k10_bands.c k10_bluetooth.c k10_channels.c k10_cps.c k10_font.c k10_gnss.c k10_rx.c k10_scan.c
         k10_aprs.c k10_audio.c k10_broadcast.c k10_config_layout.c k10_cw.c k10_memory.c k10_signaling.c

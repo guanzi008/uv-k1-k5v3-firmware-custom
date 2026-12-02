@@ -139,7 +139,7 @@ bool K10_CW_Start(void)
 {
     if (cw.active)
         return true;
-    error = "RECEIVER BUSY";
+    error = "接收机忙";
     if (gCurrentFunction == FUNCTION_TRANSMIT || gMonitor || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || K10_Broadcast_Active() ||
         K10_Audio_Active() || GPIO_IsPttPressed())
@@ -154,7 +154,7 @@ bool K10_CW_Start(void)
     K10_RX_Configure(&settings);
     if (!K10_RX_IsTuned()) {
         RADIO_SetupRegisters(true);
-        error = "TUNE ERROR";
+        error = "调谐失败";
         return false;
     }
     BK4819_WriteRegister(BK4819_REG_3F, 0);
@@ -167,7 +167,7 @@ bool K10_CW_Start(void)
     cw.dit = 1200u / wpm;
     if (!K10_Audio_Start()) {
         RADIO_SetupRegisters(true);
-        error = "ADC UNAVAILABLE";
+        error = "采样不可用";
         return false;
     }
     cw.last_block = SCHEDULER_GetTick10ms();
@@ -196,7 +196,7 @@ bool K10_CW_Poll(void)
     const uint32_t now = SCHEDULER_GetTick10ms();
     if (count < 0 || (!count && now - cw.last_block >= NO_SAMPLE_TICKS)) {
         K10_CW_Stop();
-        error = count < 0 ? "DMA OVERRUN" : "ADC NO SAMPLES";
+        error = count < 0 ? "采样溢出" : "未采到音频";
         return true;
     }
     if (!count)

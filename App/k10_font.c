@@ -143,9 +143,10 @@ static bool draw_name(uint32_t address, unsigned start, unsigned end, unsigned p
     return draw_text(name, sizeof(name), start, end, page, tall, true);
 }
 
-bool K10_FONT_Text(const char *text, unsigned length, unsigned start, unsigned page)
+void K10_FONT_DrawText(const char *text, unsigned length, unsigned start, unsigned end,
+                       unsigned page, bool tall)
 {
-    return draw_text((const uint8_t *)text, length, start, 0, page, false, false);
+    draw_text((const uint8_t *)text, length, start, end, page, tall, false);
 }
 
 bool K10_FONT_ChannelName(uint16_t channel, unsigned start, unsigned end, unsigned page, bool tall)
@@ -153,8 +154,8 @@ bool K10_FONT_ChannelName(uint16_t channel, unsigned start, unsigned end, unsign
     return channel < MR_CHANNELS_MAX && draw_name(channel * 64u + 0x18u, start, end, page, tall);
 }
 
-bool K10_FONT_GroupName(unsigned group, unsigned start, unsigned end, unsigned page)
+bool K10_FONT_GroupName(unsigned group, unsigned start, unsigned end, unsigned page, bool tall)
 {
     return group >= 1 && group <= MR_CHANNELS_LIST &&
-           draw_name(0x16000u + (group - 1u) * 128u, start, end, page, true);
+           draw_name(0x16000u + (group - 1u) * 128u, start, end, page, tall);
 }

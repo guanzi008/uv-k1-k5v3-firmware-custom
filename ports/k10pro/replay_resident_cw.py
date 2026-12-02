@@ -36,8 +36,8 @@ class Decoder(GPS):
 
     def start(self, wpm, pitch):
         struct.pack_into("<H", self.nor, 0x13032, pitch)
-        self.menu(wpm, b"CWWPM")
-        self.menu(1, b"CWDec")
+        self.menu(wpm, "电码速")
+        self.menu(1, "电码译")
         assert self.call("K10_CW_Active")
         self.block = 0
 
@@ -112,23 +112,23 @@ def verify(elf):
     app.write32(DMA, 6)
     app.call("APP_Update")
     app.restored()
-    assert "DMA OVERRUN" in app.visible_text()
+    assert "采样溢出" in app.visible_text()
 
     app.start(20, 800)
     for _ in range(10):
         app.call("SysTick_Handler")
     app.call("APP_Update")
     app.restored()
-    assert "ADC NO SAMPLES" in app.visible_text()
+    assert "未采到音频" in app.visible_text()
 
     app.start(20, 800)
     app.call("ProcessKey", 16, 1, 0)
     app.restored()
 
     app.write32(CH, 1)
-    app.menu(1, b"CWDec")
+    app.menu(1, "电码译")
     assert not app.call("K10_CW_Active") and app.read32(CH) == 1
-    assert "ADC UNAVAILABLE" in app.visible_text()
+    assert "采样不可用" in app.visible_text()
     print("Resident CW: ADC replay at 8, 20 and 35 WPM, adjacent-tone rejection, panel and receiver restoration passed")
 
 

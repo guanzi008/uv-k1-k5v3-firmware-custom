@@ -17,6 +17,8 @@
 #include <stdbool.h>
 #include "app/scanner.h"
 #include "dcs.h"
+#include <string.h>
+
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "misc.h"
@@ -34,7 +36,7 @@ void UI_DisplayScanner(void)
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_SAVE_PROMPT);
     } else if (gScannerSaveState == SCAN_SAVE_CHAN_SEL) {
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_SAVE_PREFIX);
-        UI_GenerateChannelStringEx(String + 5, gShowChPrefix, gScanChannel);
+        UI_GenerateChannelStringEx(String + strlen(String), gShowChPrefix, gScanChannel);
     } else if ((gScanCssState < SCAN_CSS_STATE_FOUND) && ((gScanProgressIndicator & 1u) != 0)) {
         String[0] = '\0';
     } else if (gScanCssState == SCAN_CSS_STATE_OFF) {
@@ -51,7 +53,8 @@ void UI_DisplayScanner(void)
 
     // 2nd line
     if (gScanSingleFrequency || (gScanCssState != SCAN_CSS_STATE_OFF && gScanCssState != SCAN_CSS_STATE_FAILED)) {
-        sprintf(String, "Freq:%u.%05u", gScanFrequency / 100000, gScanFrequency % 100000);
+        sprintf(String, UI_LABEL("Freq:%u.%05u", "频率 %u.%05u"),
+                gScanFrequency / 100000, gScanFrequency % 100000);
     } else {
         UI_LoadText(String, sizeof(String), UI_TEXT_SCANNER_FREQ_UNKNOWN);
     }

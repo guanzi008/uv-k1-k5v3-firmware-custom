@@ -19,6 +19,7 @@ STOCK = ARCHIVE / "display-8.01.49/v6-full-fonts/source/inputs/K10PRO_CHI_v8.01.
 BACKUP = ARCHIVE / "uv-k10pro-backup-r54vddNR/外置NOR"
 NOR = BACKUP / "NOR-UART-4MiB-2026-12-01/NOR-0x000000-0x3FFFFF.bin"
 USB_NOR = BACKUP / "NOR-USB-0x000000-0x1FEFFF-2026-11-28.bin"
+FACTORY_FONT = BACKUP.parent / "原厂资源/NOR-0x050000-0x0AFFFF.bin"
 V6_FONT = ARCHIVE / "display-8.01.49/v6-full-fonts/K10PRO_CHI_8.01.49_full_fonts.zip"
 
 
@@ -39,14 +40,17 @@ def digest(path):
 
 def run(args):
     checks = {}
-    inputs = {"stock": bool(args.stock), "nor": bool(args.nor), "v7_reference": args.reference}
+    chinese_ui = bool(args.factory_font and args.v6_fonts)
+    inputs = {"stock": bool(args.stock), "nor": bool(args.nor), "v7_reference": args.reference,
+              "chinese_ui": chinese_ui}
     revisions = {"firmware": revision(ROOT), "research": revision(args.research)}
     hashes = {
         "stock_firmware": digest(args.stock),
         "nor": digest(args.nor),
         "ft8_pcm": digest(args.research / "v7/tests/ft8-1234-8k.pcm"),
         "reference_nor": digest(args.reference_nor) if args.reference else None,
-        "v6_font": digest(args.v6_fonts) if args.reference else None,
+        "factory_font": digest(args.factory_font) if chinese_ui else None,
+        "v6_font": digest(args.v6_fonts) if chinese_ui or args.reference else None,
     }
 
     def run_step(name, command, *, cwd=ROOT):
@@ -80,6 +84,10 @@ def run(args):
             sms = re.search(r"(\d+) on-air bits", result.stdout)
             if sms:
                 checks[name]["message_bits"] = int(sms[1])
+        if name.startswith("arm_menu_"):
+            menus = re.search(r"(\d+) menu titles on both factory and v6 atlases", result.stdout)
+            if menus:
+                checks[name]["menu_titles_per_font_bank"] = int(menus[1])
         print(f"{name}: passed", flush=True)
         return True
 
@@ -159,6 +167,15 @@ def run(args):
         if sat_replay_ready:
             replay("_satellite", sat_replay)
 
+        if chinese_ui:
+            for suffix, stage, ready in (("k10", target, target_ready), ("tx", tx_build, tx_ready),
+                                         ("ft8", ft8_build, ft8_ready), ("sat", sat_build, sat_ready),
+                                         ("startup", replay_build, replay_ready)):
+                if ready:
+                    run_step(f"arm_menu_{suffix}", [sys.executable, "-B", PORT / "replay_resident_zh.py",
+                                                    stage / "f4hwn.k10pro.elf", "--factory-font",
+                                                    args.factory_font, "--v6-fonts", args.v6_fonts])
+
         if args.reference:
             for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):
                 command = ["make", "-C", args.research / "v7", "-j", args.jobs, "test", "verify", "compare-stock",
@@ -183,11 +200,12 @@ if __name__ == "__main__":
     parser.add_argument("--research", type=Path, default=RESEARCH)
     parser.add_argument("--reference", action="store_true", help="Also run the v7 stock suite for both broadcast frontends")
     parser.add_argument("--reference-nor", type=Path, default=existing(USB_NOR))
+    parser.add_argument("--factory-font", type=Path, default=existing(FACTORY_FONT))
     parser.add_argument("--v6-fonts", type=Path, default=existing(V6_FONT))
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--report", type=Path)
     options = parser.parse_args()
-    for field in ("stock", "nor", "research", "reference_nor", "v6_fonts", "report"):
+    for field in ("stock", "nor", "research", "reference_nor", "factory_font", "v6_fonts", "report"):
         value = getattr(options, field)
         if value is not None:
             setattr(options, field, value.resolve())

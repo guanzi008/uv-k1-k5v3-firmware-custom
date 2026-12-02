@@ -22,6 +22,13 @@
 
 #define UI_TEXT_SIZE 17u
 
+/* The K10 Pro atlas accepts GB2312. Keep the source labels in UTF-8. */
+#ifdef K10PRO_PORT
+#define UI_LABEL(english, chinese) chinese
+#else
+#define UI_LABEL(english, chinese) english
+#endif
+
 typedef enum {
     UI_TEXT_VFO_NORMAL = 0,
     UI_TEXT_VFO_BUSY,

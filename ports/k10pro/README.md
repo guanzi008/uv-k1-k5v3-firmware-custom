@@ -40,7 +40,7 @@ and physical tests are recorded here.
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
 | GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
 | USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public channel and settings tables | Both transports replayed. Pairing and protected workflows pending |
-| Chinese resources | F4HWN renders channel and list names from the stock or v6 GB2312 atlas | Tall/compact layout and erased glyphs replayed. Full menu localization pending |
+| Chinese panel | The four K10 Pro presets use Simplified Chinese menus, choices, prompts and feature status with the stock or v6 GB2312 atlas | Linked menu frames checked with both atlases, plus synthetic mixed names and erased glyphs |
 
 **CS6150XC does not exist as a separate device.** It was a misread silkscreen
 marking beside the BK4829. Do not add a CS6150XC driver, GPIO map or reverse
@@ -111,8 +111,8 @@ stock records in 10 Hz units, and uses the independent attribute table to
 skip deleted slots. Invalid frequency records are skipped in memory mode.
 An unreadable VFO gets a band default. The reader maps all 13 stock step sizes
 and stock CTCSS/DCS values. The F4HWN panel uses the stock or v6 GB2312
-atlas for names. SSB and CW have separate labels, and CW applies the stock
-receive pitch offset.
+atlas for menus and stored names. SSB and CW have separate labels, and CW
+applies the stock receive pitch offset.
 
 VFO edits and calibration fallbacks stay in RAM. Startup restores the
 active side and observes forced-memory mode from the stock fields. The
@@ -300,16 +300,16 @@ BK1080 builds. Each build is removed when the suite finishes.
 The symbol-level TX, FT8 and satellite replays disable spectrum to meet
 the flash limit with LTO disabled.
 
-The archived run passed 40 resident, diagnostic and build steps. The
+The earlier archived run passed 40 resident, diagnostic and build steps. The
 independent stock comparison passed for both broadcast frontends on the
 recorded research revision. All four linked resident images fit their
 122,624-byte window. Enabling both FT8 and Doppler on `K10ProTx` produced
 143,852 bytes and the linker rejected it. The report records the inputs,
-build settings and measured usage. [Current replay report](verification/mainline-2026-12-02-extended.json)
+build settings and measured usage. [Pre-localization replay report](verification/mainline-2026-12-02-extended.json)
 
 The whole product still has open work. This includes APRS acknowledgements and automatic replies,
-protected CPS operations and F4HWN extension storage, full Chinese
-menus, and hardware validation of the USB, RF and analog paths. The test
+protected CPS operations and F4HWN extension storage, and hardware
+validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent
 reference builds. [Earlier receive baseline](verification/mainline-2026-12-02.json)
 
@@ -317,6 +317,16 @@ reference builds. [Earlier receive baseline](verification/mainline-2026-12-02.js
 
 From the firmware repository root, put the GNU Arm Embedded compiler on
 `PATH` and select the Python environment with Unicorn and pyelftools.
+
+All K10 Pro presets compile the UTF-8 panel labels to GB2312 and render
+them from the existing NOR atlas. The menu IDs and settings use their
+existing storage. The archived factory font dump starts at `0x50000`.
+The replay overlays the v6 font bank on a second copy and checks the
+resulting LCD pixels, including adjacent titles, submenu choices, save
+confirmation, the scan group editor and the low-battery prompt. The
+mainline suite runs this for all four LTO images when both font inputs
+are available. It also checks the release-keys prompt in the non-LTO
+build.
 
 ```sh
 k10_work=$(mktemp -d /tmp/f4hwn-k10.XXXXXXXX)

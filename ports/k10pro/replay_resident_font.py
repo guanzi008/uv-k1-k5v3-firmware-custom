@@ -41,7 +41,7 @@ def verify(elf):
     assert not any(get(4, 0, WIDTH))
 
     app.cpu.mem_write(frame, bytes(size))
-    assert app.call("K10_FONT_GroupName", 1, 40, 80, 2)
+    assert app.call("K10_FONT_GroupName", 1, 40, 80, 2, 1)
     assert get(2, 53, 3) == b"\x40\x02\x01"
     assert get(3, 53, 3) == b"\0\x02\0"
 
@@ -52,7 +52,7 @@ def verify(elf):
     assert not app.call("K10_FONT_ChannelName", 999, 32, 0, 0, 1)
     nor[GLYPH:GLYPH + 32] = b"\xff" * 32
     app.cpu.mem_write(frame, bytes(size))
-    assert app.call("K10_FONT_GroupName", 1, 3, 0, 0)
+    assert app.call("K10_FONT_GroupName", 1, 3, 0, 0, 1)
     assert any(get(0, 3, 8)) and get(0, 3, 8) != b"\xff" * 8
     print("Resident ARM font: factory/v6 atlas, mixed names, clipping, compact layout and erased glyph passed")
 

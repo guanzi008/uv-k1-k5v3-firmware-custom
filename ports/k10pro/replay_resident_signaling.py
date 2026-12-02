@@ -97,10 +97,10 @@ def check_profiles(elf):
     app.select(0)
     assert app.coefficients() == preset
 
-    GPS.menu(app, 1, b"RxCode")
+    GPS.menu(app, 1, "收信令")
     app.call("RADIO_SetupRegisters", 1)
     assert app.registers[0x24] == 0x8c7e and app.coefficients() == COEFFICIENTS
-    GPS.menu(app, 0, b"RxCode")
+    GPS.menu(app, 0, "收信令")
     app.call("RADIO_SetupRegisters", 1)
     assert app.registers[0x24] == 0 and not app.registers[0x3f] & SYMBOL
 

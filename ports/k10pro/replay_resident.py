@@ -72,6 +72,25 @@ class Resident:
         assert self.cpu.reg_read(UC_ARM_REG_PC) == RETURN, name
         return self.cpu.reg_read(UC_ARM_REG_R0)
 
+    def ignore(self, name, result=0):
+        if name not in self.symbols:
+            return
+        address = self.symbols[name][0] & ~1
+
+        def stub(cpu, _address, _size, _context):
+            cpu.reg_write(UC_ARM_REG_R0, result() if callable(result) else result)
+            cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+        self.cpu.hook_add(UC_HOOK_CODE, stub, begin=address, end=address)
+
+    def value(self, name):
+        address, size = self.symbols[name]
+        return int.from_bytes(self.cpu.mem_read(address, size), "little")
+
+    def set_value(self, name, value):
+        address, size = self.symbols[name]
+        self.cpu.mem_write(address, (value & ((1 << (size * 8)) - 1)).to_bytes(size, "little"))
+
     def defaults(self):
         if "SETTINGS_InitEEPROM" in self.symbols:
             self.call("SETTINGS_InitEEPROM")
@@ -82,6 +101,14 @@ class Resident:
     def settings(self):
         address, size = self.symbols["gEeprom"]
         return bytes(self.cpu.mem_read(address, size))
+
+    def menu_names(self):
+        address, size = self.symbols["MenuListName"]
+        entries = bytes(self.cpu.mem_read(address, size))
+        _, count = self.symbols["MenuListId"]
+        width = size // count
+        return [entries[i:i + width].split(b"\0", 1)[0].decode("gb2312")
+                for i in range(0, size, width)]
 
 
 def put_record(nor, address, frequency, name=b""):

@@ -21,22 +21,22 @@ class Ft8(Decoder):
 
     def status(self):
         pointer = self.call("K10_FT8_Status")
-        return bytes(self.cpu.mem_read(pointer, 24)).split(b"\0", 1)[0]
+        return bytes(self.cpu.mem_read(pointer, 24)).split(b"\0", 1)[0].decode("gb2312")
 
 
 def verify(elf, pcm):
     app = Ft8(elf)
-    app.menu(196, b"FT8Win")  # Capture the full 1234 Hz signal in the 75 Hz window.
+    app.menu(196, "音频窗")  # Capture the full 1234 Hz signal in the 75 Hz window.
     assert app.call("K10_FT8_Bin") == 196
-    app.menu(1, b"FT8Rx")
+    app.menu(1, "收FT8")
     assert app.call("K10_FT8_Active") and app.call("K10_GNSS_Enabled")
     assert app.frequency == 14552500 and app.registers[0x47] == 0x6542 and not app.gate
     app.call("APP_Update")
-    assert not app.call("K10_Audio_Active") and app.status() == b"WAIT UTC"
+    assert not app.call("K10_Audio_Active") and app.status() == "等待授时"
     app.feed("GPRMC,123529.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
     assert not app.call("K10_Audio_Active")
     app.feed("GPRMC,123530.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
-    assert app.call("K10_Audio_Active") and app.status() == b"CAPTURING"
+    assert app.call("K10_Audio_Active") and app.status() == "采样中"
 
     first, _ = app.symbols["__bss_end__"]
     end, _ = app.symbols["_estack"]
@@ -56,7 +56,7 @@ def verify(elf, pcm):
         else:
             app.audio(samples)
 
-    assert not app.call("K10_Audio_Active") and app.status() == b"DECODED", app.status()
+    assert not app.call("K10_Audio_Active") and app.status() == "译码成功", app.status()
     pointer = app.call("K10_FT8_Message", 0)
     assert pointer and not app.call("K10_FT8_Message", 1)
     assert bytes(app.cpu.mem_read(pointer, 35)).split(b"\0", 1)[0] == b"GJ0KYZ RK9AX MO05"
@@ -74,7 +74,7 @@ def verify(elf, pcm):
     assert app.call("K10_Audio_Active")
     app.write32(DMA, 6)
     app.call("APP_Update")
-    assert app.status() == b"DMA OVERRUN" and not app.call("K10_Audio_Active")
+    assert app.status() == "采样溢出" and not app.call("K10_Audio_Active")
 
     app.feed("GPRMC,123600.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
     assert app.call("K10_Audio_Active")

@@ -41,7 +41,7 @@ static void enter_digit(KEY_Code_t key, char *value, unsigned capacity)
         value[length] = choices[0];
         value[length + 1] = 0;
     } else {
-        notice = "FULL";
+        notice = "字数已满";
     }
     last_key = key;
     last_tick = now;
@@ -60,13 +60,13 @@ bool K10_APRS_EditorKey(KEY_Code_t key)
         break;
     case KEY_MENU:
         if (field == RECIPIENT && !aprs_valid_addressee(recipient))
-            notice = "CHECK CALL";
+            notice = "呼号错误";
         else if (field == MESSAGE && !text[0])
-            notice = "ENTER TEXT";
+            notice = "请输入正文";
         else if (field == REVIEW) {
             requested = K10_TX_SendMessage(recipient, text);
             if (!requested)
-                notice = "TX BLOCKED";
+                notice = "发射受限";
         } else {
             ++field;
             offset = 0;
@@ -100,8 +100,8 @@ const char *K10_APRS_EditorTitle(void)
     if (notice)
         return notice;
     if (field == REVIEW)
-        return requested ? K10_APRS_MessageResult() : "MENU SEND";
-    return field == RECIPIENT ? "TO CALL" : "TEXT";
+        return requested ? K10_APRS_MessageResult() : "菜单键发送";
+    return field == RECIPIENT ? "收件呼号" : "正文";
 }
 
 const char *K10_APRS_EditorText(void)

@@ -65,12 +65,12 @@ def verify(elf):
         app.write32(GPIO + offset, value)
     app.write32(AHB, 1)
     app.write32(CHANNEL, 1)
-    app.menu(True, b"BT")
+    app.menu(True, "蓝牙")
     assert not app.call("K10_Bluetooth_State") and app.read32(CHANNEL) == 1
     app.write32(CHANNEL, 0)
     app.write32(CHANNEL + 4, 7)
     app.write32(REMAP, 0x1903)
-    app.menu(True, b"BT")
+    app.menu(True, "蓝牙")
     assert app.call("K10_Bluetooth_State") == 1 and app.registers[0x33] & 2
     assert app.read32(UART + 8) == 417 and app.read32(GPIO + 0x24) >> 8 & 255 == 0x44
     assert app.read32(CHANNEL) == 0xa1 and app.read32(REMAP) == 0x0b03
@@ -115,7 +115,7 @@ def verify(elf):
     assert app.take(64)[4:9] == b"K10F4"
     send(0x0323, b"\0")
     assert app.call("K10_Bluetooth_State") == 2
-    app.menu(False, b"BT")
+    app.menu(False, "蓝牙")
     assert not app.call("K10_Bluetooth_State") and not app.registers[0x33] & 2
     assert app.read32(CHANNEL + 4) == 7 and app.read32(REMAP) == 0x1903
     assert before == tuple(app.read32(GPIO + offset) for offset in pins)

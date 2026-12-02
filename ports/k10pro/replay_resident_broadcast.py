@@ -108,39 +108,39 @@ def verify(elf, snapshot):
     app = Broadcast(elf, snapshot)
     base = app.frequency
     mutations = model_nor_writes(app)
-    app.menu(1, b"BcMode")
+    app.menu(1, "广播")
     assert app.gate and app.broadcast_frequency == 8750 and app.call("K10_Broadcast_Active")
-    app.menu(9780, b"BcFreq")
+    app.menu(9780, "广播频")
     assert app.broadcast_frequency == 9780
     for mode, hz in ((2, 198), (3, 999), (4, 6000)):
-        app.menu(mode, b"BcMode")
+        app.menu(mode, "广播")
         assert app.broadcast_frequency == hz and app.gate
     for mode, group, maximum, stored, edited in (
         (1, 0, 32, 9750, 9790), (2, 1, 32, 243, 250),
         (3, 2, 32, 1206, 1215), (4, 3, 128, 7455, 7465),
     ):
-        app.menu(mode, b"BcMode")
+        app.menu(mode, "广播")
         assert app.call("K10_Broadcast_Presets") == maximum
         address = 0x12108 + 512 * group + 8 * maximum
         scale = 100 if group else 1000
         app.nor[address:address + 8] = struct.pack("<IBBh", stored * scale, bool(group), 0xa5, 0)
-        app.menu(maximum, b"BcCh")
+        app.menu(maximum, "选电台")
         assert app.broadcast_frequency == stored and app.call("K10_Broadcast_Preset") == maximum
-        app.menu(edited, b"BcFreq")
-        app.menu(maximum, b"BcSave")
+        app.menu(edited, "广播频")
+        app.menu(maximum, "存电台")
         assert struct.unpack("<IBBh", app.nor[address:address + 8]) == (edited * scale, bool(group), 0xa5, 0)
         written = len(mutations)
-        app.menu(maximum, b"BcSave")
+        app.menu(maximum, "存电台")
         assert len(mutations) == written
-        app.menu(1, b"BcCh")
-        assert app.broadcast_frequency == edited and "EMPTY PRESET" in app.visible_text()
+        app.menu(1, "选电台")
+        assert app.broadcast_frequency == edited and "预置为空" in app.visible_text()
     app.bad_frequency = True
-    app.menu(6300, b"BcFreq")
+    app.menu(6300, "广播频")
     assert not app.gate and app.frequency == base and not app.call("K10_Broadcast_Active")
     app.bad_frequency = False
 
     before = len(app.packets)
-    app.menu(5, b"BcMode")
+    app.menu(5, "广播")
     assert not app.gate
     if snapshot:
         for _ in range(SIZE // 8 + 130):
@@ -148,13 +148,13 @@ def verify(elf, snapshot):
         assert app.gate and app.broadcast_frequency == 7100
         patch = b"".join(packet for packet in app.packets[before:] if packet[0] in (0x15, 0x16))
         assert patch == snapshot[PATCH:PATCH + SIZE]
-        app.menu(-530, b"BcBFO")
+        app.menu(-530, "边带调")
         assert app.packets[-1] == b"\x12\0\1\0" + struct.pack(">h", -530)
         address = 0x12710
         app.nor[address:address + 8] = struct.pack("<IBBh", 845000, 2, 0xa5, -650)
-        app.menu(1, b"BcCh")
+        app.menu(1, "选电台")
         assert app.gate and app.broadcast_frequency == 8450 and app.call("K10_Broadcast_Bfo") == 0xfffffd76
-        app.menu(6, b"BcMode")
+        app.menu(6, "广播")
         assert app.gate and app.broadcast_frequency == 14200
         assert len([packet for packet in app.packets if packet[0] in (0x15, 0x16)]) == SIZE // 8
         app.set_value("gScreenToDisplay", 0)
@@ -173,26 +173,26 @@ def verify(elf, snapshot):
     app.select(1)
     assert app.frequency == 43507500 and not app.registers[0x33] & 4
     app.bk_id = 0x1234
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     assert not app.gate and not app.bk_writes and not app.registers[0x33] & 4
     app.bk_id = 0x1080
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     assert app.gate and app.bk_frequency == 8750 and app.registers[0x33] & 4
     assert [reg for reg, _ in app.bk_writes[:34]] == list(range(34))
     assert app.bk_writes[34:] == [(25, 0xa83c), (25, 0xa8bc), (5, 0x0a5f), (3, 115), (3, 0x8073)]
-    app.menu(9787, b"BcFreq")
+    app.menu(9787, "广播频")
     assert app.bk_frequency == app.call("K10_Broadcast_Frequency") == 9780
-    app.menu(0, b"BcMode")
+    app.menu(0, "广播")
     assert app.bk_writes[-1] == (2, 0x0241)
     assert not app.gate and app.frequency == 43507500 and not app.registers[0x33] & 4
     previous = len(app.bk_writes)
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     assert app.bk_writes[previous:] == [(2, 0x0201), (5, 0x0a5f), (3, 115), (3, 0x8073)]
-    app.menu(1, b"BcMode")
+    app.menu(1, "广播")
     assert app.bk_writes[-1] == (2, 0x0241) and app.gate and app.broadcast_frequency == 8750
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     app.bk_connected = False
-    app.menu(9000, b"BcFreq")
+    app.menu(9000, "广播频")
     assert not app.gate and not app.call("K10_Broadcast_Active")
     assert app.frequency == 43507500 and not app.registers[0x33] & 4
     print("Resident ARM BK1080: ID, 34-register cold start, wake, 100 kHz grid, frontend switch and fault recovery passed")
@@ -219,17 +219,17 @@ def verify_bk_pins(elf, research):
     app.select(1)
     app.write32(PORT, (1 << 16) | (1 << 18))
     bus = PortBus(app.cpu)
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     assert bus.packets[0] == (0x80, 3) and bus.read_ack[:2] == [True, False]
     assert len(bus.writes()) == 39 and bus.frequency == 8750
     assert app.gate and app.registers[0x33] & 4
-    app.menu(9787, b"BcFreq")
+    app.menu(9787, "广播频")
     assert bus.writes()[-2:] == [(3, 218), (3, 0x80da)] and bus.frequency == 9780
-    app.menu(0, b"BcMode")
+    app.menu(0, "广播")
     assert bus.writes()[-1] == (2, 0x0241)
     assert not app.gate and not app.registers[0x33] & 4
     bus.present = False
-    app.menu(7, b"BcMode")
+    app.menu(7, "广播")
     assert not app.gate and app.frequency == 43507500
     print("Resident BK1080 PB8/PB9: GPIO transactions, read ACK/NACK, tune and absent-chip recovery passed")
 

@@ -47,12 +47,9 @@ class GPS(Receiver):
         self.wire.append(value & 255)
         self.write32(UART, 0)
 
-    def menu(self, on, label=b"GPS"):
-        address, size = self.symbols["MenuListName"]
-        labels = bytes(self.cpu.mem_read(address, size))
-        address, count = self.symbols["MenuListId"]
-        width = size // count
-        index = next(i for i in range(count) if labels[i * width:(i + 1) * width].split(b"\0", 1)[0] == label)
+    def menu(self, on, label="定位"):
+        index = self.menu_names().index(label)
+        address, _ = self.symbols["MenuListId"]
         menu_id = bytes(self.cpu.mem_read(address + index, 1))[0]
         self.call("UI_MENU_BuildView")
         self.set_value("gMenuCursor", self.call("UI_MENU_GetViewPos", menu_id))
@@ -82,7 +79,7 @@ class GPS(Receiver):
 
         def capture(cpu, _address, _size, _context):
             pointer = cpu.reg_read(UC_ARM_REG_R0)
-            text.append(bytes(cpu.mem_read(pointer, 40)).partition(b"\0")[0].decode("ascii"))
+            text.append(bytes(cpu.mem_read(pointer, 40)).partition(b"\0")[0].decode("gb2312"))
             cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
         hooks = []
@@ -140,11 +137,11 @@ def verify(elf):
     lat, lon, altitude, _ = app.fix()
     assert abs(lat - 48.1173) < 1e-6 and abs(lon - 11.516666667) < 1e-6
     assert abs(altitude - 592.3) < 0.001 and app.call("K10_GNSS_Dimension") == 3
-    assert {"N 48.11730", "E 11.51667", "3D FIX", "13 KT", "215 DEG"} <= set(app.visible_text())
+    assert {"N 48.11730", "E 11.51667", "定位 3D", "航速 13 kt", "航向 215°"} <= set(app.visible_text())
     for _ in range(301):
         app.call("K10_GNSS_Tick10ms")
     app.call("APP_Update")
-    assert app.fix() is None and "WAITING FOR FIX" in app.visible_text()
+    assert app.fix() is None and "等待定位" in app.visible_text()
     app.menu(False)
     assert app.gpio() == app.before and not app.registers[0x33] & 1
     assert not app.read32(UART + 12) and not app.read32(RCC_APB2) & USART1_ENABLE

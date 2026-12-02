@@ -16,7 +16,7 @@ def verify(elf):
     number = 998
     begin = number * 64
     app.nor[begin + 0x38] = 0xa5
-    app.menu(number, b"ChSave")
+    app.menu(number, "存信道")
     assert mutations and struct.unpack_from("<I", app.nor, begin)[0] == 14552500
     assert app.nor[begin + 0x17] == 4 and app.nor[begin + 0x38] == 0xa5
     assert app.nor[0x11000 + number] == 2
@@ -28,12 +28,12 @@ def verify(elf):
     assert app.nor[begin + 0x18:begin + 0x22] == b"CH999 TEST"
     assert app.nor[begin + 0x38] == 0xa5
     previous = bytes(app.nor[begin:begin + 64])
-    app.menu(number, b"ChDele")
+    app.menu(number, "删信道")
     assert app.nor[0x11000 + number] == 255 and app.nor[begin:begin + 64] == previous
 
     app.nor[0x18000] = 0
     count = len(mutations)
-    app.menu(997, b"ChSave")
+    app.menu(997, "存信道")
     assert len(mutations) == count and app.nor[0x11000 + 997] == 255
     print("Resident ARM panel memory: CH999 save, rename, logical delete and protection passed")
 

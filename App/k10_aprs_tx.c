@@ -159,7 +159,7 @@ void K10_APRS_BeginPacket(uint32_t now)
     BK4819_K10TxModulator(true);
     ramp_at = now;
     if (message) {
-        message_result = "SENDING";
+        message_result = "发送中";
         if (numbered)
             ++sequence;
     } else {
@@ -210,10 +210,10 @@ void K10_APRS_StopPacket(void)
     NVIC_DisableIRQ(TIM16_IRQn);
     TIM16->CR1 = TIM16->DIER = 0;
     if (message && stage != PREPARED) {
-        message_result = stage == DONE ? "SENT" : "CANCELED";
+        message_result = stage == DONE ? "已发送" : "已取消";
 #ifdef K10PRO_APRS_HISTORY
         if (stage == DONE && !aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length))
-            message_result = "SENT NO LOG";
+            message_result = "发出未存档";
 #endif
     }
     message = false;

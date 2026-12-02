@@ -27,7 +27,7 @@ static const struct band {
     uint16_t min, max, start;
     enum si4732_demod demodulator;
 } bands[] = {
-    {"OFF",     0,     0,     0, SI4732_AM},
+    {"关",     0,     0,     0, SI4732_AM},
     {"FM",   6400, 10800,  8750, SI4732_AM},
     {"LW AM", 150,   519,   198, SI4732_AM},
     {"MW AM", 520,  1799,   999, SI4732_AM},
@@ -129,7 +129,7 @@ static bool tune(unsigned next)
                                    : si4732_am_tune(bands[selected].demodulator, next);
     }
     if (!ok || (sideband(selected) && (!si4732_am_filter() || !si4732_bfo(bfo)))) {
-        failure("TUNE ERROR");
+        failure("调谐失败");
         return false;
     }
     frequency = next;
@@ -187,7 +187,7 @@ bool K10_Broadcast_SetMode(unsigned mode)
     }
     if (mode == K10_BC_FM) {
         if (!si4732_fm_setup(reference_clock())) {
-            failure("FM SETUP ERROR");
+            failure("调频配置失败");
             return false;
         }
         return tune(frequency);
@@ -199,7 +199,7 @@ bool K10_Broadcast_SetMode(unsigned mode)
         return true;
     }
     if (!si4732_start_am(false) || !si4732_am_setup(false, reference_clock())) {
-        failure("AM SETUP ERROR");
+        failure("调幅配置失败");
         return false;
     }
     return tune(frequency);
@@ -225,14 +225,14 @@ bool K10_Broadcast_Poll(void)
     PY25Q16_ReadBuffer(PATCH_BASE + position, block, bytes);
     update_crc(block, bytes);
     if (stage == LOADING && !si4732_patch_line(block)) {
-        failure("PATCH LOAD ERROR");
+        failure("补丁加载失败");
         return true;
     }
     position += bytes;
     if (position != PATCH_SIZE)
         return false;
     if (~crc != PATCH_CRC) {
-        failure("PATCH CRC ERROR");
+        failure("补丁校验失败");
     } else if (stage == CHECKING && si4732_start_am(true)) {
         position = 0;
         crc = UINT32_MAX;
@@ -240,7 +240,7 @@ bool K10_Broadcast_Poll(void)
     } else if (stage == LOADING && si4732_am_setup(true, reference_clock())) {
         tune(frequency);
     } else {
-        failure("SSB SETUP ERROR");
+        failure("边带配置失败");
     }
     return true;
 }
@@ -258,7 +258,7 @@ bool K10_Broadcast_SetBfo(int offset)
     if (stage != PLAYING || !sideband(selected) || offset < -16000 || offset > 16000)
         return false;
     if (!si4732_bfo(offset)) {
-        failure("BFO ERROR");
+        failure("边带调谐失败");
         return false;
     }
     bfo = offset;
@@ -299,7 +299,7 @@ bool K10_Broadcast_Recall(unsigned index)
     PY25Q16_ReadBuffer(record_address(index), &record, sizeof(record));
     const unsigned band = group();
     if (!K10_CONFIG_BroadcastFrequency(band, record.frequency)) {
-        error = "EMPTY PRESET";
+        error = "预置为空";
         return false;
     }
     unsigned mode = selected;
@@ -339,7 +339,7 @@ bool K10_Broadcast_Save(unsigned index)
     if (!K10_CONFIG_BroadcastFrequency(band, saved.frequency) ||
         ((saved.frequency != record.frequency || saved.demodulator != record.demodulator || saved.bfo != record.bfo) &&
          !K10_MEMORY_WriteConfig(address, (const uint8_t *)&saved, sizeof(saved)))) {
-        error = "PRESET SAVE ERROR";
+        error = "预置保存失败";
         return false;
     }
     preset = index;
@@ -364,6 +364,6 @@ const char *K10_Broadcast_Label(unsigned mode)
 
 const char *K10_Broadcast_Status(void)
 {
-    static const char *const labels[] = {"OFF", "CHECKING PATCH", "LOADING PATCH", "PLAYING", "ERROR"};
+    static const char *const labels[] = {"关", "检查补丁", "加载补丁", "播放中", "失败"};
     return error ? error : labels[stage];
 }

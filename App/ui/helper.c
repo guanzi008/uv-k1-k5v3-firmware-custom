@@ -24,40 +24,43 @@
 #include "ui/inputbox.h"
 #include "misc.h"
 #include "settings.h"
+#ifdef K10PRO_PORT
+#include "k10_font.h"
+#endif
 
 static const char gUiText[UI_TEXT_COUNT][UI_TEXT_SIZE] FW_ASSET = {
     [UI_TEXT_VFO_NORMAL]           = "",
-    [UI_TEXT_VFO_BUSY]             = "BUSY",
-    [UI_TEXT_VFO_BAT_LOW]          = "BAT LOW",
-    [UI_TEXT_VFO_TX_DISABLE]       = "TX DISABLE",
-    [UI_TEXT_VFO_TIMEOUT]          = "TIMEOUT",
-    [UI_TEXT_VFO_VOLT_HIGH]        = "VOLT HIGH",
-    [UI_TEXT_LOW_BATTERY]          = "LOW BATTERY",
-    [UI_TEXT_SCAN_LIST]            = "SCAN LIST ",
-    [UI_TEXT_TRIPLE_WATCH]         = "TRIPLE WATCH",
-    [UI_TEXT_QUAD_WATCH]           = "QUAD WATCH",
-    [UI_TEXT_UNLOCK_KEYBOARD]      = "UNLOCK KEYBOARD",
-    [UI_TEXT_SCANNER_SAVE_PROMPT]  = "Save?",
-    [UI_TEXT_SCANNER_SAVE_PREFIX]  = "Save:",
-    [UI_TEXT_SCANNER_SEARCH_FREQ]  = "Search Freq",
-    [UI_TEXT_SCANNER_SEARCH_TONE]  = "Search Tone",
-    [UI_TEXT_SCANNER_COMPLETE]     = "Scan Complete",
-    [UI_TEXT_SCANNER_FAILED]       = "Scan Failed",
-    [UI_TEXT_SCANNER_FREQ_UNKNOWN] = "Freq:---.-----",
-    [UI_TEXT_SCANNER_TONE_UNKNOWN] = "Tone:---",
-    [UI_TEXT_SCANNER_TONE_NONE]    = "Tone:None",
-    [UI_TEXT_APP_TITLE]            = "F4HWN APPS",
-    [UI_TEXT_APP_ERROR]            = "APP ERROR",
-    [UI_TEXT_PRESS_ANY_KEY]        = "Press any key",
-    [UI_TEXT_NO_APPS]              = "NO APPS",
-    [UI_TEXT_BAD_SLOT]             = "BAD SLOT",
-    [UI_TEXT_NO_APP]               = "NO APP",
-    [UI_TEXT_UPDATE_APP]           = "UPDATE APP",
-    [UI_TEXT_UPDATE_FIRMWARE]      = "UPDATE FIRMWARE",
-    [UI_TEXT_REINSTALL_APP]        = "REINSTALL APP",
-    [UI_TEXT_AUTH]                 = "AUTH",
-    [UI_TEXT_NOT_SUPPORTED]        = "NOT SUPPORTED",
-    [UI_TEXT_ERROR]                = "ERROR",
+    [UI_TEXT_VFO_BUSY]             = UI_LABEL("BUSY", "信道忙"),
+    [UI_TEXT_VFO_BAT_LOW]          = UI_LABEL("BAT LOW", "电量低"),
+    [UI_TEXT_VFO_TX_DISABLE]       = UI_LABEL("TX DISABLE", "禁止发射"),
+    [UI_TEXT_VFO_TIMEOUT]          = UI_LABEL("TIMEOUT", "发射超时"),
+    [UI_TEXT_VFO_VOLT_HIGH]        = UI_LABEL("VOLT HIGH", "电压过高"),
+    [UI_TEXT_LOW_BATTERY]          = UI_LABEL("LOW BATTERY", "电量不足"),
+    [UI_TEXT_SCAN_LIST]            = UI_LABEL("SCAN LIST ", "扫描组 "),
+    [UI_TEXT_TRIPLE_WATCH]         = UI_LABEL("TRIPLE WATCH", "三守候"),
+    [UI_TEXT_QUAD_WATCH]           = UI_LABEL("QUAD WATCH", "四守候"),
+    [UI_TEXT_UNLOCK_KEYBOARD]      = UI_LABEL("UNLOCK KEYBOARD", "长按#解锁"),
+    [UI_TEXT_SCANNER_SAVE_PROMPT]  = UI_LABEL("Save?", "保存？"),
+    [UI_TEXT_SCANNER_SAVE_PREFIX]  = UI_LABEL("Save:", "保存 "),
+    [UI_TEXT_SCANNER_SEARCH_FREQ]  = UI_LABEL("Search Freq", "搜索频率"),
+    [UI_TEXT_SCANNER_SEARCH_TONE]  = UI_LABEL("Search Tone", "搜索亚音"),
+    [UI_TEXT_SCANNER_COMPLETE]     = UI_LABEL("Scan Complete", "扫描完成"),
+    [UI_TEXT_SCANNER_FAILED]       = UI_LABEL("Scan Failed", "扫描失败"),
+    [UI_TEXT_SCANNER_FREQ_UNKNOWN] = UI_LABEL("Freq:---.-----", "频率 ---.-----"),
+    [UI_TEXT_SCANNER_TONE_UNKNOWN] = UI_LABEL("Tone:---", "亚音 ---"),
+    [UI_TEXT_SCANNER_TONE_NONE]    = UI_LABEL("Tone:None", "亚音 无"),
+    [UI_TEXT_APP_TITLE]            = UI_LABEL("F4HWN APPS", "扩展应用"),
+    [UI_TEXT_APP_ERROR]            = UI_LABEL("APP ERROR", "应用错误"),
+    [UI_TEXT_PRESS_ANY_KEY]        = UI_LABEL("Press any key", "请按任意键"),
+    [UI_TEXT_NO_APPS]              = UI_LABEL("NO APPS", "无应用"),
+    [UI_TEXT_BAD_SLOT]             = UI_LABEL("BAD SLOT", "槽位异常"),
+    [UI_TEXT_NO_APP]               = UI_LABEL("NO APP", "无应用"),
+    [UI_TEXT_UPDATE_APP]           = UI_LABEL("UPDATE APP", "升级应用"),
+    [UI_TEXT_UPDATE_FIRMWARE]      = UI_LABEL("UPDATE FIRMWARE", "升级固件"),
+    [UI_TEXT_REINSTALL_APP]        = UI_LABEL("REINSTALL APP", "重装应用"),
+    [UI_TEXT_AUTH]                 = UI_LABEL("AUTH", "校验"),
+    [UI_TEXT_NOT_SUPPORTED]        = UI_LABEL("NOT SUPPORTED", "不支持"),
+    [UI_TEXT_ERROR]                = UI_LABEL("ERROR", "错误"),
 };
 
 void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
@@ -90,9 +93,9 @@ void UI_GenerateChannelStringEx(char *pString, const bool bShowPrefix, const uin
         // BUG here? Prefixed NULLs are allowed
         sprintf(pString, "CH-%04u", ChannelNumber + 1);
     } else if (ChannelNumber == MR_CHANNEL_LAST + 1) {
-        strcpy(pString, "None");
+        strcpy(pString, UI_LABEL("None", "无"));
     } else if (ChannelNumber == 0xFFFF) {
-        strcpy(pString, "NULL");
+        strcpy(pString, UI_LABEL("NULL", "空"));
     } else {
         sprintf(pString, "%04u", ChannelNumber + 1);
     }
@@ -133,6 +136,13 @@ void UI_PrintString(const char *pString, uint8_t Start, uint8_t End, uint8_t Lin
     size_t i;
     size_t Length = strlen(pString);
 
+#ifdef K10PRO_PORT
+    if ((uint8_t)pString[0] >= 0xa1) {
+        K10_FONT_DrawText(pString, Length, Start, End, Line, true);
+        return;
+    }
+#endif
+
     if (End > Start)
     {
         const size_t available = (size_t)End - Start + 1u;
@@ -172,6 +182,13 @@ void UI_PrintStringSmall(const char *pString, uint8_t Start, uint8_t End, uint8_
 {
     const size_t Length = strlen(pString);
     const unsigned int char_spacing = FONT_SMALL_WIDTH + 1u;
+
+#ifdef K10PRO_PORT
+    if ((uint8_t)pString[0] >= 0xa1) {
+        K10_FONT_DrawText(pString, Length, Start, End, Line, false);
+        return;
+    }
+#endif
 
     if (End > Start) {
         Start += (((End - Start) - Length * char_spacing) + 1) / 2;
@@ -450,7 +467,7 @@ void UI_DisplayPopup(const char *string)
     // }
     // DrawRectangle(9,9, 118,38, true);
     UI_PrintString(string, 9, 118, 2, 8);
-    UI_PrintStringSmallNormal("Press EXIT", 9, 118, 6);
+    UI_PrintStringSmallNormal(UI_LABEL("Press EXIT", "按退出键"), 9, 118, 6);
 }
 
 void UI_DisplayClear(void)

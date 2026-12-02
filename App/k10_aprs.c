@@ -59,9 +59,9 @@ const char *K10_APRS_Status(void)
         return error;
 #ifdef K10PRO_APRS_HISTORY
     if (log_error)
-        return "LOG FAILED";
+        return "记录失败";
 #endif
-    return capturing ? "LISTENING" : monitor ? "WAIT RX" : "OFF";
+    return capturing ? "解码中" : monitor ? "等待接收" : "关";
 }
 
 #ifdef K10PRO_APRS_HISTORY
@@ -130,7 +130,7 @@ bool K10_APRS_Poll(bool in_menu)
             return false;
         if (!K10_Audio_Start()) {
             fault = true;
-            error = "ADC UNAVAILABLE";
+            error = "采样不可用";
             return true;
         }
         memset(&decoder, 0, sizeof(decoder));
@@ -146,7 +146,7 @@ bool K10_APRS_Poll(bool in_menu)
     if (count < 0 || (!count && now - last_block >= RECEIVE_TIMEOUT)) {
         K10_APRS_StopCapture();
         fault = true;
-        error = count < 0 ? "DMA OVERRUN" : "ADC NO SAMPLES";
+        error = count < 0 ? "采样溢出" : "未采到音频";
         return true;
     }
     if (!count)

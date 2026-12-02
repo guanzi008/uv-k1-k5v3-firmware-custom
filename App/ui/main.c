@@ -294,7 +294,7 @@ static void UI_MAIN_DrawScanListName(void)
 
     // Manual formatting instead of snprintf: much smaller on a divide-less M0 core
     UI_LoadText(text, sizeof(text), UI_TEXT_SCAN_LIST);
-    char *p = text + 10;                     // sizeof("SCAN LIST ") - 1
+    char *p = text + strlen(text);
 
     if (scan_list == SCAN_LIST_MODE_MIX) {
         *p++ = 'M'; *p++ = 'I'; *p++ = 'X';
@@ -1505,8 +1505,8 @@ void UI_DisplayMain(void)
 #ifndef ENABLE_FEAT_F4HWN
     if (gEeprom.KEY_LOCK && gKeypadLocked > 0)
     {   // tell user how to unlock the keyboard
-        UI_PrintString("Long press #", 0, LCD_WIDTH, 1, 8);
-        UI_PrintString("to unlock",    0, LCD_WIDTH, 3, 8);
+        UI_PrintString(UI_LABEL("Long press #", "长按 #"), 0, LCD_WIDTH, 1, 8);
+        UI_PrintString(UI_LABEL("to unlock", "解除锁定"), 0, LCD_WIDTH, 3, 8);
         ST7565_BlitFullScreen();
         return;
     }
@@ -1586,7 +1586,7 @@ void UI_DisplayMain(void)
                         shift = 3;
                     }
 
-                    UI_PrintString("ScnRng", 7, 0, line + shift, 8);
+                    UI_PrintString(UI_LABEL("ScnRng", "扫频"), 7, 0, line + shift, 8);
                     UI_FormatFrequency(gScanRangeStart, String);
                     UI_PrintStringSmallNormal(String, 56, 0, line + shift);
                     UI_FormatFrequency(gScanRangeStop, String);
@@ -1605,7 +1605,7 @@ void UI_DisplayMain(void)
                     gScanRangeStart = 0;
                 }
 #else
-                UI_PrintString("ScnRng", 7, 0, line, 8);
+                UI_PrintString(UI_LABEL("ScnRng", "扫频"), 7, 0, line, 8);
                 UI_FormatFrequency(gScanRangeStart, String);
                 UI_PrintStringSmallNormal(String, 56, 0, line);
                 UI_FormatFrequency(gScanRangeStop, String);
@@ -2497,7 +2497,7 @@ void UI_DisplayMain(void)
                 signaling += length - visible;
             center_line = CENTER_LINE_DTMF_DEC;
             UI_PrintStringSmallNormal(label, 2, 0, page);
-            K10_FONT_Text(signaling, strlen(signaling), x, page);
+            K10_FONT_DrawText(signaling, strlen(signaling), x, 0, page, false);
         }
         else
 #endif

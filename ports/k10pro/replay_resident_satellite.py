@@ -23,7 +23,7 @@ def tle(prefix):
 
 def status(app):
     pointer = app.call("K10_Sat_Status")
-    return bytes(app.cpu.mem_read(pointer, 24)).split(b"\0", 1)[0]
+    return bytes(app.cpu.mem_read(pointer, 24)).split(b"\0", 1)[0].decode("gb2312")
 
 
 def prepare(elf, *, bad_checksum=False, position=POSITION):
@@ -32,11 +32,11 @@ def prepare(elf, *, bad_checksum=False, position=POSITION):
     app.nor[PROFILE:PROFILE + 148] = b"KDP1" + struct.pack("<I", 43500000) + tle(LINE1) + tle(LINE2)
     if bad_checksum:
         app.nor[PROFILE + 8 + 68] = ord("X")
-    app.menu(1, b"SatRx")
+    app.menu(1, "卫星")
     if bad_checksum:
         return app
     assert app.call("K10_Sat_Active") and app.call("K10_GNSS_Enabled")
-    assert app.frequency == 43500000 and status(app) == b"WAIT GPS"
+    assert app.frequency == 43500000 and status(app) == "等待定位"
     app.feed(position)
     app.call("APP_Update")
     return app
@@ -50,34 +50,34 @@ def advance(app, count):
 
 def verify(elf):
     app = prepare(elf)
-    assert app.frequency == 43500436 and status(app) == b"TRACKING", (app.frequency, status(app))
+    assert app.frequency == 43500436 and status(app) == "跟踪中", (app.frequency, status(app))
     pointer = app.call("K10_Sat_Look")
     azimuth, elevation, distance, velocity, age, receive, offset = struct.unpack(
         "<5dIi", app.cpu.mem_read(pointer, 48))
     assert 0 <= azimuth < 360 and 0 < elevation <= 90 and distance > 0 and velocity < 0
     assert 0 <= age < 1 and receive == 435004356 and offset == 4356
     labels = app.visible_text()
-    assert f"AZ {int(azimuth)} EL {int(elevation)}" in labels and "4356 Hz" in labels
+    assert f"方{int(azimuth)} 仰{int(elevation)}" in labels and "4356 Hz" in labels
     advance(app, 400)
-    assert not app.call("K10_Sat_Look") and app.frequency == 43500000 and status(app) == b"WAIT GPS"
+    assert not app.call("K10_Sat_Look") and app.frequency == 43500000 and status(app) == "等待定位"
     app.write32(GPIOC + IDR, 0)
     app.call("APP_Update")
     assert not app.call("K10_Sat_Active") and not app.call("K10_GNSS_Enabled")
     app.restored()
 
     app = prepare(elf, position=POSITION.replace("15000.000,W", "03000.000,E"))
-    assert app.frequency == 43500000 and status(app) == b"BELOW HORIZON"
+    assert app.frequency == 43500000 and status(app) == "低于地平线"
     app.set_value("gScreenToDisplay", 0)
     app.call("APP_Update")
     app.restored()
 
     app = prepare(elf, position=POSITION.replace("250606", "150706"))
-    assert app.frequency == 43500000 and status(app) == b"TLE OUT OF DATE"
-    app.menu(0, b"SatRx")
+    assert app.frequency == 43500000 and status(app) == "星历过期"
+    app.menu(0, "卫星")
     app.restored()
 
     app = prepare(elf, bad_checksum=True)
-    assert status(app) == b"CHECK KDP1" and not app.call("K10_GNSS_Enabled")
+    assert status(app) == "检查星历" and not app.call("K10_GNSS_Enabled")
     app.restored()
     print("Resident Doppler: checksum, 435.00000 to 435.00436 MHz, sky geometry, stale fixes and recovery passed")
 

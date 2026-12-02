@@ -69,28 +69,28 @@ bool K10_Sat_Start(void)
 {
     if (active)
         return true;
-    status = "RECEIVER BUSY";
+    status = "接收机忙";
     if (gCurrentFunction == FUNCTION_TRANSMIT || gMonitor || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || K10_Broadcast_Active() ||
         K10_CW_Active() || K10_Audio_Active() || GPIO_IsPttPressed())
         return false;
-    status = "CHECK KDP1";
+    status = "检查星历";
     if (!load_profile())
         return false;
     own_gnss = !K10_GNSS_Enabled();
     if (own_gnss && !K10_GNSS_Start()) {
-        status = "GPS UNAVAILABLE";
+        status = "定位不可用";
         return false;
     }
     active = true;
     if (!tune(nominal)) {
         K10_Sat_Stop();
-        status = "TUNE ERROR";
+        status = "调谐失败";
         return false;
     }
     observing = visible = false;
     updated_at = SCHEDULER_GetTick10ms() - 100u;
-    status = "WAIT GPS";
+    status = "等待定位";
     return true;
 }
 
@@ -121,14 +121,14 @@ bool K10_Sat_Poll(void)
         updated_at = now;
         if (!K10_GNSS_Fix(&observer)) {
             visible = false;
-            status = "WAIT GPS";
+            status = "等待定位";
         } else if (doppler_propagate(&orbit, &observer, &state)) {
             observed_at = now;
             observing = true;
             return false;
         } else {
             visible = false;
-            status = "CHECK TLE";
+            status = "星历错误";
         }
     } else {
         observing = false;
@@ -136,28 +136,28 @@ bool K10_Sat_Poll(void)
         visible = now - observed_at <= 300u && K10_GNSS_Fix(&latest) &&
                   doppler_observe(&state, &observer, nominal * 10u, &look);
         if (!visible) {
-            status = "CHECK TLE";
+            status = "星历错误";
         } else if (look.element_age_days <= -1 || look.element_age_days >= 14) {
-            status = "TLE OUT OF DATE";
+            status = "星历过期";
         } else if (look.elevation_deg <= 0) {
-            status = "BELOW HORIZON";
+            status = "低于地平线";
         } else {
             const uint32_t corrected = (look.receive_hz + 5u) / 10u;
             if (!RX_freq_check(corrected)) {
                 frequency = corrected;
-                status = "TRACKING";
+                status = "跟踪中";
             } else {
-                status = "RX LIMIT";
+                status = "超出频段";
             }
         }
     }
     if ((frequency != tuned || !K10_RX_IsTuned()) && !tune(frequency)) {
         K10_Sat_Stop();
-        status = "TUNE ERROR";
+        status = "调谐失败";
     }
     return true;
 }
 
 bool K10_Sat_Active(void) { return active; }
 const struct doppler_look *K10_Sat_Look(void) { return visible ? &look : NULL; }
-const char *K10_Sat_Status(void) { return status ? status : "OFF"; }
+const char *K10_Sat_Status(void) { return status ? status : "关"; }

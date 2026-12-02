@@ -29,7 +29,7 @@ bool K10_FT8_Start(void)
 {
     if (active)
         return true;
-    status = "RECEIVER BUSY";
+    status = "接收机忙";
     if (gCurrentFunction == FUNCTION_TRANSMIT || gMonitor || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || K10_Broadcast_Active() || K10_CW_Active() ||
         K10_Audio_Active() || GPIO_IsPttPressed())
@@ -37,7 +37,7 @@ bool K10_FT8_Start(void)
 
     own_gnss = !K10_GNSS_Enabled();
     if (own_gnss && !K10_GNSS_Start()) {
-        status = "GPS UNAVAILABLE";
+        status = "定位不可用";
         return false;
     }
     AUDIO_AudioPathOff();
@@ -51,14 +51,14 @@ bool K10_FT8_Start(void)
         if (own_gnss)
             K10_GNSS_Stop();
         RADIO_SetupRegisters(true);
-        status = "TUNE ERROR";
+        status = "调谐失败";
         return false;
     }
     BK4819_WriteRegister(BK4819_REG_3F, 0);
     next_slot = count = 0;
     capturing = false;
     active = true;
-    status = "WAIT UTC";
+    status = "等待授时";
     FUNCTION_Init();
     FUNCTION_Select(FUNCTION_FOREGROUND);
     return true;
@@ -109,12 +109,12 @@ static bool check_slot(uint32_t now)
     }
     next_slot = slot + 1u;
     if (!ft8_rx_begin(&decoder, first_bin) || K10_Audio_Active() || !K10_Audio_Start()) {
-        status = "ADC UNAVAILABLE";
+        status = "采样不可用";
         return true;
     }
     capturing = true;
     last_block = now;
-    status = "CAPTURING";
+    status = "采样中";
     return true;
 }
 
@@ -135,7 +135,7 @@ bool K10_FT8_Poll(void)
     if (size < 0 || (!size && now - last_block >= 10u)) {
         K10_Audio_Stop();
         capturing = false;
-        status = size < 0 ? "DMA OVERRUN" : "ADC NO SAMPLES";
+        status = size < 0 ? "采样溢出" : "未采到音频";
         return true;
     }
     if (!size)
@@ -152,13 +152,13 @@ bool K10_FT8_Poll(void)
         K10_FT8_Stop();
         return true;
     }
-    status = count ? "DECODED" : "NO MESSAGES";
+    status = count ? "译码成功" : "未检出信号";
     return true;
 }
 
 bool K10_FT8_Active(void) { return active; }
 unsigned K10_FT8_Bin(void) { return first_bin; }
-const char *K10_FT8_Status(void) { return status ? status : "OFF"; }
+const char *K10_FT8_Status(void) { return status ? status : "关"; }
 const char *K10_FT8_Message(unsigned index) { return index < count ? messages[index] : NULL; }
 
 void K10_FT8_SetBin(unsigned bin)

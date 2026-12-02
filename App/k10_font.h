@@ -6,7 +6,8 @@
 #include <stdint.h>
 
 bool K10_FONT_ChannelName(uint16_t channel, unsigned start, unsigned end, unsigned page, bool tall);
-bool K10_FONT_GroupName(unsigned group, unsigned start, unsigned end, unsigned page);
-bool K10_FONT_Text(const char *text, unsigned length, unsigned start, unsigned page);
+bool K10_FONT_GroupName(unsigned group, unsigned start, unsigned end, unsigned page, bool tall);
+void K10_FONT_DrawText(const char *text, unsigned length, unsigned start, unsigned end,
+                       unsigned page, bool tall);
 
 #endif

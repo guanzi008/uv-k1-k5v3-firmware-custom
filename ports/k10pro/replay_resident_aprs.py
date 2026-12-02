@@ -92,7 +92,7 @@ def verify_rx(elf):
     for baud, noise in ((1200, 0), (1194, 28), (1206, 50)):
         app = Decoder(elf)
         model_nor_writes(app)
-        app.menu(1, b"AprsRx")
+        app.menu(1, "收报文")
         app.call("APP_Update")
         assert app.call("K10_APRS_Capturing")
         assert app.frequency == 14552500 and app.read32(0x40012438) == 9
@@ -102,13 +102,13 @@ def verify_rx(elf):
         feed(app, afsk(payload, baud, noise))
         assert read_packet(app) == (b"N0CALL-7", b">APRS TEST", 7)
         assert "N0CALL-7" in app.visible_text()
-        app.menu(0, b"AprsRx")
+        app.menu(0, "收报文")
         app.restored()
 
     app = Decoder(elf)
     model_nor_writes(app)
     app.nor[0x1e007] = 1
-    app.menu(1, b"PktRx")
+    app.menu(1, "后台包")
     app.set_value("gScreenToDisplay", 0)
     app.event(OPEN)
     assert app.call("K10_APRS_Capturing")
@@ -163,7 +163,7 @@ def verify_history(elf):
     assert read_history(app, 0, 63) == (b"N0CALL-7", b">Report 00", 7)
     assert read_history(app, 0, 64) is None
 
-    app.menu(1, b"PktRx")
+    app.menu(1, "后台包")
     app.set_value("gScreenToDisplay", 0)
     app.event(OPEN)
     for info in (b":K1XYZ-6  :OTHER SSID", b":K1XYZ-7  :ack7", b">NEW", b":K1XYZ-7  :HELLO{7"):
@@ -179,11 +179,11 @@ def verify_history(elf):
     assert app.nor[INBOX:INBOX + 256] == history_page(0, frame(b":K1XYZ-7  :HELLO{7"), kind=2)
     assert not any(OUTBOX <= address < 0x2e000 for address in mutations)
     app.set_value("gScreenToDisplay", 1)
-    app.menu(0, b"ApIn")
+    app.menu(0, "收件箱")
     labels = app.visible_text()
-    assert "REC 1" in labels and "N0CALL-7" in labels and "HELLO{7" in "".join(labels), labels
-    app.menu(0, b"ApOut")
-    assert "NO RECORD" in app.visible_text()
+    assert "记录 1" in labels and "N0CALL-7" in labels and "HELLO{7" in "".join(labels), labels
+    app.menu(0, "发件箱")
+    assert "无记录" in app.visible_text()
     print("Resident APRS history: stock records, sequence rollover, carrier-idle commit, SSID and receipt filters passed")
 
 
@@ -239,7 +239,7 @@ def verify_message(elf):
     app = Beacon(elf, nor)
     model_nor_writes(app)
     app.set_value("gScreenToDisplay", 1)
-    GPS.menu(app, 0, b"ApSend")
+    GPS.menu(app, 0, "发短信")
 
     def keys(*sequence):
         for key in sequence:
@@ -247,27 +247,27 @@ def verify_message(elf):
 
     def title():
         pointer = app.call("K10_APRS_EditorTitle")
-        return bytes(app.cpu.mem_read(pointer, 16)).split(b"\0", 1)[0]
+        return bytes(app.cpu.mem_read(pointer, 16)).split(b"\0", 1)[0].decode("gb2312")
 
     keys(10, 10)
-    assert title() == b"CHECK CALL"
+    assert title() == "呼号错误"
     keys(2, 1, 2, 2, 1, 1, 7, 7, 7, 7, 7, 10)
-    assert title() == b"TEXT"
+    assert title() == "正文"
     keys(4, 4, 11, 4, 4, 4, 10)
-    assert title() == b"MENU SEND"
+    assert title() == "菜单键发送"
 
     app.set_value("cdc_acm_k10_open", 1)
     keys(10)
-    assert not app.pa_enabled and title() == b"TX BLOCKED"
+    assert not app.pa_enabled and title() == "发射受限"
     app.set_value("cdc_acm_k10_open", 0)
     keys(10)
-    assert app.pa_enabled and title() == b"SENDING"
+    assert app.pa_enabled and title() == "发送中"
     app.tick(5)
     app.key = 13
     app.tick()
     app.key = 19
     app.restored()
-    assert title() == b"CANCELED" and read_history(app, 2) is None
+    assert title() == "已取消" and read_history(app, 2) is None
 
     keys(10)
     assert app.pa_enabled
@@ -283,7 +283,7 @@ def verify_message(elf):
     app.tick()
     app.restored()
     app.call("APP_Update")
-    assert title() == b"SENT"
+    assert title() == "已发送"
     assert read_history(app, 2) == (b"A1B-7", info, 2)
     assert app.nor[OUTBOX:OUTBOX + 256] == history_page(0, payload, b"A1B-7", 2)
     print(f"Resident APRS SMS: panel edit, send interlocks, cancel, {len(expected)} on-air bits and durable outbox passed")

@@ -10,7 +10,6 @@ import struct
 import sys
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0
 
 from replay_resident import ATTR_BASE, BOOKMARK_BASE, RELOAD, Resident, put_record
 
@@ -60,25 +59,6 @@ class Receiver(Resident):
         self.call("RADIO_ConfigureChannel", 1, RELOAD)
         self.call("RADIO_SelectVfos")
         self.call("RADIO_SetupRegisters", 1)
-
-    def ignore(self, name, result=0):
-        if name not in self.symbols:
-            return
-        address = self.symbols[name][0] & ~1
-
-        def stub(cpu, _address, _size, _context):
-            cpu.reg_write(UC_ARM_REG_R0, result() if callable(result) else result)
-            cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
-
-        self.cpu.hook_add(UC_HOOK_CODE, stub, begin=address, end=address)
-
-    def value(self, name):
-        address, size = self.symbols[name]
-        return int.from_bytes(self.cpu.mem_read(address, size), "little")
-
-    def set_value(self, name, value):
-        address, size = self.symbols[name]
-        self.cpu.mem_write(address, (value & ((1 << (size * 8)) - 1)).to_bytes(size, "little"))
 
     def check_rf_write(self, reg, value):
         assert not (reg == 0x30 and value != 0x0302 and value & 0x000e)
