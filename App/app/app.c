@@ -1397,6 +1397,8 @@ static void HandleVox(void)
 
 void APP_Update(void)
 {
+    BOARD_PowerSenseService();
+
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     // Parse incoming packets on every tick so serial keys are never missed,
     // regardless of whether the screen needs redrawing.
@@ -1868,6 +1870,8 @@ void CheckKeys(void)
 void APP_TimeSlice10ms(void)
 {
     gNextTimeslice = false;
+
+    BOARD_PowerSenseService();
 
     SETTINGS_SaveVfoIndicesFlush();
 

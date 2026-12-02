@@ -237,6 +237,7 @@ void Main(void)
         // 500ms
         for (int i = 0; i < 50;)
         {
+            BOARD_PowerSenseService();
             i = (!GPIO_IsPttPressed() && KEYBOARD_Poll() == KEY_INVALID) ? i + 1 : 0;
             SYSTEM_DelayMs(10);
         }
@@ -270,6 +271,7 @@ void Main(void)
         {   // 2.55 second boot-up screen
             while (boot_counter_10ms > 0)
             {
+                BOARD_PowerSenseService();
                 if (KEYBOARD_Poll() != KEY_INVALID)
                 {   // halt boot beeps
                     boot_counter_10ms = 0;
@@ -289,6 +291,7 @@ void Main(void)
             // 500ms
             for (int i = 0; i < 50;)
             {
+                BOARD_PowerSenseService();
                 i = (GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && KEYBOARD_Poll() == KEY_INVALID) ? i + 1 : 0;
                 SYSTEM_DelayMs(10);
             }
@@ -384,6 +387,7 @@ void Main(void)
 #endif
 
     while (true) {
+        BOARD_PowerSenseService();
         APP_Update();
 
         if (gNextTimeslice) {

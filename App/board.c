@@ -17,10 +17,12 @@
 
 #include <string.h>
 
+#include "audio.h"
 #ifdef ENABLE_FMRADIO
     #include "app/fm.h"
 #endif
 #include "board.h"
+#include "radio.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     #include "apps/app_overlay.h"
 #endif
@@ -28,6 +30,7 @@
 #include "py32f071_ll_gpio.h"
 #include "py32f071_ll_rcc.h"
 #include "py32f071_ll_adc.h"
+#include "py32f0xx.h"
 #include "driver/voice.h"
 #include "driver/backlight.h"
 #ifdef ENABLE_FMRADIO
@@ -266,6 +269,31 @@ void BOARD_PowerSenseTick10ms(void)
 bool BOARD_PowerSenseResetPending(void)
 {
     return gPowerSwitchSamples == POWER_SWITCH_OFF_LATCH;
+}
+
+void BOARD_PowerSenseService(void)
+{
+    if (!BOARD_PowerSenseResetPending())
+        return;
+
+    /* Remove every RF and audio source before dropping the MCU. PB7 is the
+     * stock power-knob hand-off to the bootloader, which performs the actual
+     * power-down reset sequence. */
+    BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
+    BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
+    BK4819_SetupPowerAmplifier(0, 0);
+    AUDIO_AudioPathOff();
+    BACKLIGHT_ForceOff();
+#ifdef ENABLE_FMRADIO
+    BK1080_WriteRegister(BK1080_REG_02_POWER_CONFIGURATION, 0x0241);
+#endif
+
+    __disable_irq();
+    __DSB();
+    SCB->AIRCR = (0x5FAUL << SCB_AIRCR_VECTKEY_Pos) | SCB_AIRCR_SYSRESETREQ_Msk;
+    __DSB();
+    for (;;)
+        __NOP();
 }
 #endif
 
