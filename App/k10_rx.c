@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "driver/py25q16.h"
 #include "driver/system.h"
+#include "k10_aprs.h"
 #include "k10_channels.h"
 #include "k10_signaling.h"
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
@@ -145,6 +146,7 @@ static void beep_tick(void)
 static void disarm_receive(void)
 {
     cancel_beep();
+    K10_APRS_StopCapture();
     K10_SIGNAL_Stop();
     BK4819_WriteRegister(BK4819_REG_3F, 0);
     BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
@@ -168,12 +170,12 @@ bool K10_RX_Ready(void)
 {
     return rx.armed && !rx.empty_irq_ticks;
 }
+#endif
 
 bool K10_RX_CarrierPresent(void)
 {
     return rx.carrier;
 }
-#endif
 
 bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow)
 {

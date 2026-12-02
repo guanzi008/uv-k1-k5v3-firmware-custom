@@ -45,6 +45,9 @@
 #include "dtmf.h"
 #include "frequencies.h"
 #include "misc.h"
+#ifdef K10PRO_TX
+#include "k10_tx.h"
+#endif
 #include "radio.h"
 #include "settings.h"
 #include "ui/inputbox.h"
@@ -1162,8 +1165,13 @@ void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             MAIN_Key_K10_Direct(KEY_1, bKeyPressed, bKeyHeld);
             break;
         case KEY_SIDE3:
+#ifdef K10PRO_TX
+            if (!bKeyHeld && bKeyPressed && !K10_TX_SendBeacon())
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#else
             if (!bKeyHeld && bKeyPressed)
                 gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
             break;
         case KEY_PTT:
             GENERIC_Key_PTT(bKeyPressed);

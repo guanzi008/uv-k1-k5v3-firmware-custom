@@ -50,6 +50,7 @@
 #include "radio.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+    #include "k10_aprs.h"
 #include "k10_audio.h"
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
@@ -291,6 +292,8 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_BT:
         case MENU_K10_AUDIO:
         case MENU_K10_CW:
+        case MENU_K10_APRS:
+        case MENU_K10_APRS_CH:
             *pMax = 1;
             break;
 #endif
@@ -619,6 +622,15 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_APRS:
+            K10_APRS_SetMonitor(gSubMenuSelection != 0);
+            break;
+        case MENU_K10_APRS_CH:
+            if (gSubMenuSelection)
+                gTxVfo->StockSignaling |= K10_SIGNAL_APRS;
+            else
+                gTxVfo->StockSignaling &= ~K10_SIGNAL_APRS;
+            break;
         case MENU_K10_CW:
             if (gSubMenuSelection)
                 gSubMenuSelection = K10_CW_Start();
@@ -629,7 +641,9 @@ void MENU_AcceptSetting(void)
             K10_CW_SetWpm(gSubMenuSelection);
             break;
         case MENU_K10_RX_SIGNAL:
-            gTxVfo->StockSignaling = gSubMenuSelection == 0 ? 0 : K10_SIGNAL_CHANNEL;
+            gTxVfo->StockSignaling &= ~(K10_SIGNAL_CHANNEL | K10_SIGNAL_FIVE);
+            if (gSubMenuSelection)
+                gTxVfo->StockSignaling |= K10_SIGNAL_CHANNEL;
             if (gSubMenuSelection == 2)
                 gTxVfo->StockSignaling |= K10_SIGNAL_FIVE;
             gVfoConfigureMode = VFO_CONFIGURE;
@@ -1152,6 +1166,12 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_APRS:
+            gSubMenuSelection = K10_APRS_Monitor();
+            break;
+        case MENU_K10_APRS_CH:
+            gSubMenuSelection = (gTxVfo->StockSignaling & K10_SIGNAL_APRS) != 0;
+            break;
         case MENU_K10_CW:
             gSubMenuSelection = K10_CW_Active();
             break;

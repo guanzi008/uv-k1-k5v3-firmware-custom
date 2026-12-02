@@ -36,6 +36,7 @@
 #include "../misc.h"
 #include "../settings.h"
 #ifdef K10PRO_PORT
+#include "../k10_aprs.h"
 #include "../k10_audio.h"
 #include "../k10_bluetooth.h"
 #include "../k10_broadcast.h"
@@ -541,6 +542,7 @@ static const uint8_t CatRadio[]   = {
 #ifdef K10PRO_PORT
     MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
     MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
+    MENU_K10_APRS, MENU_K10_APRS_CH,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -994,6 +996,27 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_APRS: {
+            const struct aprs_packet *packet = K10_APRS_LastPacket();
+            UI_PrintStringSmallNormal(K10_APRS_Status(), menu_item_x1, menu_item_x2, 0);
+            if (packet) {
+                UI_PrintString(packet->sender, menu_item_x1, menu_item_x2, 1, 8);
+                const unsigned columns = (menu_item_x2 - menu_item_x1) / (FONT_SMALL_WIDTH + 1u);
+                const unsigned length = strlen(packet->text);
+                for (unsigned line = 0; line < 3 && line * columns < length; ++line) {
+                    const unsigned start = line * columns;
+                    const unsigned size = length - start < columns ? length - start : columns;
+                    memcpy(String, packet->text + start, size);
+                    String[size] = 0;
+                    UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 3 + line);
+                }
+            }
+            already_printed = true;
+            break;
+        }
+        case MENU_K10_APRS_CH:
+            MENU_SET_CHOICES(gSubMenu_OFF_ON);
+            goto copy_menu_choice;
         case MENU_K10_CW: {
             const char *error = K10_CW_Status();
             if (K10_CW_Active()) {

@@ -67,6 +67,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_aprs.h"
     #include "k10_audio.h"
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
@@ -1486,10 +1487,13 @@ void APP_Update(void)
     } else if (K10_CW_Poll()) {
         gUpdateDisplay = true;
     }
-    if (K10_Audio_Active() && gScreenToDisplay != DISPLAY_MENU)
+    const bool aprs_menu = gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_APRS;
+    if (K10_APRS_Poll(aprs_menu))
+        gUpdateDisplay = true;
+    if (K10_Audio_Active() && !K10_APRS_Capturing() && gScreenToDisplay != DISPLAY_MENU)
         K10_Audio_Stop();
-    if (!K10_CW_Active() && K10_Audio_Poll() && gScreenToDisplay == DISPLAY_MENU &&
-        UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO) {
+    if (!K10_CW_Active() && !K10_APRS_Capturing() && gScreenToDisplay == DISPLAY_MENU &&
+        UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO && K10_Audio_Poll()) {
         static unsigned blocks;
         if (++blocks >= 8 || K10_Audio_Fault()) {
             blocks = 0;
@@ -2060,6 +2064,8 @@ void APP_TimeSlice10ms(void)
         CheckRadioInterrupts();
 #ifdef K10PRO_TX
     K10_TX_Tick10ms();
+    if (K10_TX_PacketActive())
+        return;
 #endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && FUNCTION_IsRx()) {

@@ -242,6 +242,14 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   CW pitch offset. Set the decoding speed with `CWWPM` from 8 to 35 WPM.
   The panel displays the recent text. Exit, PTT or an audio fault restores
   the previous receive mode, frequency and PB0 battery sampling.
+- `AprsRx` displays the last valid AX.25 UI frame from the FM receiver.
+  `PktRx` enables background reception for the current channel when
+  carrier is present. APRS uses the stock frame-type filter and shares
+  the PB1 capture path with the CW decoder. In `K10ProTx`, side key 3 sends
+  one position beacon using the stock identity, symbol, path, location
+  source and optional transmit preset. The PA rules are shared with PTT.
+  TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
+  access and an eight-second deadline end an interrupted beacon.
 
 The NMEA parser and Si4732 command implementation reuse project code from
 `uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
@@ -259,7 +267,8 @@ stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
-The whole product still has open work. This includes APRS and FT8/Doppler applications,
+The whole product still has open work. This includes APRS messaging, persistent
+APRS history, scheduled beacons and FT8/Doppler applications,
 full CPS configuration writes and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

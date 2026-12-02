@@ -6,6 +6,8 @@
 
 bool K10_TX_PttEdge(bool raw);
 void K10_TX_StartPtt(void);
+bool K10_TX_SendBeacon(void);
+bool K10_TX_PacketActive(void);
 bool K10_TX_Active(void);
 void K10_TX_Service(void);
 void K10_TX_Tick10ms(void);

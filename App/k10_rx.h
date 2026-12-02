@@ -9,9 +9,9 @@ void K10_RX_Configure(VFO_Info_t *vfo);
 void K10_RX_Stop(void);
 bool K10_RX_IsTuned(void);
 unsigned K10_RX_CwPitch(void);
+bool K10_RX_CarrierPresent(void);
 #ifdef K10PRO_TX
 bool K10_RX_Ready(void);
-bool K10_RX_CarrierPresent(void);
 #endif
 bool K10_RX_Poll10ms(bool listening);
 bool K10_RX_TailMuted(void);

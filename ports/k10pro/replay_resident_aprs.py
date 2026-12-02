@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise the resident APRS receiver through the ADC and the panel."""
+
+import argparse
+import math
+from pathlib import Path
+import random
+import struct
+
+from unicorn import UC_HOOK_MEM_WRITE
+
+from replay_resident_cw import BLOCK, Decoder
+from replay_resident_rx import CLOSE, GPIOC, IDR, OPEN
+from replay_resident_tx import Transceiver, tx_fixture
+
+TIM16 = 0x40014400
+NVIC = 0xe000e100
+
+
+def fcs(payload):
+    crc = 0xffff
+    for byte in payload:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x8408 if crc & 1 else 0)
+    return (crc ^ 0xffff).to_bytes(2, "little")
+
+
+def address(call, ssid, last=False):
+    return bytes(c << 1 for c in call.ljust(6).encode()) + bytes((0x60 | (ssid << 1) | int(last),))
+
+
+def frame(info):
+    payload = address("APRS", 0) + address("N0CALL", 7) + address("WIDE1", 1, True) + b"\3\xf0" + info
+    return payload + fcs(payload)
+
+
+def tone_words(payload):
+    flag = [(0x7e >> bit) & 1 for bit in range(8)]
+    bits = flag * 45
+    ones = 0
+    for byte in payload:
+        for bit in range(8):
+            one = (byte >> bit) & 1
+            bits.append(one)
+            ones = ones + 1 if one else 0
+            if ones == 5:
+                bits.append(0)
+                ones = 0
+    bits.extend(flag * 5)
+    space = False
+    words = []
+    for bit in bits:
+        if not bit:
+            space = not space
+        words.append(22714 if space else 12389)
+    return words
+
+
+def afsk(payload, baud=1200, noise=0):
+    words = tone_words(payload)
+    phase = 0.12
+    rng = random.Random(1024)
+    audio = [2000] * 25
+    for sample in range(math.ceil(len(words) * 8000 / baud)):
+        hz = 1200 if words[int(sample * baud / 8000)] == 12389 else 2200
+        phase += 2 * math.pi * hz / 8000
+        audio.append(round(2000 + 700 * math.sin(phase) + rng.uniform(-noise, noise)))
+    audio.extend([2000] * (2 * BLOCK))
+    return audio
+
+
+def feed(app, audio):
+    for offset in range(0, len(audio) - BLOCK + 1, BLOCK):
+        app.audio(audio[offset:offset + BLOCK])
+
+
+def read_packet(app):
+    pointer = app.call("K10_APRS_LastPacket")
+    if not pointer:
+        return None
+    data = bytes(app.cpu.mem_read(pointer, 93))
+    return data[:10].split(b"\0", 1)[0], data[10:91].split(b"\0", 1)[0], data[91]
+
+
+def verify_rx(elf):
+    for baud, noise in ((1200, 0), (1194, 28), (1206, 50)):
+        app = Decoder(elf)
+        app.menu(1, b"AprsRx")
+        app.call("APP_Update")
+        assert app.call("K10_APRS_Capturing")
+        assert app.frequency == 14552500 and app.read32(0x40012438) == 9
+        payload = frame(b">APRS TEST")
+        feed(app, afsk(payload[:-1] + bytes((payload[-1] ^ 0x80,)), baud, noise))
+        assert read_packet(app) is None
+        feed(app, afsk(payload, baud, noise))
+        assert read_packet(app) == (b"N0CALL-7", b">APRS TEST", 7)
+        assert "N0CALL-7" in app.visible_text()
+        app.menu(0, b"AprsRx")
+        app.restored()
+
+    app = Decoder(elf)
+    app.nor[0x1e007] = 1
+    app.menu(1, b"PktRx")
+    app.set_value("gScreenToDisplay", 0)
+    app.event(OPEN)
+    assert app.call("K10_APRS_Capturing")
+    feed(app, afsk(frame(b">FILTERED")))
+    assert read_packet(app) is None
+    body = b"!3145.99N/10955.23E>Test"
+    feed(app, afsk(frame(body)))
+    assert read_packet(app) == (b"N0CALL-7", body, 0)
+    app.event(CLOSE)
+    app.restored()
+
+    app.event(OPEN)
+    assert app.call("K10_APRS_Capturing")
+    app.write32(GPIOC + IDR, 0)
+    app.call("APP_Update")
+    assert not app.call("K10_Audio_Active")
+    app.write32(GPIOC + IDR, 1 << 13)
+    app.event(CLOSE)
+    app.restored()
+    print("Resident APRS RX: three audio rates, noise, CRC, type filter, panel and carrier/PTT recovery passed")
+
+
+def beacon_nor():
+    nor = tx_fixture()
+    nor.extend(b"\xff" * (0xa6000 - len(nor)))
+    begin = 0x1e000
+    nor[begin:begin + 0xa0] = b"\0" * 0xa0
+    nor[begin + 5] = 1
+    struct.pack_into("<H", nor, begin + 12, 300)
+    nor[begin + 14] = 7
+    struct.pack_into("<3I", nor, begin + 0x14, 1000, 31459900, 109552300)
+    nor[begin + 0x20:begin + 0x22] = b"NE"
+    nor[begin + 0x28:begin + 0x2e] = b"N0CALL"
+    nor[begin + 0x30:begin + 0x34] = b"APRS"
+    nor[begin + 0x38:begin + 0x3f] = b"WIDE1-1"
+    nor[begin + 0x70:begin + 0x74] = b"TEST"
+    nor[0xa4b00:0xa4b02] = b"/>"
+    return nor
+
+
+class Beacon(Transceiver):
+    def __init__(self, elf, nor):
+        super().__init__(elf, nor)
+        self.cpu.mem_map(0xe000e000, 0x1000)
+        self.set_value("SystemCoreClock", 48000000)
+        self.write_word(TIM16 + 0x2c, 123)
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.disable_irq, begin=NVIC + 0x80, end=NVIC + 0x80)
+        self.tick(5)
+
+    def read_word(self, address):
+        return struct.unpack("<I", self.cpu.mem_read(address, 4))[0]
+
+    def disable_irq(self, _cpu, _access, _address, _size, mask, _context):
+        self.write_word(NVIC, self.read_word(NVIC) & ~mask)
+
+    def request(self):
+        self.call("MAIN_ProcessKeys", 23, 1, 0)
+
+    def interrupt(self):
+        self.write_word(TIM16 + 0x10, 1)
+        self.call("TIM16_IRQHandler")
+
+    def restored(self):
+        self.receive_restored()
+        assert not self.read_word(TIM16) and self.read_word(TIM16 + 0x2c) == 123
+        assert not self.read_word(NVIC) & (1 << 21)
+
+
+def verify_tx(elf):
+    app = Beacon(elf, beacon_nor())
+    app.request()
+    assert app.pa_enabled and app.registers[0x30] == 0xc3fa and app.registers[0x50] == 0xbb18
+    assert app.read_word(TIM16 + 0x28) == 15 and app.read_word(TIM16 + 0x2c) == 2499
+    app.tick(4)
+    assert not app.read_word(TIM16)
+    app.tick()
+    assert app.read_word(TIM16) == 1 and app.read_word(NVIC) & (1 << 21)
+    packet = frame(b"!3145.99N/10955.23E>000/000/A=003280TEST")
+    expected = tone_words(packet)
+    start = len(app.rf_writes)
+    for index, word in enumerate(expected):
+        start = len(app.rf_writes)
+        app.interrupt()
+        assert all(reg == 0x71 for reg, _ in app.rf_writes[start:])
+        assert app.registers[0x71] == (word if index + 1 < len(expected) else 0), index
+        if index % 12 == 11:
+            app.tick()
+    app.tick()
+    app.restored()
+    start = len(app.rf_writes)
+    app.interrupt()
+    assert len(app.rf_writes) == start
+
+    for fault in ("ptt", "exit", "usb", "stall"):
+        app = Beacon(elf, beacon_nor())
+        app.request()
+        app.tick(5)
+        assert app.pa_enabled
+        if fault == "ptt":
+            app.ptt(True)
+        elif fault == "exit":
+            app.key = 13
+        elif fault == "usb":
+            app.set_value("cdc_acm_k10_open", 1)
+        else:
+            app.set_value("gGlobalSysTickCounter", app.value("gGlobalSysTickCounter") + 800)
+        app.tick()
+        app.restored()
+
+    nor = beacon_nor()
+    nor[9] = 1
+    nor[0x1e009:0x1e00c] = b"\1\0\0"
+    struct.pack_into("<I", nor, 0x1e0a8, 14600000)
+    app = Beacon(elf, nor)
+    app.request()
+    assert app.pa_enabled and app.frequency == 14600000 and app.registers[0x43] == 0x4048
+    app.ptt(True)
+    app.call("APP_Update")
+    app.restored()
+
+    struct.pack_into("<I", nor, 0x1e0a8, 12500000)
+    app = Beacon(elf, nor)
+    app.request()
+    app.no_pa()
+    assert app.read_word(TIM16 + 0x2c) == 123
+    for source in (0, 2):
+        nor = beacon_nor()
+        nor[0x1e005] = source
+        app = Beacon(elf, nor)
+        app.request()
+        app.no_pa()
+    nor = beacon_nor()
+    nor[0x1e005] = 2
+    app = Beacon(elf, nor)
+    handshake = struct.pack("<12x4s3I", b"\x01NE\0", 31459900, 109552300, 1000)
+    app.cpu.mem_write(0x20003600, handshake)
+    app.call("K10_APRS_CompanionPosition", 0x20003600)
+    app.request()
+    assert app.pa_enabled
+    app.ptt(True)
+    app.call("APP_Update")
+    app.restored()
+    print(f"Resident APRS TX: {len(expected)} AX.25/NRZI timer bits, presets, position sources and interruption passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("--tx", action="store_true")
+    args = parser.parse_args()
+    (verify_tx if args.tx else verify_rx)(args.elf)

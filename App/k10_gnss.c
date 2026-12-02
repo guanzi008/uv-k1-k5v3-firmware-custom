@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "driver/bk4819.h"
+#ifdef K10PRO_TX
+#include "k10/aprs/ax25.h"
+#endif
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_gpio.h"
 #include "py32f071_ll_rcc.h"
@@ -220,3 +223,21 @@ unsigned K10_GNSS_Dimension(void)
 {
     return receiver.dimension;
 }
+
+#ifdef K10PRO_TX
+bool K10_GNSS_AprsPosition(struct aprs_position *position)
+{
+    if (!active || !receiver.gga_valid || !receiver.gga_ns || receiver.dimension < 2 ||
+        now_ms - receiver.gga_ms > GNSS_FIX_MAX_AGE_MS)
+        return false;
+    const bool motion = receiver.valid && now_ms - receiver.fix_ms <= GNSS_FIX_MAX_AGE_MS;
+    *position = (struct aprs_position){
+        .latitude = receiver.gga_latitude, .longitude = receiver.gga_longitude,
+        .altitude_m = receiver.gga_msl_m > 0 ? (uint32_t)receiver.gga_msl_m : 0,
+        .ns = receiver.gga_ns, .ew = receiver.gga_ew,
+        .speed = motion && receiver.fix.has_speed ? receiver.fix.speed_knots : 0,
+        .course = motion && receiver.fix.has_course ? receiver.fix.course_deg : 0,
+    };
+    return true;
+}
+#endif

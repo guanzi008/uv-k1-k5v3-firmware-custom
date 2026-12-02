@@ -83,10 +83,13 @@ def run(args):
             replay("_broadcast", replay_build, *nor_arg)
             replay("_audio", replay_build)
             replay("_cw", replay_build)
+            replay("_aprs", replay_build)
         if tx_ready:
             run_step("image_tx", [sys.executable, "-B", PORT / "research/tools/verify_image.py", tx_build / "f4hwn.k10pro.bin"])
         if tx_replay_ready:
             replay("_tx", tx_replay, *nor_arg)
+            run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
+                                     tx_replay / "f4hwn.k10pro.elf", "--tx"])
 
         if args.reference:
             for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):

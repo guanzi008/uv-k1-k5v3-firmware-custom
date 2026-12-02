@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_cps.h"
+#ifdef K10PRO_TX
+#include "k10_aprs_tx.h"
+#endif
 
 #include <string.h>
 
@@ -184,6 +187,9 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         stream->session = stream->connected ? le32(body + 4) : 0;
         if (!stream->connected)
             return 0;
+#ifdef K10PRO_TX
+        K10_APRS_CompanionPosition(body);
+#endif
         memset(body, 0, 56);
         put16(body, HELLO + 1);
         put16(body + 2, 52);

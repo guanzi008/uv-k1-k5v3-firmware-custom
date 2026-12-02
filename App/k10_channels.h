@@ -11,6 +11,7 @@ enum {
     K10_CHANNEL_RECORD_BYTES = 64,
     K10_SIGNAL_CHANNEL = 1u << 0,
     K10_SIGNAL_FIVE = 1u << 1,
+    K10_SIGNAL_APRS = 1u << 2,
 };
 
 uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config);

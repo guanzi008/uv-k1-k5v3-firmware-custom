@@ -177,6 +177,8 @@ enum
     MENU_K10_RX_SIGNAL,
     MENU_K10_CW,
     MENU_K10_CW_WPM,
+    MENU_K10_APRS,
+    MENU_K10_APRS_CH,
 #endif
 };
 

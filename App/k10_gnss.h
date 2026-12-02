@@ -11,5 +11,9 @@ void K10_GNSS_Tick10ms(void);
 bool K10_GNSS_Poll(void);
 bool K10_GNSS_Fix(struct gnss_fix *fix);
 unsigned K10_GNSS_Dimension(void);
+#ifdef K10PRO_TX
+struct aprs_position;
+bool K10_GNSS_AprsPosition(struct aprs_position *position);
+#endif
 
 #endif
