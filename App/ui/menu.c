@@ -36,6 +36,7 @@
 #include "../misc.h"
 #include "../settings.h"
 #ifdef K10PRO_PORT
+#include "../k10_font.h"
 #include "../k10_gnss.h"
 #endif
 
@@ -1262,6 +1263,9 @@ void UI_DisplayMenu(void)
                 }
 
                 SETTINGS_FetchChannelName(String, gSubMenuSelection);
+#ifdef K10PRO_PORT
+                if (!valid || !K10_FONT_ChannelName(gSubMenuSelection, menu_item_x1, menu_item_x2, 2, true))
+#endif
                 UI_PrintString(String[0] ? String : "--", menu_item_x1, menu_item_x2, 2, 8);
                 already_printed = true;
                 break;
@@ -1384,6 +1388,14 @@ void UI_DisplayMenu(void)
 
         case MENU_LIST_CH:
         case MENU_S_LIST:
+#ifdef K10PRO_PORT
+            if (m == MENU_S_LIST && K10_FONT_GroupName(gSubMenuSelection, menu_item_x1, menu_item_x2, 3)) {
+                sprintf(String, "%02u", (unsigned)gSubMenuSelection);
+                UI_PrintString(String, menu_item_x1, menu_item_x2, 0, 8);
+                already_printed = true;
+                break;
+            }
+#endif
             if (gSubMenuSelection == SCAN_LIST_MODE_MIX && m == MENU_S_LIST)
                 strcpy(String, "MIX");
             else if (gSubMenuSelection == SCAN_LIST_MODE_ALL)

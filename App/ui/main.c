@@ -39,6 +39,7 @@
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
 #include "k10_channels.h"
+#include "k10_font.h"
 #include "k10_scan.h"
 #endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
@@ -2003,6 +2004,9 @@ void UI_DisplayMain(void)
 
                         if (gEeprom.CHANNEL_DISPLAY_MODE == MDF_NAME) {
                             String[10] = 0;
+#ifdef K10PRO_PORT
+                            if (!K10_FONT_ChannelName(displayChannel, 33, 0, line, true))
+#endif
                             UI_PrintString(String, 33, 0, line, 8);
                         }
                         else {
@@ -2010,16 +2014,21 @@ void UI_DisplayMain(void)
                             if (isMainOnly())
                             {
                                 String[10] = 0;
+#ifdef K10PRO_PORT
+                                if (!K10_FONT_ChannelName(displayChannel, 33, 0, line, true))
+#endif
                                 UI_PrintString(String, 33, 0, line, 8);
                             }
                             else
                             {
-                                if(activeTxVFO == vfo_num) {
-                                    UI_PrintStringSmallBold(String, 32 + 4, 0, line);
-                                }
-                                else
+#ifdef K10PRO_PORT
+                                if (!K10_FONT_ChannelName(displayChannel, 36, 0, line, false))
+#endif
                                 {
-                                    UI_PrintStringSmallNormal(String, 32 + 4, 0, line);     
+                                    if (activeTxVFO == vfo_num)
+                                        UI_PrintStringSmallBold(String, 36, 0, line);
+                                    else
+                                        UI_PrintStringSmallNormal(String, 36, 0, line);
                                 }
                             }
 #else

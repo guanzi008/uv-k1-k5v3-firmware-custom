@@ -63,7 +63,11 @@ class Resident:
             self.cpu.reg_write(register, value & 0xffffffff)
         self.cpu.reg_write(UC_ARM_REG_XPSR, 1 << 24)
         self.cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
-        self.cpu.reg_write(UC_ARM_REG_SP, 0x20004000)
+        extra = args[4:]
+        stack = 0x20004000 - ((len(extra) * 4 + 7) & ~7)
+        if extra:
+            self.cpu.mem_write(stack, struct.pack(f"<{len(extra)}I", *(value & 0xffffffff for value in extra)))
+        self.cpu.reg_write(UC_ARM_REG_SP, stack)
         self.cpu.emu_start(entry | 1, RETURN, count=500000)
         assert self.cpu.reg_read(UC_ARM_REG_PC) == RETURN, name
         return self.cpu.reg_read(UC_ARM_REG_R0)
