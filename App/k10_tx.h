@@ -8,6 +8,10 @@ bool K10_TX_PttEdge(bool raw);
 void K10_TX_StartPtt(void);
 bool K10_TX_SendBeacon(void);
 bool K10_TX_SendMessage(const char *recipient, const char *text);
+#ifdef K10PRO_APRS_REPLY
+bool K10_TX_AprsReplyAllowed(void);
+bool K10_TX_SendAprsReply(const char *recipient, const char *text);
+#endif
 bool K10_TX_PacketActive(void);
 bool K10_TX_Active(void);
 void K10_TX_Service(void);

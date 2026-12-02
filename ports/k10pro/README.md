@@ -40,7 +40,7 @@ and physical tests are recorded here.
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
 | GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
 | USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public channel and settings tables | Both transports replayed. Pairing and protected workflows pending |
-| Chinese panel | The four K10 Pro presets use Simplified Chinese menus, choices, prompts and feature status with the stock or v6 GB2312 atlas | Linked menu frames checked with both atlases, plus synthetic mixed names and erased glyphs |
+| Chinese panel | The K10 Pro presets use Simplified Chinese menus, choices, prompts and feature status with the stock or v6 GB2312 atlas | Linked menu frames checked with both atlases, plus synthetic mixed names and erased glyphs |
 
 **CS6150XC does not exist as a separate device.** It was a misread silkscreen
 marking beside the BK4829. Do not add a CS6150XC driver, GPIO map or reverse
@@ -48,14 +48,14 @@ engineering work item.
 
 ## Safety boundaries
 
-- The default `K10Pro` preset has transmit disabled. `K10ProTx` enables
-  the calibrated transmit path for development and bench verification.
+- The default `K10Pro` preset has transmit disabled. `K10ProTx` and
+  `K10ProAprs` enable the calibrated transmit path for bench verification.
 - K10 channel and public settings writes use a bounded journal and explicit K8/panel operations.
   The legacy F4HWN initializer, generic writer and overlay allocator remain
   outside this path.
 - `0xA000` is not a safe settings area on K10; it overlaps stock channel data.
-- The emitted ELF/BIN is a development image, not an official CPS/update
-  container, and has no validated recovery path from this branch.
+- Package the resident ELF and BIN with `package_cps.py` for the supplied
+  Chinese BL 8.01.10. The packer replays normal USB and USART1 upgrades.
 - P1 replay registration values and synthetic bus activity are not proof of a
   working receiver, calibrated RSSI, audio, keypad or display.
 
@@ -253,22 +253,34 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
 - `AprsRx` displays the last valid AX.25 UI frame from the FM receiver.
   `PktRx` enables background reception for the current channel when
   carrier is present. APRS uses the stock frame-type filter and shares
-  the PB1 capture path with the CW decoder. `K10Pro` and `K10ProTx`
+  the PB1 capture path with the CW decoder. `K10Pro`, `K10ProTx` and `K10ProAprs`
   display the original NOR records under `ApHist`, `ApIn` and `ApOut`.
   Reports and messages addressed to the configured station are saved
   after the carrier closes. Blank slots publish their sequence after
   a verified page write. Overwriting a slot uses the NOR journal.
-  In `K10ProTx`, side key 3 sends
+  In the transmit presets, side key 3 sends
   one position beacon using the stock identity, symbol, path, location
   source and optional transmit preset. The PA rules are shared with PTT.
   TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
   access and an eight-second deadline end an interrupted beacon. A valid
   stock period and guard interval schedule beacons on the idle main screen.
-- `ApSend` on `K10ProTx` opens the APRS message editor. Enter the callsign
+- «发短信» on the transmit presets opens the APRS message editor. Enter the callsign
   and SSID, compose up to 67 ASCII characters, then review and press MENU
   to send. UP commits a multi-tap character and STAR deletes the last
   character. The existing packet transmit interlocks apply. A completed
   message is queued for the stock outbox.
+- `K10ProAprs` adds addressed acknowledgements and optional `AA:` replies.
+  A valid numbered message addressed to the configured callsign and SSID
+  is acknowledged after the inbox commit and a quiet carrier interval. The
+  reply stays tied to the receiving VFO. The regular transmit path applies
+  the selected APRS transmit preset, RF policy and battery checks.
+  Stock settings at `0x1E025`, `0x1E026` and `0x1E0C8` supply the auto-reply
+  switch, delay in seconds and up to 48 ASCII bytes of reply text. Recent
+  duplicates share a 30-second interval between completed ACK frames.
+  A numbered manual message shows its matched ACK or REJ on the newest
+  outbox row for this boot. Receipt matching times out after five minutes.
+  This preset uses the application space set aside for spectrum on the
+  regular transmit build. [APRS protocol reference, chapter 14](https://www.aprs.org/doc/APRS101.PDF#page=81)
 - `K10ProFt8` adds `FT8Rx` and `FT8Win`. Use USB on the current receive
   frequency and a 75 Hz adjustable audio window. The codec starts at a
   GNSS UTC 15-second boundary and displays up to two distinct CRC-checked
@@ -292,8 +304,9 @@ their MIT notices.
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
 ```
 
-The runner builds K10Pro, K10ProTx, K10ProFt8 and K10ProSat with and without LTO, builds K1/K5 Fusion and
-runs the diagnostic host checks and the linked ARM replays. It finds the
+The runner builds K10Pro, K10ProTx, K10ProAprs, K10ProFt8 and K10ProSat with and
+without LTO. It also builds K1/K5 Fusion and runs the diagnostic host checks
+and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
@@ -307,8 +320,8 @@ recorded research revision. All four linked resident images fit their
 143,852 bytes and the linker rejected it. The report records the inputs,
 build settings and measured usage. [Pre-localization replay report](verification/mainline-2026-12-02-extended.json)
 
-The whole product still has open work. This includes APRS acknowledgements and automatic replies,
-protected CPS operations and F4HWN extension storage, and hardware
+Open work includes automatic retransmission of unconfirmed APRS messages,
+protected CPS operations, F4HWN extension storage and hardware
 validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent
 reference builds. [Earlier receive baseline](verification/mainline-2026-12-02.json)
@@ -324,7 +337,7 @@ existing storage. The archived factory font dump starts at `0x50000`.
 The replay overlays the v6 font bank on a second copy and checks the
 resulting LCD pixels, including adjacent titles, submenu choices, save
 confirmation, the scan group editor and the low-battery prompt. The
-mainline suite runs this for all four LTO images when both font inputs
+mainline suite runs this for all five LTO images when both font inputs
 are available. It also checks the release-keys prompt in the non-LTO
 build.
 

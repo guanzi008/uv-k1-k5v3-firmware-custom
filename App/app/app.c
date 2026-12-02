@@ -1518,6 +1518,10 @@ void APP_Update(void)
     const bool aprs_menu = gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_APRS;
     if (K10_APRS_Poll(aprs_menu))
         gUpdateDisplay = true;
+#ifdef K10PRO_APRS_REPLY
+    if (K10_TX_Active())
+        return;
+#endif
     if (K10_Audio_Active() && !K10_APRS_Capturing() && gScreenToDisplay != DISPLAY_MENU)
         K10_Audio_Stop();
     if (!K10_CW_Active() && !K10_APRS_Capturing() && gScreenToDisplay == DISPLAY_MENU &&

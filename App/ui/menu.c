@@ -47,6 +47,9 @@
 #ifdef K10PRO_TX
 #include "../k10_aprs_editor.h"
 #endif
+#ifdef K10PRO_APRS_REPLY
+#include "../k10_aprs_reply.h"
+#endif
 #ifdef K10PRO_FT8
 #include "../k10_ft8.h"
 #endif
@@ -1123,6 +1126,13 @@ void UI_DisplayMenu(void)
                 packet = aprs_history_read(m - MENU_K10_APRS_REPORTS, gSubMenuSelection, &stored) ? &stored : NULL;
                 sprintf(String, "记录 %u", (unsigned)gSubMenuSelection + 1u);
                 status = packet ? String : "无记录";
+#ifdef K10PRO_APRS_REPLY
+                if (packet && m == MENU_K10_APRS_OUTBOX && gSubMenuSelection == 0) {
+                    const char *delivery = K10_APRS_DeliveryStatus(packet->sender);
+                    if (delivery)
+                        status = delivery;
+                }
+#endif
             }
 #endif
             UI_PrintStringSmallNormal(status, menu_item_x1, menu_item_x2, 0);

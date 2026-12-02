@@ -11,6 +11,10 @@
 #include "k10_gnss.h"
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_rcc.h"
+#include "ui/menu.h"
+#ifdef K10PRO_APRS_REPLY
+#include "k10_aprs_reply.h"
+#endif
 
 enum { IDLE, PREPARED, RAMP, RUNNING, DONE };
 static volatile uint8_t stage;
@@ -19,7 +23,7 @@ static uint8_t frame[APRS_FRAME_MAX];
 static uint16_t last_tone;
 static uint32_t ramp_at;
 static bool speaker, was_clocked, companion_valid;
-static bool message, numbered;
+static bool message, numbered, automatic_reply;
 static uint16_t sequence;
 static char addressee[10];
 static const char *message_result;
@@ -127,21 +131,27 @@ bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic)
     return prepare_packet(aprs_position_frame(frame, &config, &position), &config);
 }
 
-bool K10_APRS_PrepareMessage(const char *recipient, const char *text)
+bool K10_APRS_PrepareMessage(const char *recipient, const char *text, bool automatic)
 {
     if (stage != IDLE)
         return false;
     struct aprs_config config;
     aprs_load_config(&config);
+    if (automatic)
+        config.message_id = false;
     if (!prepare_packet(aprs_message_frame(frame, &config, recipient, text, sequence), &config))
         return false;
     strcpy(addressee, recipient);
     numbered = config.message_id;
-    message = true;
+    message = !automatic;
+    automatic_reply = automatic;
     return true;
 }
 
-bool K10_APRS_IsMessage(void) { return message; }
+uint8_t K10_APRS_TxMenu(void)
+{
+    return message ? MENU_K10_APRS_SEND : automatic_reply ? MENU_K10_APRS : UINT8_MAX;
+}
 const char *K10_APRS_MessageResult(void) { return message_result; }
 
 void K10_APRS_BeginPacket(uint32_t now)
@@ -162,7 +172,7 @@ void K10_APRS_BeginPacket(uint32_t now)
         message_result = "发送中";
         if (numbered)
             ++sequence;
-    } else {
+    } else if (!automatic_reply) {
         schedule.sent = true;
         schedule.last_sent = now;
     }
@@ -212,10 +222,21 @@ void K10_APRS_StopPacket(void)
     if (message && stage != PREPARED) {
         message_result = stage == DONE ? "已发送" : "已取消";
 #ifdef K10PRO_APRS_HISTORY
-        if (stage == DONE && !aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length))
-            message_result = "发出未存档";
+        if (stage == DONE) {
+            const unsigned depth = aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length);
+            if (!depth)
+                message_result = "发出未存档";
+#ifdef K10PRO_APRS_REPLY
+            K10_APRS_TrackDelivery(addressee, frame, modulator.length, numbered ? depth : 0);
+#endif
+        }
 #endif
     }
+#ifdef K10PRO_APRS_REPLY
+    if (automatic_reply)
+        K10_APRS_ReplyFinished(stage == DONE);
+#endif
+    automatic_reply = false;
     message = false;
     stage = IDLE;
     TIM16->PSC = timer.psc;

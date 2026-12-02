@@ -79,12 +79,12 @@ bool aprs_history_read(enum aprs_history ring, unsigned age, struct aprs_packet 
     return true;
 }
 
-bool aprs_history_queue(enum aprs_history ring, const char *station, unsigned kind,
-                        const uint8_t *frame, unsigned wire_length)
+unsigned aprs_history_queue(enum aprs_history ring, const char *station, unsigned kind,
+                            const uint8_t *frame, unsigned wire_length)
 {
     if (count == QUEUE_SIZE || (unsigned)ring > APRS_OUTBOX || kind > 7 ||
         wire_length < 19 || wire_length > APRS_FRAME_MAX)
-        return false;
+        return 0;
     struct queued_record *record = &pending[(head + count) % QUEUE_SIZE];
     record->ring = ring;
     uint8_t *page = record->page;
@@ -99,8 +99,7 @@ bool aprs_history_queue(enum aprs_history ring, const char *station, unsigned ki
     memset(page + 21, 0xff, 3);
     const unsigned length = wire_length - 2u;
     memcpy(page + RAW, frame, length > MAX_RAW ? MAX_RAW : length);
-    ++count;
-    return true;
+    return ++count;
 }
 
 bool aprs_history_pending(void)

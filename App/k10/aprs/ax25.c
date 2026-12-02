@@ -91,6 +91,18 @@ static bool valid_call(const char *call, unsigned size)
     return true;
 }
 
+bool aprs_message_number(const uint8_t *number, unsigned length)
+{
+    if (length < 1 || length > 5)
+        return false;
+    for (unsigned i = 0; i < length; ++i) {
+        const unsigned c = number[i];
+        if ((c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z'))
+            return false;
+    }
+    return true;
+}
+
 bool aprs_message_for_local(const uint8_t *info, unsigned length)
 {
     if (length <= 11 || info[0] != ':' || info[10] != ':')
@@ -349,6 +361,16 @@ bool aprs_unpack(struct aprs_packet *packet, const uint8_t *frame, unsigned n)
     unsigned used = 0;
     for (unsigned j = 7; j < 13 && frame[j] != (' ' << 1); ++j)
         packet->sender[used++] = (char)(frame[j] >> 1);
+#ifdef K10PRO_APRS_REPLY
+    if (!valid_call(packet->sender, used))
+        return false;
+    for (unsigned j = 7; j < 7 + used; ++j)
+        if (frame[j] & 1u)
+            return false;
+    for (unsigned j = 7 + used; j < 13; ++j)
+        if (frame[j] != (' ' << 1))
+            return false;
+#endif
     unsigned ssid = (frame[13] >> 1) & 15u;
     if (ssid) {
         packet->sender[used++] = '-';

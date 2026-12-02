@@ -220,6 +220,15 @@
             }
         },
         {
+            "name": "K10ProAprs",
+            "inherits": "K10ProTx",
+            "cacheVariables": {
+                "K10PRO_APRS_REPLY": true,
+                "ENABLE_SPECTRUM": false,
+                "EDITION_STRING": "K10Pro APRS"
+            }
+        },
+        {
             "name": "K10ProFt8",
             "inherits": "K10Pro",
             "cacheVariables": {
@@ -256,6 +265,10 @@
         {
             "name": "K10ProTx",
             "configurePreset": "K10ProTx"
+        },
+        {
+            "name": "K10ProAprs",
+            "configurePreset": "K10ProAprs"
         },
         {
             "name": "K10ProFt8",

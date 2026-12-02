@@ -17,6 +17,9 @@
 #include "radio.h"
 #include "scheduler.h"
 #include "ui/ui.h"
+#ifdef K10PRO_APRS_REPLY
+#include "k10_aprs_reply.h"
+#endif
 
 enum { RECEIVE_TIMEOUT = 10 };
 
@@ -67,28 +70,33 @@ const char *K10_APRS_Status(void)
 #ifdef K10PRO_APRS_HISTORY
 static bool is_receipt(const uint8_t *text, unsigned length)
 {
-    if (length < 4 || length > 8 || (memcmp(text, "ack", 3) && memcmp(text, "rej", 3)))
-        return false;
-    for (unsigned i = 3; i < length; ++i) {
-        const unsigned c = text[i];
-        if ((c < '0' || c > '9') && (c < 'A' || c > 'Z') && (c < 'a' || c > 'z'))
-            return false;
-    }
-    return true;
+    return length >= 4 && aprs_message_number(text + 3, length - 3) &&
+           (!memcmp(text, "ack", 3) || !memcmp(text, "rej", 3));
 }
 
 static void queue_history(const struct aprs_packet *packet, unsigned length)
 {
     enum aprs_history ring = APRS_REPORTS;
+    const uint8_t *info = decoder.frame + packet->info_offset;
+    const unsigned size = length - 2u - packet->info_offset;
     if (packet->kind == 2) {
-        const uint8_t *info = decoder.frame + packet->info_offset;
-        const unsigned size = length - 2u - packet->info_offset;
-        if (!aprs_message_for_local(info, size) || is_receipt(info + 11, size - 11))
+        if (!aprs_message_for_local(info, size))
             return;
+        if (is_receipt(info + 11, size - 11)) {
+#ifdef K10PRO_APRS_REPLY
+            K10_APRS_ReceiveReceipt(packet->sender, info, size);
+#endif
+            return;
+        }
         ring = APRS_INBOX;
     }
-    if (!aprs_history_queue(ring, packet->sender, packet->kind, decoder.frame, length))
+    const unsigned depth = aprs_history_queue(ring, packet->sender, packet->kind, decoder.frame, length);
+    if (!depth)
         log_error = true;
+#ifdef K10PRO_APRS_REPLY
+    else if (ring == APRS_INBOX)
+        K10_APRS_QueueReply(packet, info, size, depth, last_packet);
+#endif
 }
 #endif
 
@@ -100,15 +108,19 @@ bool K10_APRS_Poll(bool in_menu)
     const uint32_t now = SCHEDULER_GetTick10ms();
     const bool carrier = K10_RX_CarrierPresent();
     const bool background = gScreenToDisplay == DISPLAY_MAIN &&
-                            (gRxVfo->StockSignaling & K10_SIGNAL_APRS) && carrier;
+                            (gRxVfo->StockSignaling & K10_SIGNAL_APRS);
     const bool available = gCurrentFunction != FUNCTION_TRANSMIT &&
                            !GPIO_IsPttPressed() && gRxVfo->Modulation == MODULATION_FM &&
                            K10_RX_IsTuned() && !K10_CW_Active() && !K10_Broadcast_Active() &&
                            gScanStateDir == SCAN_OFF && !gCssBackgroundScan && !SCANNER_IsScanning();
     const bool was_capturing = capturing;
-    if (!available || (!monitor && !background))
+    const bool receiving = available && (monitor || (background && carrier));
+    if (!receiving)
         K10_APRS_StopCapture();
 
+#ifdef K10PRO_APRS_REPLY
+    const bool reply_due = K10_APRS_ReplyDue(now, available && (monitor || background), carrier);
+#endif
 #ifdef K10PRO_APRS_HISTORY
     if (aprs_history_pending() && !carrier && !GPIO_IsPttPressed() && !BOARD_PowerSenseResetPending() &&
         (!capturing || now - last_packet >= HISTORY_IDLE_TICKS)) {
@@ -116,11 +128,21 @@ bool K10_APRS_Poll(bool in_menu)
             K10_APRS_StopCapture();
         if (!K10_Audio_Active()) {
             log_error = !aprs_history_flush();
+#ifdef K10PRO_APRS_REPLY
+            K10_APRS_ReplyHistoryResult(!log_error);
+#endif
             return true;
         }
     }
 #endif
-    if (!available || (!monitor && !background))
+#ifdef K10PRO_APRS_REPLY
+    if (reply_due) {
+        K10_APRS_StopCapture();
+        K10_APRS_SendReply();
+        return true;
+    }
+#endif
+    if (!receiving)
         return was_capturing;
     if (fault)
         return false;

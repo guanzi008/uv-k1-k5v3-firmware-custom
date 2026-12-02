@@ -26,6 +26,11 @@ if(K10PRO_TX)
     target_sources(App INTERFACE k10_aprs_tx.c k10_aprs_editor.c k10_tx.c k10_tx_signals.c)
 endif()
 
+if(K10PRO_APRS_REPLY)
+    target_compile_definitions(App INTERFACE K10PRO_APRS_REPLY=1)
+    target_sources(App INTERFACE k10_aprs_reply.c)
+endif()
+
 if(K10PRO_FT8)
     target_include_directories(App INTERFACE k10/ft8 k10/ft8/ft8_lib)
     target_compile_definitions(App INTERFACE FT8_RX_BINS=12 K10_FEATURE_FT8=1 FTX_INTEGER_LDPC FTX_NO_LOGGING)

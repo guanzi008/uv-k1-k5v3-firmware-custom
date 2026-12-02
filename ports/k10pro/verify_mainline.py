@@ -77,13 +77,18 @@ def run(args):
             aprs = re.search(r"(\d+) APRS append and (\d+) APRS overwrite", result.stdout)
             if aprs:
                 checks[name].update(aprs_append_power_cuts=int(aprs[1]), aprs_overwrite_power_cuts=int(aprs[2]))
-        if name == "arm_aprs_tx":
+        if name in ("arm_aprs_tx", "arm_aprs_tx_specialized"):
             bits = re.search(r"(\d+) AX.25/NRZI timer bits", result.stdout)
             if bits:
                 checks[name]["timer_bits"] = int(bits[1])
             sms = re.search(r"(\d+) on-air bits", result.stdout)
             if sms:
                 checks[name]["message_bits"] = int(sms[1])
+        if name == "arm_aprs_reply":
+            replies = re.search(r"(\d+) ACK/AA timer bits, (\d+) input filters, (\d+) conflicts", result.stdout)
+            if replies:
+                checks[name].update(timer_bits=int(replies[1]), input_filters=int(replies[2]),
+                                    conflicts=int(replies[3]))
         if name.startswith("arm_menu_"):
             menus = re.search(r"(\d+) menu titles on both factory and v6 atlases", result.stdout)
             if menus:
@@ -113,6 +118,12 @@ def run(args):
         tx_replay_ready = run_step("configure_tx_replay", ["cmake", "--preset", "K10ProTx",
                                                          "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF", "-B", tx_replay])
         tx_replay_ready = tx_replay_ready and run_step("build_tx_replay", ["cmake", "--build", tx_replay, "-j", args.jobs])
+        aprs_build, aprs_replay = out / "aprs", out / "aprs-replay"
+        aprs_ready = run_step("configure_aprs", ["cmake", "--preset", "K10ProAprs", "-B", aprs_build])
+        aprs_ready = aprs_ready and run_step("build_aprs", ["cmake", "--build", aprs_build, "-j", args.jobs])
+        aprs_replay_ready = run_step("configure_aprs_replay", ["cmake", "--preset", "K10ProAprs",
+                                                               "-DENABLE_LTO=OFF", "-B", aprs_replay])
+        aprs_replay_ready = aprs_replay_ready and run_step("build_aprs_replay", ["cmake", "--build", aprs_replay, "-j", args.jobs])
         ft8_build, ft8_replay = out / "ft8", out / "ft8-replay"
         ft8_ready = run_step("configure_ft8", ["cmake", "--preset", "K10ProFt8", "-B", ft8_build])
         ft8_ready = ft8_ready and run_step("build_ft8", ["cmake", "--build", ft8_build, "-j", args.jobs])
@@ -157,6 +168,13 @@ def run(args):
             replay("_tx", tx_replay, *nor_arg)
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
                                      tx_replay / "f4hwn.k10pro.elf", "--tx"])
+        if aprs_ready:
+            image("image_aprs", aprs_build)
+        if aprs_replay_ready:
+            executable = aprs_replay / "f4hwn.k10pro.elf"
+            run_step("arm_tx_specialized", [sys.executable, "-B", PORT / "replay_resident_tx.py", executable, *nor_arg])
+            run_step("arm_aprs_tx_specialized", [sys.executable, "-B", PORT / "replay_resident_aprs.py", executable, "--tx"])
+            replay("_aprs_reply", aprs_replay)
         if ft8_ready:
             image("image_ft8", ft8_build)
         if ft8_replay_ready:
@@ -169,6 +187,7 @@ def run(args):
 
         if chinese_ui:
             for suffix, stage, ready in (("k10", target, target_ready), ("tx", tx_build, tx_ready),
+                                         ("aprs", aprs_build, aprs_ready),
                                          ("ft8", ft8_build, ft8_ready), ("sat", sat_build, sat_ready),
                                          ("startup", replay_build, replay_ready)):
                 if ready:
