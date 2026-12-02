@@ -43,6 +43,7 @@
 #define PAGE_SIZE 0x100
 
 static uint32_t SectorCacheAddr = 0x1000000;
+#ifndef K10PRO_PORT
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY
 /* The restore-only RAM stub is copied over this cache immediately before it
  * erases internal flash. A reset always follows, so the cache is never needed
@@ -51,6 +52,7 @@ static uint8_t SectorCache[SECTOR_SIZE]
     __attribute__((section(".bss.mb_workspace"), aligned(4), used));
 #else
 static uint8_t SectorCache[SECTOR_SIZE];
+#endif
 #endif
 static uint8_t BlackHole[4] __attribute__((aligned(4)));
 static volatile bool TC_Flag;
@@ -262,17 +264,21 @@ static uint8_t SPI_WriteByte(uint8_t Value)
 static void WriteAddr(uint32_t Addr);
 static uint8_t ReadStatusReg(uint32_t Which);
 static void WaitWIP();
+#ifndef K10PRO_PORT
 static void WriteEnable();
 static void SectorErase(uint32_t Addr, uint8_t Cmd);
 static void SectorProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_t Cmd);
 static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_t Cmd);
+#endif
 static void ReadBufferRaw(uint32_t Address, void *pBuffer, uint32_t Size, uint8_t Cmd);
 
 // Main-array opcodes. The same functions send the security-register ones
 // (PY25Q16_SEC_*), which take the same address and data phases.
 #define CMD_READ    0x03
+#ifndef K10PRO_PORT
 #define CMD_PROGRAM 0x02
 #define CMD_ERASE   0x20      // 4 KiB sector
+#endif
 
 void PY25Q16_Init()
 {
@@ -334,15 +340,25 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size)
 // never trust stale data afterwards.
 void PY25Q16_SectorErasePhysical(uint32_t Address)
 {
+#ifdef K10PRO_PORT
+    (void)Address;
+#else
     SectorErase(Address, CMD_ERASE);      // caller supplies a 4 KiB-aligned address
     PY25Q16_InvalidateCache();
+#endif
 }
 
 void PY25Q16_WriteBufferPhysical(uint32_t Address, const void *pBuffer, uint32_t Size)
 {
+#ifdef K10PRO_PORT
+    (void)Address;
+    (void)pBuffer;
+    (void)Size;
+#else
     // Program across page boundaries; the caller must have erased the sector(s).
     SectorProgram(Address, (const uint8_t *)pBuffer, Size, CMD_PROGRAM);
     PY25Q16_InvalidateCache();
+#endif
 }
 #endif
 
@@ -360,6 +376,15 @@ void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size)
 
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append)
 {
+#ifdef K10PRO_PORT
+    /* The K10 Pro NOR is a read-only source of stock identity, calibration and
+     * channel data.  Never expose a program/erase path from this image. */
+    (void)Address;
+    (void)pBuffer;
+    (void)Size;
+    (void)Append;
+    return;
+#else
     Address = BankMap(Address);   /* map once; internal reads use *Raw below */
 
 #ifdef DEBUG
@@ -445,10 +470,15 @@ void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, b
 
     // CRITICAL FIX #3: Ensure all writes complete before function returns
     WaitWIP();
+#endif
 }
 
 void PY25Q16_SectorErase(uint32_t Address)
 {
+#ifdef K10PRO_PORT
+    (void)Address;
+    return;
+#else
     Address = BankMap(Address);
     Address -= (Address % SECTOR_SIZE);
     SectorErase(Address, CMD_ERASE);
@@ -456,13 +486,16 @@ void PY25Q16_SectorErase(uint32_t Address)
     {
         memset(SectorCache, 0xff, SECTOR_SIZE);
     }
+#endif
 }
 
 void PY25Q16_InvalidateCache(void)
 {
+#ifndef K10PRO_PORT
     /* Same "no sector cached" sentinel as the initial value: the next write
      * re-reads its sector from flash instead of trusting SectorCache. */
     SectorCacheAddr = 0x1000000;
+#endif
 }
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
@@ -480,6 +513,10 @@ uint8_t *PY25Q16_OverlayBuffer(void)
  * call and cannot take its data from the workspace it reloads. */
 void PY25Q16_OverlayWriteSector(uint32_t Address)
 {
+#ifdef K10PRO_PORT
+    (void)Address;
+    return;
+#else
     Address = BankMap(Address);
     WaitWIP();
     SectorErase(Address, CMD_ERASE);
@@ -487,6 +524,7 @@ void PY25Q16_OverlayWriteSector(uint32_t Address)
     SectorProgram(Address, SectorCache, SECTOR_SIZE, CMD_PROGRAM);
     WaitWIP();
     PY25Q16_InvalidateCache();
+#endif
 }
 
 /* Security registers: the main-array erase, page program (split at 256-byte
@@ -496,6 +534,13 @@ void PY25Q16_OverlayWriteSector(uint32_t Address)
  * are never written. */
 void PY25Q16_Security(uint8_t Cmd, uint32_t Address, void *pBuffer, uint32_t Size)
 {
+#ifdef K10PRO_PORT
+    (void)Cmd;
+    (void)Address;
+    (void)pBuffer;
+    (void)Size;
+    return;
+#else
     WaitWIP();
     if (Cmd == PY25Q16_SEC_ERASE)
         SectorErase(Address, Cmd);
@@ -503,6 +548,7 @@ void PY25Q16_Security(uint8_t Cmd, uint32_t Address, void *pBuffer, uint32_t Siz
         SectorProgram(Address, (const uint8_t *)pBuffer, Size, Cmd);
     else
         ReadBufferRaw(Address, pBuffer, Size, Cmd);
+#endif
 }
 
 bool PY25Q16_SecurityLocked(uint8_t Register)
@@ -559,6 +605,7 @@ static void WaitWIP()
     }
 }
 
+#ifndef K10PRO_PORT
 static void WriteEnable()
 {
     CS_Assert();
@@ -633,6 +680,7 @@ static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_
 
     WaitWIP();
 }
+#endif
 
 void DMA1_Channel4_5_6_7_IRQHandler()
 {

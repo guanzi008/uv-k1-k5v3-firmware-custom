@@ -52,12 +52,115 @@ static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, cons
     }
 }
 
+#ifdef K10PRO_PORT
+static void SETTINGS_LoadK10Defaults(void)
+{
+    memset(&gEeprom, 0, sizeof(gEeprom));
+
+    gEeprom.ScreenChannel[0] = FREQ_CHANNEL_FIRST + BAND3_137MHz;
+    gEeprom.ScreenChannel[1] = FREQ_CHANNEL_FIRST + BAND6_400MHz;
+    gEeprom.FreqChannel[0]   = gEeprom.ScreenChannel[0];
+    gEeprom.FreqChannel[1]   = gEeprom.ScreenChannel[1];
+    gEeprom.MrChannel[0]     = MR_CHANNEL_FIRST;
+    gEeprom.MrChannel[1]     = MR_CHANNEL_FIRST;
+    gEeprom.RX_VFO           = 0;
+    gEeprom.TX_VFO           = 0;
+    gEeprom.VFO_OPEN         = true;
+
+    gEeprom.SQUELCH_LEVEL             = 1;
+    gEeprom.TX_TIMEOUT_TIMER          = 11;
+    gEeprom.KEY_LOCK                  = false;
+    gEeprom.SET_NAV                   = false;
+    gEeprom.VOX_SWITCH                = false;
+    gEeprom.VOX_LEVEL                 = 1;
+    gEeprom.BEEP_CONTROL              = false;
+    gEeprom.CHANNEL_DISPLAY_MODE      = MDF_FREQUENCY;
+    gEeprom.TAIL_TONE_ELIMINATION     = false;
+    gEeprom.DUAL_WATCH                = DUAL_WATCH_OFF;
+    gEeprom.CROSS_BAND_RX_TX          = CROSS_BAND_OFF;
+    gEeprom.BATTERY_SAVE              = 4;
+    gEeprom.BACKLIGHT_TIME            = 12;
+    gEeprom.SCAN_RESUME_MODE          = 14;
+    gEeprom.SCAN_LIST_DEFAULT         = 1;
+    gEeprom.SCAN_LIST_MIX_MASK        = SCAN_LIST_MIX_MASK_ALL;
+    gEeprom.SCAN_LIST_ENABLED         = false;
+    gEeprom.CURRENT_STATE             = 0;
+    gEeprom.CURRENT_LIST              = 0;
+    gEeprom.AUTO_KEYPAD_LOCK          = 0;
+    gEeprom.POWER_ON_DISPLAY_MODE     = POWER_ON_DISPLAY_MODE_VOLTAGE;
+    gEeprom.ROGER                     = ROGER_MODE_OFF;
+    gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 0;
+    gEeprom.KEY_M_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
+    gEeprom.KEY_1_SHORT_PRESS_ACTION  = ACTION_OPT_MONITOR;
+    gEeprom.KEY_1_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
+    gEeprom.KEY_2_SHORT_PRESS_ACTION  = ACTION_OPT_SCAN;
+    gEeprom.KEY_2_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
+    gEeprom.MIC_SENSITIVITY           = 4;
+    gEeprom.MIC_SENSITIVITY_TUNING    = gMicGain_dB2[gEeprom.MIC_SENSITIVITY];
+    gEeprom.CHAN_1_CALL               = 0;
+    gEeprom.DTMF_SIDE_TONE            = true;
+    gEeprom.DTMF_PRELOAD_TIME         = 300;
+    gEeprom.DTMF_FIRST_CODE_PERSIST_TIME = 100;
+    gEeprom.DTMF_HASH_CODE_PERSIST_TIME  = 100;
+    gEeprom.DTMF_CODE_PERSIST_TIME    = 100;
+    gEeprom.DTMF_CODE_INTERVAL_TIME   = 100;
+    strcpy(gEeprom.DTMF_UP_CODE, "12345");
+    strcpy(gEeprom.DTMF_DOWN_CODE, "54321");
+    gEeprom.BK4819_XTAL_FREQ_LOW      = 0;
+    gEeprom.VOLUME_GAIN               = 58;
+    gEeprom.VOLUME_GAIN_BACKUP        = 58;
+    gEeprom.DAC_GAIN                  = 8;
+    gEeprom.VOX1_THRESHOLD            = 2000;
+    gEeprom.VOX0_THRESHOLD            = 1500;
+    gEeprom.BACKLIGHT_MIN             = 0;
+    gEeprom.BACKLIGHT_MAX             = 10;
+    gEeprom.BATTERY_TYPE              = BATTERY_TYPE_1600_MAH;
+
+#ifdef ENABLE_VOICE
+    gEeprom.VOICE_PROMPT = VOICE_PROMPT_ENGLISH;
+#endif
+#ifdef ENABLE_RSSI_BAR
+    gEeprom.S0_LEVEL = 130;
+    gEeprom.S9_LEVEL = 93;
+#endif
+
+#ifdef ENABLE_FMRADIO
+    gEeprom.FM_SelectedFrequency = 875;
+    gEeprom.FM_FrequencyPlaying  = 875;
+    gEeprom.FM_SelectedChannel   = 0;
+    gEeprom.FM_IsMrMode          = false;
+    gEeprom.FM_Band              = 0;
+    memset(gFM_Channels, 0xFF, sizeof(gFM_Channels));
+#endif
+
+    memset(gListName, 0, sizeof(gListName));
+    gSetting_350EN                 = true;
+    gSetting_F_LOCK                = F_LOCK_DEF;
+    gSetting_ScrambleEnable        = false;
+    gSetting_backlight_on_tx_rx    = BACKLIGHT_ON_TR_OFF;
+    gSetting_live_DTMF_decoder     = false;
+    gSetting_battery_text          = 2;
+#ifdef ENABLE_AUDIO_BAR
+    gSetting_mic_bar               = false;
+#endif
+#ifdef ENABLE_FEAT_F4HWN_NARROWER
+    gSetting_set_nfm               = false;
+#endif
+
+    MR_InitChannelAttributesCache();
+}
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
 void SETTINGS_InitEEPROM(bool preserve_display_mode)
 #else
 void SETTINGS_InitEEPROM(void)
 #endif
 {
+#ifdef K10PRO_PORT
+    SETTINGS_LoadK10Defaults();
+    return;
+#endif
     uint8_t Data[16] = {0};
 
     //
@@ -569,6 +672,24 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
 
 void SETTINGS_LoadCalibration(void)
 {
+#ifdef K10PRO_PORT
+    memset(gEEPROM_RSSI_CALIB, 0, sizeof(gEEPROM_RSSI_CALIB));
+    memset(gBatteryCalibration, 0, sizeof(gBatteryCalibration));
+    gBatteryCalibration[0] = 1900;
+    gBatteryCalibration[1] = 2000;
+    gBatteryCalibration[3] = 2000;
+    gBatteryCalibration[5] = 2300;
+    gEeprom.MIC_SENSITIVITY_TUNING = gMicGain_dB2[gEeprom.MIC_SENSITIVITY];
+    gEeprom.BK4819_XTAL_FREQ_LOW = 0;
+    gEEPROM_1F8A = 0;
+    gEEPROM_1F8C = 0;
+    gEeprom.VOLUME_GAIN = 58;
+    gEeprom.VOLUME_GAIN_BACKUP = 58;
+    gEeprom.DAC_GAIN = 8;
+    gEeprom.VOX1_THRESHOLD = 2000;
+    gEeprom.VOX0_THRESHOLD = 1500;
+    return;
+#endif
 //  uint8_t Mic;
 
     // 0x1EC0
@@ -642,6 +763,10 @@ void SETTINGS_LoadCalibration(void)
 
 uint32_t SETTINGS_FetchChannelFrequency(const uint16_t channel)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    return 0;
+#endif
     struct
     {
         uint32_t frequency;
@@ -655,6 +780,14 @@ uint32_t SETTINGS_FetchChannelFrequency(const uint16_t channel)
 
 bool SETTINGS_FetchChannelScanInfo(const uint16_t channel, uint32_t *frequency, ModulationMode_t *modulation)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    if (frequency)
+        *frequency = 0;
+    if (modulation)
+        *modulation = MODULATION_FM;
+    return false;
+#endif
     struct
     {
         uint32_t frequency;
@@ -680,6 +813,12 @@ bool SETTINGS_FetchChannelScanInfo(const uint16_t channel, uint32_t *frequency, 
 
 bool SETTINGS_FetchChannelScanDisplayInfo(const uint16_t channel, ChannelScanDisplayInfo_t *info)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    if (info)
+        memset(info, 0, sizeof(*info));
+    return false;
+#endif
     if (info == NULL)
         return false;
 
@@ -807,6 +946,12 @@ void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, con
 
 void SETTINGS_FetchChannelName(char *s, const uint16_t channel)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    if (s != NULL)
+        s[0] = 0;
+    return;
+#endif
     if (s == NULL)
         return;
 
@@ -834,6 +979,11 @@ void SETTINGS_FetchChannelName(char *s, const uint16_t channel)
 
 void SETTINGS_FactoryReset(bool bIsAll)
 {
+#ifdef K10PRO_PORT
+    (void)bIsAll;
+    SETTINGS_LoadK10Defaults();
+    return;
+#endif
     // PY25Q16_SectorErase(0x000000);
     // PY25Q16_SectorErase(0x001000);
     // PY25Q16_SectorErase(0x002000);
@@ -911,6 +1061,9 @@ void SETTINGS_FactoryReset(bool bIsAll)
 #ifdef ENABLE_FMRADIO
 void SETTINGS_SaveFM(void)
     {
+#ifdef K10PRO_PORT
+        return;
+#endif
         union {
             struct {
                 uint16_t selFreq;
@@ -944,6 +1097,11 @@ void SETTINGS_SaveVfoIndices(void)
 
 void SETTINGS_SaveVfoIndicesFlush(void)
 {
+#ifdef K10PRO_PORT
+    gScheduleVfoSave = false;
+    gVfoStateChanged = false;
+    return;
+#endif
     if (gScheduleVfoSave) {
         gScheduleVfoSave = false;
         
@@ -974,6 +1132,9 @@ void SETTINGS_SaveVfoIndicesFlush(void)
 
 void SETTINGS_SaveSettings(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
     uint8_t *State;
     uint8_t tmp = 0;
     uint8_t SecBuf[0x50];
@@ -1270,6 +1431,13 @@ void SETTINGS_SaveSettings(void)
 
 void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO, uint8_t Mode)
 {
+#ifdef K10PRO_PORT
+    (void)Channel;
+    (void)VFO;
+    (void)pVFO;
+    (void)Mode;
+    return;
+#endif
 #ifdef ENABLE_NOAA
     if (IS_NOAA_CHANNEL(Channel))
         return;
@@ -1338,12 +1506,21 @@ void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO,
 
 void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
 {
+#ifdef K10PRO_PORT
+    (void)batteryCalibration;
+    return;
+#endif
     // 0x1F40
     PY25Q16_WriteBuffer(0x010000 + 0x140, batteryCalibration, 12, false);
 }
 
 void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    (void)name;
+    return;
+#endif
     uint16_t offset = channel * 16;
     uint8_t buf[16] = {0};
     memcpy(buf, name, MIN(strlen(name), 10u));
@@ -1353,6 +1530,12 @@ void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
 
 void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 {
+#ifdef K10PRO_PORT
+    (void)channel;
+    (void)pVFO;
+    (void)keep;
+    return;
+#endif
 #ifdef ENABLE_NOAA
     if (IS_NOAA_CHANNEL(channel))
         return;
@@ -1382,6 +1565,9 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 #ifdef ENABLE_FEAT_F4HWN_RESUME_STATE
     void SETTINGS_WriteCurrentState(void)
     {
+#ifdef K10PRO_PORT
+        return;
+#endif
         uint8_t State[0x08];
 
         PY25Q16_ReadBuffer(0x00A008, State, sizeof(State));
@@ -1413,6 +1599,9 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 #ifdef ENABLE_FEAT_F4HWN_VOL
     void SETTINGS_WriteCurrentVol(void)
     {
+#ifdef K10PRO_PORT
+        return;
+#endif
         uint8_t State[8];
         // 0x1F88
         PY25Q16_ReadBuffer(0x010000 + 0x188, State, sizeof(State));
@@ -1425,6 +1614,9 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 
 void SETTINGS_ResetTxLock(void)
 {
+#ifdef K10PRO_PORT
+    return;
+#endif
     // This is an expensive operation: full scan of all MR channels
 
     #define CHANNEL_SIZE               16

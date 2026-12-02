@@ -38,8 +38,13 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
  * captured and every non-calibration sector can be rewritten regardless of
  * which config bank is currently selected. Callers protect calibration. */
 
-/* Total capacity of the external SPI flash (2 MiB). */
+/* Total capacity of the external SPI flash.  The K10 Pro board carries a
+ * 32 Mbit (4 MiB) device; legacy K1/K5 boards use 16 Mbit (2 MiB). */
+#ifdef K10PRO_PORT
+#define PY25Q16_TOTAL_SIZE  0x00400000u
+#else
 #define PY25Q16_TOTAL_SIZE  0x00200000u
+#endif
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
