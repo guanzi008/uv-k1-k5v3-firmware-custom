@@ -173,6 +173,112 @@ bool KEYBOARD_ProcessProtocolByte(ParseState_t *state, uint8_t b)
 }
 #endif
 
+#ifdef K10PRO_PORT
+
+struct k10_keypad_row {
+    GPIO_TypeDef *port;
+    uint32_t pin;
+    uint8_t keys[5];
+};
+
+struct k10_side_key {
+    GPIO_TypeDef *port;
+    uint32_t pin;
+    KEY_Code_t key;
+};
+
+/* PB3/PA8 is the one matrix position the stock scanner does not sample. */
+static const struct k10_keypad_row k10_keypad_rows[] = {
+    { GPIOF, LL_GPIO_PIN_8,  { 17, 1, 4, 7, 10 } },
+    { GPIOB, LL_GPIO_PIN_4,  { 12, 2, 5, 8, 11 } },
+    { GPIOB, LL_GPIO_PIN_3,  { 13, 3, 6, 9, KEY_INVALID } },
+    { GPIOA, LL_GPIO_PIN_14, { 18, 14, 0, 15, 16 } },
+};
+
+static const struct {
+    GPIO_TypeDef *port;
+    uint32_t pin;
+} k10_keypad_columns[] = {
+    { GPIOB, LL_GPIO_PIN_15 },
+    { GPIOB, LL_GPIO_PIN_14 },
+    { GPIOB, LL_GPIO_PIN_13 },
+    { GPIOB, LL_GPIO_PIN_12 },
+    { GPIOA, LL_GPIO_PIN_8 },
+};
+
+/* PB13 is the third dedicated side key. It is deliberately left unmapped in
+ * this core-key commit so that it cannot alias a matrix key or a digit. */
+static const struct k10_side_key k10_side_keys[] = {
+    { GPIOB, LL_GPIO_PIN_15, KEY_SIDE1 },
+    { GPIOB, LL_GPIO_PIN_14, KEY_SIDE2 },
+    { GPIOB, LL_GPIO_PIN_13, KEY_INVALID },
+};
+
+static inline void k10_rows_high(void)
+{
+    LL_GPIO_SetOutputPin(GPIOF, LL_GPIO_PIN_8);
+    LL_GPIO_SetOutputPin(GPIOB, LL_GPIO_PIN_4 | LL_GPIO_PIN_3);
+    LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_14);
+}
+
+static KEY_Code_t k10_map_native(uint8_t native)
+{
+    switch (native) {
+        case 0 ... 9:
+            return (KEY_Code_t)native;
+        case 12:
+            return KEY_UP;
+        case 13:
+            return KEY_DOWN;
+        case 14:
+            return KEY_STAR;
+        case 15:
+            return KEY_F;
+        case 17:
+            return KEY_MENU;
+        case 18:
+            return KEY_EXIT;
+        default:
+            return KEY_INVALID;
+    }
+}
+
+static KEY_Code_t k10_keypad_scan(void)
+{
+    k10_rows_high();
+    SYSTICK_DelayUs(1);
+
+    /* Dedicated side keys pull a column low while every row is idle-high. */
+    for (unsigned int i = 0; i < ARRAY_SIZE(k10_side_keys); i++) {
+        if (!LL_GPIO_IsInputPinSet(k10_side_keys[i].port, k10_side_keys[i].pin))
+            return k10_side_keys[i].key;
+    }
+
+    for (unsigned int row = 0; row < ARRAY_SIZE(k10_keypad_rows); row++) {
+        LL_GPIO_ResetOutputPin(k10_keypad_rows[row].port,
+                               k10_keypad_rows[row].pin);
+        SYSTICK_DelayUs(1);
+
+        for (unsigned int column = 0;
+             column < ARRAY_SIZE(k10_keypad_columns); column++) {
+            if (!LL_GPIO_IsInputPinSet(k10_keypad_columns[column].port,
+                                       k10_keypad_columns[column].pin)) {
+                const uint8_t native = k10_keypad_rows[row].keys[column];
+                k10_rows_high();
+                return k10_map_native(native);
+            }
+        }
+
+        LL_GPIO_SetOutputPin(k10_keypad_rows[row].port,
+                             k10_keypad_rows[row].pin);
+    }
+
+    k10_rows_high();
+    return KEY_INVALID;
+}
+
+#else
+
 #define GPIOx               GPIOB
 #define PIN_MASK_COLS       (LL_GPIO_PIN_6 | LL_GPIO_PIN_5 | LL_GPIO_PIN_4 | LL_GPIO_PIN_3)
 #define PIN_COLS            GPIO_MAKE_PIN(GPIOx, PIN_MASK_COLS)
@@ -222,6 +328,8 @@ static const KEY_Code_t keyboard[5][4] = {
     }
 };
 
+#endif
+
 KEY_Code_t KEYBOARD_Poll(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
@@ -243,6 +351,9 @@ KEY_Code_t KEYBOARD_Poll(void)
     }
 #endif
 
+#ifdef K10PRO_PORT
+    return k10_keypad_scan();
+#else
     KEY_Code_t Key = KEY_INVALID;
 
     // Scan all 5 columns - never break early to avoid GPIO state issues
@@ -318,6 +429,7 @@ KEY_Code_t KEYBOARD_Poll(void)
     GPIO_SetOutputPin(PIN_COLS);
 
     return Key;
+#endif
 }
 
 KEY_Code_t KEYBOARD_GetKey(void)
