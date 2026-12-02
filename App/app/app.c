@@ -82,6 +82,9 @@
 #ifdef K10PRO_TX
     #include "k10_tx.h"
 #endif
+#ifdef K10PRO_FT8
+    #include "k10_ft8.h"
+#endif
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
@@ -1174,6 +1177,10 @@ static void CheckRadioInterrupts(void)
         return;
 
 #ifdef K10PRO_PORT
+#ifdef K10PRO_FT8
+    if (K10_FT8_Active())
+        return;
+#endif
     if (K10_CW_Active())
         return;
     const bool receiving = gCurrentFunction == FUNCTION_RECEIVE && gEnableSpeaker;
@@ -1483,6 +1490,14 @@ void APP_Update(void)
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
+#ifdef K10PRO_FT8
+    if (K10_FT8_Active() &&
+        (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_FT8)) {
+        K10_FT8_Stop();
+    } else if (K10_FT8_Poll()) {
+        gUpdateDisplay = true;
+    }
+#endif
     if (K10_CW_Active() &&
         (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_CW)) {
         K10_CW_Stop();
@@ -1530,7 +1545,11 @@ void APP_Update(void)
 #endif
 
 #ifdef K10PRO_PORT
-    if (!K10_Broadcast_Active() && !K10_CW_Active()) {
+    if (!K10_Broadcast_Active() && !K10_CW_Active()
+#ifdef K10PRO_FT8
+        && !K10_FT8_Active()
+#endif
+    ) {
         const uint8_t config = K10_CPS_TakeConfigChanges();
         const bool memories = K10_CPS_TakeMemoryChanges();
         if (config || memories) {

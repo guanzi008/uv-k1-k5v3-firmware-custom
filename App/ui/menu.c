@@ -44,6 +44,9 @@
 #include "../k10_font.h"
 #include "../k10_gnss.h"
 #endif
+#ifdef K10PRO_FT8
+#include "../k10_ft8.h"
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     #include "../version.h"
@@ -543,6 +546,9 @@ static const uint8_t CatRadio[]   = {
     MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
     MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
+#ifdef K10PRO_FT8
+    MENU_K10_FT8, MENU_K10_FT8_BIN,
+#endif
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -996,6 +1002,32 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+#ifdef K10PRO_FT8
+        case MENU_K10_FT8: {
+            UI_PrintStringSmallNormal(K10_FT8_Status(), menu_item_x1, menu_item_x2, 0);
+            const unsigned columns = (menu_item_x2 - menu_item_x1) / (FONT_SMALL_WIDTH + 1u);
+            unsigned page = 2;
+            for (unsigned i = 0; i < 2 && page < 6; ++i) {
+                const char *text = K10_FT8_Message(i);
+                if (!text)
+                    break;
+                unsigned remaining = strlen(text);
+                while (remaining && columns && page < 6) {
+                    const unsigned size = remaining < columns ? remaining : columns;
+                    memcpy(String, text, size);
+                    String[size] = 0;
+                    UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, page++);
+                    text += size;
+                    remaining -= size;
+                }
+            }
+            already_printed = true;
+            break;
+        }
+        case MENU_K10_FT8_BIN:
+            sprintf(String, "%u Hz", (unsigned)gSubMenuSelection * 25u / 4u);
+            break;
+#endif
         case MENU_K10_APRS: {
             const struct aprs_packet *packet = K10_APRS_LastPacket();
             UI_PrintStringSmallNormal(K10_APRS_Status(), menu_item_x1, menu_item_x2, 0);

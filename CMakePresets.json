@@ -218,6 +218,14 @@
                 "K10PRO_TX": true,
                 "EDITION_STRING": "K10 Pro TX"
             }
+        },
+        {
+            "name": "K10ProFt8",
+            "inherits": "K10Pro",
+            "cacheVariables": {
+                "K10PRO_FT8": true,
+                "EDITION_STRING": "K10 Pro FT8"
+            }
         }
     ],
     "buildPresets": [
@@ -240,6 +248,10 @@
         {
             "name": "K10ProTx",
             "configurePreset": "K10ProTx"
+        },
+        {
+            "name": "K10ProFt8",
+            "configurePreset": "K10ProFt8"
         }
     ]
 }

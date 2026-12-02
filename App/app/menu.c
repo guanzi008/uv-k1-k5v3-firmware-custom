@@ -58,6 +58,9 @@
     #include "k10_cw.h"
 #include "k10_gnss.h"
 #endif
+#ifdef K10PRO_FT8
+    #include "k10_ft8.h"
+#endif
 #include "../driver/st7565.h"
 #if defined(ENABLE_OVERLAY)
     #include "sram-overlay.h"
@@ -294,8 +297,17 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_CW:
         case MENU_K10_APRS:
         case MENU_K10_APRS_CH:
+#ifdef K10PRO_FT8
+        case MENU_K10_FT8:
+#endif
             *pMax = 1;
             break;
+#ifdef K10PRO_FT8
+        case MENU_K10_FT8_BIN:
+            *pMin = FT8_RX_MIN_FIRST_BIN;
+            *pMax = FT8_RX_MAX_FIRST_BIN;
+            break;
+#endif
 #endif
         case MENU_SQL:
             //*pMin = 0;
@@ -622,6 +634,17 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+#ifdef K10PRO_FT8
+        case MENU_K10_FT8:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_FT8_Start();
+            else
+                K10_FT8_Stop();
+            break;
+        case MENU_K10_FT8_BIN:
+            K10_FT8_SetBin(gSubMenuSelection);
+            break;
+#endif
         case MENU_K10_APRS:
             K10_APRS_SetMonitor(gSubMenuSelection != 0);
             break;
@@ -1166,6 +1189,14 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+#ifdef K10PRO_FT8
+        case MENU_K10_FT8:
+            gSubMenuSelection = K10_FT8_Active();
+            break;
+        case MENU_K10_FT8_BIN:
+            gSubMenuSelection = K10_FT8_Bin();
+            break;
+#endif
         case MENU_K10_APRS:
             gSubMenuSelection = K10_APRS_Monitor();
             break;

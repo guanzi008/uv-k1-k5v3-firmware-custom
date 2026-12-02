@@ -18,6 +18,16 @@ if(K10PRO_TX)
     target_sources(App INTERFACE k10_aprs_tx.c k10_tx.c k10_tx_signals.c)
 endif()
 
+if(K10PRO_FT8)
+    target_include_directories(App INTERFACE k10/ft8 k10/ft8/ft8_lib)
+    target_compile_definitions(App INTERFACE FT8_RX_BINS=12 K10_FEATURE_FT8=1 FTX_INTEGER_LDPC FTX_NO_LOGGING)
+    target_sources(App INTERFACE
+        k10_ft8.c k10/ft8/ft8_rx.c k10/ft8/ft8_ldpc.c k10/ft8/goertzel.c
+        k10/ft8/ft8_lib/constants.c k10/ft8/ft8_lib/crc.c k10/ft8/ft8_lib/decode.c
+        k10/ft8/ft8_lib/message.c k10/ft8/ft8_lib/text.c
+    )
+endif()
+
 target_sources(App INTERFACE
     # libgcc override (signed division)
     compact_div.S

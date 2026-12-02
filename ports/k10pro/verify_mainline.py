@@ -40,6 +40,12 @@ def run(args):
         checks[name] = {"status": "passed"}
         for region, value in re.findall(r"(?m)^\s*(RAM|FLASH):\s*(\d+) B\s", result.stdout):
             checks[name][region] = int(value)
+        if name == "arm_ft8":
+            stack = re.search(r"stack high-water (\d+) B, (\d+) B margin", result.stdout)
+            instructions = re.search(r"(\d+) Thumb instructions", result.stdout)
+            if stack and instructions:
+                checks[name].update(stack_bytes=int(stack[1]), stack_margin_bytes=int(stack[2]),
+                                    representative_dma_instructions=int(instructions[1]))
         print(f"{name}: passed", flush=True)
         return True
 
@@ -60,6 +66,13 @@ def run(args):
         tx_ready = tx_ready and run_step("build_tx", ["cmake", "--build", tx_build, "-j", args.jobs])
         tx_replay_ready = run_step("configure_tx_replay", ["cmake", "--preset", "K10ProTx", "-DENABLE_LTO=OFF", "-B", tx_replay])
         tx_replay_ready = tx_replay_ready and run_step("build_tx_replay", ["cmake", "--build", tx_replay, "-j", args.jobs])
+        ft8_build, ft8_replay = out / "ft8", out / "ft8-replay"
+        ft8_ready = run_step("configure_ft8", ["cmake", "--preset", "K10ProFt8", "-B", ft8_build])
+        ft8_ready = ft8_ready and run_step("build_ft8", ["cmake", "--build", ft8_build, "-j", args.jobs])
+        ft8_replay_ready = run_step("configure_ft8_replay", ["cmake", "--preset", "K10ProFt8",
+                                                           "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF",
+                                                           "-B", ft8_replay])
+        ft8_replay_ready = ft8_replay_ready and run_step("build_ft8_replay", ["cmake", "--build", ft8_replay, "-j", args.jobs])
         if run_step("configure_fusion", ["cmake", "--preset", "Fusion", "-DK10PRO_ALLOW_LEGACY_BUILD=ON", "-B", legacy]):
             run_step("build_fusion", ["cmake", "--build", legacy, "-j", args.jobs])
 
@@ -90,6 +103,11 @@ def run(args):
             replay("_tx", tx_replay, *nor_arg)
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
                                      tx_replay / "f4hwn.k10pro.elf", "--tx"])
+        if ft8_ready:
+            run_step("image_ft8", [sys.executable, "-B", PORT / "research/tools/verify_image.py", ft8_build / "f4hwn.k10pro.bin"])
+        if ft8_replay_ready:
+            run_step("arm_ft8", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
+                                 ft8_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm"])
 
         if args.reference:
             for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):

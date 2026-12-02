@@ -253,6 +253,12 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   source and optional transmit preset. The PA rules are shared with PTT.
   TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
   access and an eight-second deadline end an interrupted beacon.
+- `K10ProFt8` adds `FT8Rx` and `FT8Win`. Use USB on the current receive
+  frequency and a 75 Hz adjustable audio window. The codec starts at a
+  GNSS UTC 15-second boundary and displays up to two distinct CRC-checked
+  messages. The function restores the previous receiver and GPS ownership
+  on exit. The symbol-level replay disables spectrum to fit a non-LTO
+  image and decodes the archived 1234 Hz sample from the v7 repository.
 
 The NMEA parser and Si4732 command implementation reuse project code from
 `uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
@@ -264,14 +270,14 @@ their MIT notices.
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
 ```
 
-The runner builds K10Pro and K10ProTx with and without LTO, builds K1/K5 Fusion and
+The runner builds K10Pro, K10ProTx and K10ProFt8 with and without LTO, builds K1/K5 Fusion and
 runs the diagnostic host checks and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
 The whole product still has open work. This includes APRS messaging, persistent
-APRS history, scheduled beacons and FT8/Doppler applications,
+APRS history, scheduled beacons and Doppler tracking,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

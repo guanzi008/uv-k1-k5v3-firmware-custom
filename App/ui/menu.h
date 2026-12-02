@@ -179,6 +179,10 @@ enum
     MENU_K10_CW_WPM,
     MENU_K10_APRS,
     MENU_K10_APRS_CH,
+#ifdef K10PRO_FT8
+    MENU_K10_FT8,
+    MENU_K10_FT8_BIN,
+#endif
 #endif
 };
 

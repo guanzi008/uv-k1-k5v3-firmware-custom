@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "driver/bk4819.h"
+#ifdef K10PRO_FT8
+#include "scheduler.h"
+#endif
 #ifdef K10PRO_TX
 #include "k10/aprs/ax25.h"
 #endif
@@ -188,6 +191,9 @@ bool K10_GNSS_Poll(void)
     if (!active)
         return false;
 
+#ifdef K10PRO_FT8
+    now_ms = SCHEDULER_GetTick10ms() * 10u;
+#endif
     if (lost_input) {
         NVIC_DisableIRQ(USART1_IRQn);
         tail = head;

@@ -50,6 +50,9 @@
 #ifdef K10PRO_TX
     #include "k10_tx.h"
 #endif
+#ifdef K10PRO_FT8
+    #include "k10_ft8.h"
+#endif
 
 VFO_Info_t    *gTxVfo;
 VFO_Info_t    *gRxVfo;
@@ -906,6 +909,10 @@ BK4819_FilterBandwidth_t RADIO_GetAMFilterBandwidth(const VFO_Info_t *pVfo)
 void RADIO_SetupRegisters(bool switchToForeground)
 {
 #ifdef K10PRO_PORT
+#ifdef K10PRO_FT8
+    if (K10_FT8_Active())
+        return;
+#endif
 #ifdef K10PRO_TX
     if (K10_TX_Active())
         return;
