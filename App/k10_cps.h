@@ -16,6 +16,7 @@ struct k10_cps_stream {
     uint8_t frame[152];
     uint16_t received, reply_length;
     uint32_t session;
+    char module_version[17];
     uint8_t bluetooth;
     bool connected, whitened;
 };

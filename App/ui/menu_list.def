@@ -56,6 +56,7 @@
     MENU_ITEM("ScnRev",      MENU_SC_REV        )
 #ifdef K10PRO_PORT
     MENU_ITEM("GPS",         MENU_K10_GPS       )
+    MENU_ITEM("BT",          MENU_K10_BT        )
 #endif
 #ifndef ENABLE_FEAT_F4HWN
     #ifdef ENABLE_NOAA

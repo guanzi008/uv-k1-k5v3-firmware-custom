@@ -36,6 +36,7 @@
 #include "../misc.h"
 #include "../settings.h"
 #ifdef K10PRO_PORT
+#include "../k10_bluetooth.h"
 #include "../k10_font.h"
 #include "../k10_gnss.h"
 #endif
@@ -535,7 +536,7 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
-    MENU_K10_GPS,
+    MENU_K10_GPS, MENU_K10_BT,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -989,6 +990,14 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_BT: {
+            static const char *const state[] = {"OFF", "STARTING", "READY", "CONNECTED"};
+            UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
+            UI_PrintStringSmallNormal(state[K10_Bluetooth_State()], menu_item_x1, menu_item_x2, 2);
+            UI_PrintStringSmallNormal(K10_Bluetooth_Version(), menu_item_x1, menu_item_x2, 4);
+            already_printed = true;
+            break;
+        }
         case MENU_K10_GPS: {
             UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
             if (!K10_GNSS_Enabled()) {

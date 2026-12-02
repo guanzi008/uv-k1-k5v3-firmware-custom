@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
+    #include "k10_bluetooth.h"
     #include "k10_channels.h"
     #include "k10_gnss.h"
     #include "k10_scan.h"
@@ -172,6 +173,12 @@ static void SETTINGS_LoadK10Defaults(void)
         K10_GNSS_Start();
     else
         K10_GNSS_Stop();
+    uint8_t bluetooth_setting;
+    PY25Q16_ReadBuffer(0x1301cu, &bluetooth_setting, 1);
+    if (bluetooth_setting == 1)
+        K10_Bluetooth_Start();
+    else
+        K10_Bluetooth_Stop();
 }
 #endif
 

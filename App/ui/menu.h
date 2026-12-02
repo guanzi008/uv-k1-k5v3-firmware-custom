@@ -169,6 +169,7 @@ enum
 #endif
 #ifdef K10PRO_PORT
     MENU_K10_GPS,
+    MENU_K10_BT,
 #endif
 };
 

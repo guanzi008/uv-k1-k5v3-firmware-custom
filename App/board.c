@@ -48,6 +48,7 @@
 #include "misc.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_bluetooth.h"
 #include "k10_gnss.h"
 #endif
 #if defined(ENABLE_OVERLAY)
@@ -285,6 +286,7 @@ void BOARD_PowerSenseService(void)
     /* Remove every RF and audio source before dropping the MCU. PB7 is the
      * stock power-knob hand-off to the bootloader, which performs the actual
      * power-down reset sequence. */
+    K10_Bluetooth_Stop();
     K10_GNSS_Stop();
     BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);

@@ -65,6 +65,13 @@ void BK4819_K10GnssPower(bool on)
     if (state != gBK4819_GpioOutState)
         BK4819_WriteRegister(BK4819_REG_33, state);
 }
+
+void BK4819_K10BluetoothPower(bool on)
+{
+    const uint16_t state = (gBK4819_GpioOutState & ~2u) | (on ? 2u : 0u);
+    if (state != gBK4819_GpioOutState)
+        BK4819_WriteRegister(BK4819_REG_33, state);
+}
 #endif
 
 #define SHORT_DELAY()                                                          \

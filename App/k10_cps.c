@@ -132,6 +132,10 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
     if (phone && size != payload + 4u)
         return 0;
     if (phone && command == MODULE_INFO && (size == 26 || size == 28)) {
+        unsigned i = 0;
+        for (; i < 16 && body[4+i] >= 32 && body[4+i] <= 126; ++i)
+            stream->module_version[i] = body[4+i];
+        stream->module_version[i] = 0;
         if (!K10_CPS_AccessAllowed())
             return 0;
         put16(body, 0x0321);

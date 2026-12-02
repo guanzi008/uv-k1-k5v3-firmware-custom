@@ -50,6 +50,7 @@
 #include "radio.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_bluetooth.h"
 #include "k10_channels.h"
 #include "k10_gnss.h"
 #endif
@@ -267,6 +268,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
     {
 #ifdef K10PRO_PORT
         case MENU_K10_GPS:
+        case MENU_K10_BT:
             *pMax = 1;
             break;
 #endif
@@ -587,6 +589,12 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_BT:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_Bluetooth_Start();
+            else
+                K10_Bluetooth_Stop();
+            break;
         case MENU_K10_GPS:
             if (gSubMenuSelection)
                 gSubMenuSelection = K10_GNSS_Start();
@@ -1064,6 +1072,9 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_BT:
+            gSubMenuSelection = K10_Bluetooth_State() != K10_BT_OFF;
+            break;
         case MENU_K10_GPS:
             gSubMenuSelection = K10_GNSS_Enabled();
             break;

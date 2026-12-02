@@ -67,6 +67,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_bluetooth.h"
     #include "k10_cps.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
@@ -1448,6 +1449,8 @@ void APP_Update(void)
     BOARD_PowerSenseService();
 #ifdef K10PRO_PORT
     if (K10_GNSS_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_GPS)
+        gUpdateDisplay = true;
+    if (K10_Bluetooth_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_BT)
         gUpdateDisplay = true;
 #endif
 

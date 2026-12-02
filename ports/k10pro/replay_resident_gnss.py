@@ -47,12 +47,12 @@ class GPS(Receiver):
         self.wire.append(value & 255)
         self.write32(UART, 0)
 
-    def menu(self, on):
+    def menu(self, on, label=b"GPS"):
         address, size = self.symbols["MenuListName"]
         labels = bytes(self.cpu.mem_read(address, size))
         address, count = self.symbols["MenuListId"]
         width = size // count
-        index = next(i for i in range(count) if labels[i * width:(i + 1) * width].split(b"\0", 1)[0] == b"GPS")
+        index = next(i for i in range(count) if labels[i * width:(i + 1) * width].split(b"\0", 1)[0] == label)
         menu_id = bytes(self.cpu.mem_read(address + index, 1))[0]
         self.call("UI_MENU_BuildView")
         self.set_value("gMenuCursor", self.call("UI_MENU_GetViewPos", menu_id))
