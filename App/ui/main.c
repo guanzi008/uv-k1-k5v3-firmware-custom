@@ -38,6 +38,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+#include "k10_channels.h"
 #include "k10_scan.h"
 #endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
@@ -2153,11 +2154,16 @@ void UI_DisplayMain(void)
         switch (mod){
             case MODULATION_FM: {
                 const FREQ_Config_t *pConfig = (mode == VFO_MODE_TX) ? vfoInfo->pTX : vfoInfo->pRX;
+#ifdef K10PRO_PORT
+                const unsigned int code_type = K10_CHANNEL_Tone(pConfig) >> 24;
+                const char *code_list[] = {"", "CT", "DC", "DC", "U23", "U24"};
+#else
                 const unsigned int code_type = pConfig->CodeType;
 #ifdef ENABLE_FEAT_F4HWN
                 const char *code_list[] = {"", "CT", "DC", "DC"};
 #else
                 const char *code_list[] = {"", "CT", "DCS", "DCR"};
+#endif
 #endif
                 if (code_type < ARRAY_SIZE(code_list))
                     s = code_list[code_type];
@@ -2176,6 +2182,29 @@ void UI_DisplayMain(void)
         const FREQ_Config_t *pConfig = (mode == VFO_MODE_TX) ? vfoInfo->pTX : vfoInfo->pRX;
         int8_t shift = 0;
 
+#ifdef K10PRO_PORT
+        const uint32_t tone = vfoInfo->Modulation == MODULATION_FM ? K10_CHANNEL_Tone(pConfig) : 0;
+        const unsigned code = tone & 0xffffffu;
+        switch (tone >> 24)
+        {
+            case CODE_TYPE_CONTINUOUS_TONE:
+                sprintf(String, "%u.%u", code / 10, code % 10);
+                break;
+            case CODE_TYPE_DIGITAL:
+            case CODE_TYPE_REVERSE_DIGITAL:
+                sprintf(String, "%03o%c", code, tone >> 24 == CODE_TYPE_DIGITAL ? 'N' : 'I');
+                break;
+            case K10_TONE_RAW23:
+            case K10_TONE_RAW24:
+                for (unsigned i = 0; i < 6; ++i)
+                    String[i] = "0123456789ABCDEF"[(code >> ((5u - i) * 4u)) & 15u];
+                String[6] = 0;
+                break;
+            default:
+                sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
+                shift = -10;
+        }
+#else
         switch((int)pConfig->CodeType)
         {
             case 1:
@@ -2191,6 +2220,7 @@ void UI_DisplayMain(void)
             sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
             shift = -10;
         }
+#endif
 
         if (gSetting_set_gui)
         {

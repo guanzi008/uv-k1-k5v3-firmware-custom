@@ -77,8 +77,13 @@ static uint32_t DCS_CalculateGolay(uint32_t CodeWord)
 
 uint32_t DCS_GetGolayCodeWord(DCS_CodeType_t CodeType, uint8_t Option)
 {
-    uint32_t Code = DCS_CalculateGolay(DCS_GetOption(Option) + 0x800U);
-    if (CodeType == CODE_TYPE_REVERSE_DIGITAL)
+    return DCS_GetGolayCodeWordForValue(CodeType, DCS_GetOption(Option));
+}
+
+uint32_t DCS_GetGolayCodeWordForValue(DCS_CodeType_t type, uint16_t value)
+{
+    uint32_t Code = DCS_CalculateGolay(value + 0x800U);
+    if (type == CODE_TYPE_REVERSE_DIGITAL)
         Code ^= 0x7FFFFF;
     return Code;
 }

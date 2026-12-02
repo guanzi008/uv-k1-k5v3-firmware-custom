@@ -301,6 +301,10 @@ static void SCANNER_Key_MENU(bool bKeyPressed, bool bKeyHeld)
                 gTxVfo->freq_config_RX.Code     = gScanCssResultCode;
                 gTxVfo->freq_config_TX.CodeType = gScanCssResultType;
                 gTxVfo->freq_config_TX.Code     = gScanCssResultCode;
+#ifdef K10PRO_PORT
+                gTxVfo->freq_config_RX.StockTone = 0;
+                gTxVfo->freq_config_TX.StockTone = 0;
+#endif
             }
 
             uint16_t chan;

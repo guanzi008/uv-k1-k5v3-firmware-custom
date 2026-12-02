@@ -76,6 +76,9 @@ typedef struct
     DCS_CodeType_t CodeType;
     uint8_t        Code;
     uint8_t        Padding[2];
+#ifdef K10PRO_PORT
+    uint32_t       StockTone;
+#endif
 } FREQ_Config_t;
 
 typedef struct VFO_Info_t

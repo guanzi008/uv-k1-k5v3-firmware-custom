@@ -289,6 +289,37 @@ def verify(elf):
     assert app.function == FOREGROUND and not app.gate and app.value("gScanStateDir")
     print("Resident ARM RX: F4HWN scan waits for the expected tone and its dwell before opening PA6")
 
+    nor = fixture()
+    set_record(nor, 0, 14552500, band=2, level=4, tone_type=1, tone=901)
+    app = Receiver(elf, nor)
+    assert (0x07, 1860) in app.rf_writes and app.registers[0x3f] == 0x04cc
+    app.event(OPEN | CTCSS_FOUND)
+    app.tick()
+    assert app.gate and app.function == RECEIVE
+    app.event(1 << 10)
+    assert not app.gate and app.function == RECEIVE and app.registers[0x33] & 0x10
+    app.tick(39)
+    assert not app.gate and app.function == RECEIVE
+    app.tick()
+    assert app.function == FOREGROUND and not app.registers[0x33] & 0x10
+
+    for kind, code, profile in ((4, 0x7fffff, 0x8020), (5, 0xabcd12, 0x8820)):
+        set_record(nor, 0, 14552500, band=2, level=4, tone_type=kind, tone=code)
+        app.rf_writes.clear()
+        app.select(0)
+        assert app.registers[0x51] == profile and app.registers[0x3f] == 0x03cc
+        assert (0x08, code & 0xfff) in app.rf_writes and app.registers[0x08] == 0x8000 | code >> 12
+        app.event(OPEN)
+        app.tick()
+        assert not app.gate
+        app.event(DCS_FOUND, dcs_status=0x4000)
+        app.tick()
+        assert app.gate
+    set_record(nor, 0, 14552500, band=2, level=4, tone_type=4, tone=0x800000)
+    app.select(0)
+    assert app.registers[0x3f] == 0x00cc
+    print("Resident ARM RX: custom CTCSS, raw 23/24-bit DCS, bounds and 400 ms tail mute passed")
+
 
 def compare_stock(elf, stock, research, nor_path):
     # Reuse the research repository's exact stock loader and instruction replay.

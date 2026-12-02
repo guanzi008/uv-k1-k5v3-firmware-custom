@@ -792,7 +792,7 @@ static void HandleFunction(void)
 void APP_StartListening(FUNCTION_Type_t function)
 {
 #ifdef K10PRO_PORT
-    if (!K10_RX_IsTuned() || (function != FUNCTION_MONITOR && !g_SquelchLost))
+    if (!K10_RX_IsTuned() || (function != FUNCTION_MONITOR && (!g_SquelchLost || K10_RX_TailMuted())))
         return;
 #endif
 #ifdef ENABLE_FEAT_F4HWN_LOGO_SAV
@@ -1151,7 +1151,12 @@ static void CheckRadioInterrupts(void)
         return;
 
 #ifdef K10PRO_PORT
-    g_SquelchLost = K10_RX_Poll10ms();
+    const bool receiving = gCurrentFunction == FUNCTION_RECEIVE && gEnableSpeaker;
+    g_SquelchLost = K10_RX_Poll10ms(receiving && gEeprom.TAIL_TONE_ELIMINATION);
+    if (receiving && K10_RX_TailMuted()) {
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+    }
     if (!K10_RX_IsTuned() && (gCurrentFunction == FUNCTION_MONITOR || gCurrentFunction == FUNCTION_RECEIVE)) {
         AUDIO_AudioPathOff();
         gEnableSpeaker = false;

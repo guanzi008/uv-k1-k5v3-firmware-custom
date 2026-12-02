@@ -177,21 +177,39 @@ uint8_t K10_CHANNEL_ReadScanSelector(uint16_t channel)
 
 static void decode_tone(FREQ_Config_t *config, uint8_t type, uint32_t value)
 {
-    if (type == CODE_TYPE_CONTINUOUS_TONE && value <= UINT16_MAX) {
+    if (type == CODE_TYPE_CONTINUOUS_TONE && value >= 600u && value <= 2600u) {
         uint8_t index = DCS_GetCtcssCode(value);
         if (index != UINT8_MAX && CTCSS_Options[index] == value) {
             config->CodeType = type;
             config->Code = index;
+            return;
         }
     } else if ((type == CODE_TYPE_DIGITAL || type == CODE_TYPE_REVERSE_DIGITAL) && value <= 0x1ffu) {
         for (uint8_t index = 0; index < DCS_OPTION_COUNT; ++index) {
             if (DCS_GetOption(index) == value) {
                 config->CodeType = type;
                 config->Code = index;
-                break;
+                return;
             }
         }
+    } else if (!((type == K10_TONE_RAW23 && value <= 0x7fffffu) ||
+                 (type == K10_TONE_RAW24 && value <= 0xffffffu))) {
+        return;
     }
+    /* Preserve valid codes outside the F4HWN menus in the stock representation. */
+    config->StockTone = (uint32_t)type << 24 | value;
+}
+
+uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config)
+{
+    if (config->StockTone)
+        return config->StockTone;
+    const uint32_t type = config->CodeType;
+    if (type == CODE_TYPE_CONTINUOUS_TONE && config->Code < ARRAY_SIZE(CTCSS_Options))
+        return type << 24 | CTCSS_Options[config->Code];
+    if ((type == CODE_TYPE_DIGITAL || type == CODE_TYPE_REVERSE_DIGITAL) && config->Code < DCS_OPTION_COUNT)
+        return type << 24 | DCS_GetOption(config->Code);
+    return 0;
 }
 
 uint32_t K10_CHANNEL_OffsetFrequency(uint32_t frequency, uint32_t offset, unsigned direction)

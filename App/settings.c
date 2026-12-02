@@ -79,7 +79,9 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.VOX_LEVEL                 = 1;
     gEeprom.BEEP_CONTROL              = false;
     gEeprom.CHANNEL_DISPLAY_MODE      = MDF_FREQUENCY;
-    gEeprom.TAIL_TONE_ELIMINATION     = false;
+    uint8_t tail_setting;
+    PY25Q16_ReadBuffer(0x1301bu, &tail_setting, sizeof(tail_setting));
+    gEeprom.TAIL_TONE_ELIMINATION     = tail_setting != 0;
     gEeprom.DUAL_WATCH                = DUAL_WATCH_OFF;
     gEeprom.CROSS_BAND_RX_TX          = CROSS_BAND_OFF;
     gEeprom.BATTERY_SAVE              = 4;

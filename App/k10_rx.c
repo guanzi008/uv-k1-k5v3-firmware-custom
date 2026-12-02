@@ -3,6 +3,7 @@
 
 #include "driver/py25q16.h"
 #include "driver/system.h"
+#include "k10_channels.h"
 
 enum {
     IRQ_PENDING = 1u << 0,
@@ -16,6 +17,7 @@ enum {
     CTCSS_TAIL = 1u << 10,
     EMPTY_IRQ_RETRY_TICKS = 18,
     SIMPLEX_TONE_HOLD_TICKS = 100,
+    TAIL_MUTE_TICKS = 40,
 };
 
 static struct {
@@ -24,9 +26,11 @@ static struct {
     bool carrier;
     bool tone_match;
     bool simplex;
-    DCS_CodeType_t tone_type;
+    bool tail_armed;
+    uint8_t tone_type;
     uint8_t empty_irq_ticks;
     uint8_t tone_ticks;
+    uint8_t tail_ticks;
 } rx;
 
 static void disarm_receive(void)
@@ -130,32 +134,29 @@ static bool apply_squelch(VFO_Info_t *vfo)
 
 static uint16_t apply_tone(const VFO_Info_t *vfo)
 {
-    const FREQ_Config_t *channel = vfo->pRX;
+    const uint32_t tone = vfo->Modulation == MODULATION_FM ? K10_CHANNEL_Tone(vfo->pRX) : 0;
+    rx.tone_type = tone >> 24;
+    uint32_t value = tone & 0xffffffu;
     const uint16_t base_mask = CARRIER_OPEN | CARRIER_CLOSE | CTCSS_MATCH | CTCSS_LOST;
-    if (vfo->Modulation == MODULATION_FM) {
-        if (channel->CodeType == CODE_TYPE_CONTINUOUS_TONE &&
-            channel->Code < sizeof(CTCSS_Options) / sizeof(CTCSS_Options[0])) {
-            rx.tone_type = CODE_TYPE_CONTINUOUS_TONE;
-            BK4819_WriteRegister(BK4819_REG_51, 0x9040);
-            BK4819_WriteRegister(BK4819_REG_07, CTCSS_Options[channel->Code] * 2065u / 1000u);
-            BK4819_WriteRegister(BK4819_REG_07, 0x21ce);
-            return base_mask | CTCSS_TAIL;
+    if (rx.tone_type <= CODE_TYPE_CONTINUOUS_TONE) {
+        BK4819_WriteRegister(BK4819_REG_51, 0x9040);
+        const unsigned tenths_hz = rx.tone_type == CODE_TYPE_OFF ? 550u : value;
+        BK4819_WriteRegister(BK4819_REG_07, tenths_hz * 2065u / 1000u);
+        if (rx.tone_type == CODE_TYPE_OFF) {
+            BK4819_WriteRegister(BK4819_REG_52, 0x008f);
+            return base_mask;
         }
-        if ((channel->CodeType == CODE_TYPE_DIGITAL || channel->CodeType == CODE_TYPE_REVERSE_DIGITAL) &&
-            channel->Code < DCS_OPTION_COUNT) {
-            rx.tone_type = channel->CodeType;
-            const uint32_t code = DCS_GetGolayCodeWord(channel->CodeType, channel->Code);
-            BK4819_WriteRegister(BK4819_REG_51, 0x8020);
-            BK4819_WriteRegister(BK4819_REG_07, 0x0ad7);
-            BK4819_WriteRegister(BK4819_REG_08, code & 0xfffu);
-            BK4819_WriteRegister(BK4819_REG_08, 0x8000u | (code >> 12));
-            return base_mask | DCS_MATCH | DCS_LOST;
-        }
+        BK4819_WriteRegister(BK4819_REG_07, 0x21ce);
+        return base_mask | CTCSS_TAIL;
     }
-    BK4819_WriteRegister(BK4819_REG_51, 0x9040);
-    BK4819_WriteRegister(BK4819_REG_07, 550u * 2065u / 1000u);
-    BK4819_WriteRegister(BK4819_REG_52, 0x008f);
-    return base_mask;
+
+    if (rx.tone_type < K10_TONE_RAW23)
+        value = DCS_GetGolayCodeWordForValue(rx.tone_type, value);
+    BK4819_WriteRegister(BK4819_REG_51, rx.tone_type == K10_TONE_RAW24 ? 0x8820 : 0x8020);
+    BK4819_WriteRegister(BK4819_REG_07, 0x0ad7);
+    BK4819_WriteRegister(BK4819_REG_08, value & 0xfffu);
+    BK4819_WriteRegister(BK4819_REG_08, 0x8000u | (value >> 12));
+    return base_mask | DCS_MATCH | DCS_LOST;
 }
 
 static bool drain_interrupts(void)
@@ -205,12 +206,21 @@ void K10_RX_Configure(VFO_Info_t *vfo)
         return;
 
     const uint16_t mask = apply_tone(vfo);
+    rx.tail_armed = vfo->Modulation == MODULATION_FM && (rx.tone_type || vfo->SquelchLevel);
     BK4819_WriteRegister(BK4819_REG_3F, mask);
     BK4819_RX_TurnOn();
     rx.armed = true;
 }
 
-static void receive_events(uint16_t status, uint16_t events)
+static void close_carrier(void)
+{
+    rx.carrier = false;
+    rx.tone_match = false;
+    rx.tone_ticks = 0;
+    rx.tail_ticks = 0;
+}
+
+static void receive_events(uint16_t status, uint16_t events, bool listening)
 {
     const bool matched = rx.tone_match;
     if (rx.tone_type == CODE_TYPE_CONTINUOUS_TONE) {
@@ -228,23 +238,29 @@ static void receive_events(uint16_t status, uint16_t events)
     if (events & CARRIER_OPEN)
         rx.carrier = true;
     if ((events & CARRIER_CLOSE) && !(status & CARRIER_ACTIVE)) {
-        rx.carrier = false;
-        rx.tone_match = false;
-        rx.tone_ticks = 0;
+        close_carrier();
     } else if (rx.tone_match) {
         rx.tone_ticks = 0;
     } else if (matched && rx.carrier && rx.simplex) {
         rx.tone_ticks = SIMPLEX_TONE_HOLD_TICKS;
     }
+    const uint16_t tail = rx.tone_type == CODE_TYPE_CONTINUOUS_TONE ? CTCSS_TAIL : CTCSS_MATCH;
+    if (listening && rx.tail_armed && rx.carrier && !rx.tail_ticks && (events & tail))
+        rx.tail_ticks = TAIL_MUTE_TICKS;
     BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, rx.carrier);
 }
 
 static bool audio_qualified(void)
 {
-    return rx.carrier && (rx.tone_type == CODE_TYPE_OFF || rx.tone_match || rx.tone_ticks != 0);
+    return rx.carrier && (rx.tone_type == CODE_TYPE_OFF || rx.tone_match || rx.tone_ticks || rx.tail_ticks);
 }
 
-bool K10_RX_Poll10ms(void)
+bool K10_RX_TailMuted(void)
+{
+    return rx.tail_ticks != 0;
+}
+
+bool K10_RX_Poll10ms(bool listening)
 {
     if (!rx.tuned)
         return false;
@@ -256,6 +272,11 @@ bool K10_RX_Poll10ms(void)
 
     if (rx.tone_ticks)
         --rx.tone_ticks;
+    if (rx.tail_ticks && --rx.tail_ticks == 0) {
+        close_carrier();
+        BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
+        return false;
+    }
     const bool retry = rx.empty_irq_ticks != 0;
     if (retry && --rx.empty_irq_ticks)
         return audio_qualified();
@@ -278,6 +299,6 @@ bool K10_RX_Poll10ms(void)
     if (!retry && events == 0)
         rx.empty_irq_ticks = EMPTY_IRQ_RETRY_TICKS;
     else
-        receive_events(status, events);
+        receive_events(status, events, listening);
     return audio_qualified();
 }

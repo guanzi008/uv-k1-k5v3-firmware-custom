@@ -5,6 +5,12 @@
 #include "misc.h"
 #include "settings.h"
 
+enum {
+    K10_TONE_RAW23 = 4,
+    K10_TONE_RAW24 = 5,
+};
+
+uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config);
 void K10_CHANNEL_InvalidateAttributes(void);
 void K10_CHANNEL_LoadBandPolicy(void);
 bool K10_CHANNEL_BandEnabled(unsigned band);

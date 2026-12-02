@@ -8,6 +8,7 @@ bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow);
 void K10_RX_Configure(VFO_Info_t *vfo);
 void K10_RX_Stop(void);
 bool K10_RX_IsTuned(void);
-bool K10_RX_Poll10ms(void);
+bool K10_RX_Poll10ms(bool listening);
+bool K10_RX_TailMuted(void);
 
 #endif

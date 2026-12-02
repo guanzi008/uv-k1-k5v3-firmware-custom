@@ -49,6 +49,9 @@
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
+#ifdef K10PRO_PORT
+#include "k10_channels.h"
+#endif
 #include "../driver/st7565.h"
 #if defined(ENABLE_OVERLAY)
     #include "sram-overlay.h"
@@ -597,7 +600,11 @@ void MENU_AcceptSetting(void)
 
         case MENU_R_DCS: {
             if (gSubMenuSelection == 0) {
+#ifdef K10PRO_PORT
+                if ((K10_CHANNEL_Tone(pConfig) >> 24) == CODE_TYPE_CONTINUOUS_TONE) {
+#else
                 if (pConfig->CodeType == CODE_TYPE_CONTINUOUS_TONE) {
+#endif
                     return;
                 }
                 pConfig->Code = 0;
@@ -611,6 +618,9 @@ void MENU_AcceptSetting(void)
                 pConfig->CodeType = CODE_TYPE_REVERSE_DIGITAL;
                 pConfig->Code = gSubMenuSelection - 105;
             }
+#ifdef K10PRO_PORT
+            pConfig->StockTone = 0;
+#endif
 
             gRequestSaveChannel = 1;
             return;
@@ -620,7 +630,11 @@ void MENU_AcceptSetting(void)
             [[fallthrough]];
         case MENU_R_CTCS: {
             if (gSubMenuSelection == 0) {
+#ifdef K10PRO_PORT
+                if ((K10_CHANNEL_Tone(pConfig) >> 24) != CODE_TYPE_CONTINUOUS_TONE) {
+#else
                 if (pConfig->CodeType != CODE_TYPE_CONTINUOUS_TONE) {
+#endif
                     return;
                 }
                 pConfig->Code     = 0;
@@ -630,6 +644,9 @@ void MENU_AcceptSetting(void)
                 pConfig->Code     = gSubMenuSelection - 1;
                 pConfig->CodeType = CODE_TYPE_CONTINUOUS_TONE;
             }
+#ifdef K10PRO_PORT
+            pConfig->StockTone = 0;
+#endif
 
             gRequestSaveChannel = 1;
             return;
