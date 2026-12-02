@@ -123,7 +123,7 @@ static bool radio_reserved(unsigned position)
     return (position < 1536 && relative >= 272) || (relative >= 8 && relative % 8u == 5);
 }
 
-static bool radio_frequency_valid(unsigned group, uint32_t word)
+bool K10_CONFIG_BroadcastFrequency(unsigned group, uint32_t word)
 {
     /* 原厂 0x0801E748–0x0801E76C，以 10 Hz 为单位。 */
     static const uint32_t limits[4][2] = {
@@ -156,7 +156,7 @@ static bool radio_block_valid(unsigned offset, const uint8_t *data, const uint8_
         } else if (band == 3 || field < 272) {
             uint32_t hz10 = config_word(data+i);
             if (hz10 != config_word(old+i) && hz10 && hz10 != UINT32_MAX &&
-                !radio_frequency_valid(band, hz10))
+                !K10_CONFIG_BroadcastFrequency(band, hz10))
                 return false;
         }
     }

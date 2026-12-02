@@ -60,6 +60,8 @@
     MENU_ITEM("BcMode",      MENU_K10_BC_MODE   )
     MENU_ITEM("BcFreq",      MENU_K10_BC_FREQ   )
     MENU_ITEM("BcBFO",       MENU_K10_BC_BFO    )
+    MENU_ITEM("BcCh",        MENU_K10_BC_PRESET )
+    MENU_ITEM("BcSave",      MENU_K10_BC_SAVE   )
     MENU_ITEM("RxADC",       MENU_K10_AUDIO     )
     MENU_ITEM("RxCode",      MENU_K10_RX_SIGNAL )
     MENU_ITEM("CWDec",       MENU_K10_CW        )

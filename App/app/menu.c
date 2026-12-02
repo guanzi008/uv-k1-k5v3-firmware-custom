@@ -290,6 +290,10 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_BC_FREQ:
             K10_Broadcast_Limits(pMin, pMax);
             break;
+        case MENU_K10_BC_PRESET:
+        case MENU_K10_BC_SAVE:
+            *pMax = K10_Broadcast_Presets();
+            break;
         case MENU_K10_BC_BFO:
             *pMin = -16000;
             *pMax = 16000;
@@ -696,6 +700,13 @@ void MENU_AcceptSetting(void)
             break;
         case MENU_K10_BC_FREQ:
             K10_Broadcast_Tune(gSubMenuSelection);
+            break;
+        case MENU_K10_BC_PRESET:
+            K10_Broadcast_Recall(gSubMenuSelection);
+            break;
+        case MENU_K10_BC_SAVE:
+            if (!K10_Broadcast_Save(gSubMenuSelection))
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
             break;
         case MENU_K10_BC_BFO:
             K10_Broadcast_SetBfo(gSubMenuSelection);
@@ -1240,6 +1251,10 @@ void MENU_ShowCurrentSetting(void)
             break;
         case MENU_K10_BC_FREQ:
             gSubMenuSelection = K10_Broadcast_Frequency();
+            break;
+        case MENU_K10_BC_PRESET:
+        case MENU_K10_BC_SAVE:
+            gSubMenuSelection = K10_Broadcast_Preset();
             break;
         case MENU_K10_BC_BFO:
             gSubMenuSelection = K10_Broadcast_Bfo();

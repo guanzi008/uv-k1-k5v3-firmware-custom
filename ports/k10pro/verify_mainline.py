@@ -64,7 +64,8 @@ def run(args):
         tx_build, tx_replay = out / "tx", out / "tx-replay"
         tx_ready = run_step("configure_tx", ["cmake", "--preset", "K10ProTx", "-B", tx_build])
         tx_ready = tx_ready and run_step("build_tx", ["cmake", "--build", tx_build, "-j", args.jobs])
-        tx_replay_ready = run_step("configure_tx_replay", ["cmake", "--preset", "K10ProTx", "-DENABLE_LTO=OFF", "-B", tx_replay])
+        tx_replay_ready = run_step("configure_tx_replay", ["cmake", "--preset", "K10ProTx",
+                                                         "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF", "-B", tx_replay])
         tx_replay_ready = tx_replay_ready and run_step("build_tx_replay", ["cmake", "--build", tx_replay, "-j", args.jobs])
         ft8_build, ft8_replay = out / "ft8", out / "ft8-replay"
         ft8_ready = run_step("configure_ft8", ["cmake", "--preset", "K10ProFt8", "-B", ft8_build])

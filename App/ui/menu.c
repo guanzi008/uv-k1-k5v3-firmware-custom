@@ -547,6 +547,7 @@ static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
     MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
+    MENU_K10_BC_PRESET, MENU_K10_BC_SAVE,
     MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
 #ifdef K10PRO_DOPPLER
@@ -1113,6 +1114,16 @@ void UI_DisplayMenu(void)
             break;
         case MENU_K10_BC_MODE:
             UI_PrintString(K10_Broadcast_Label(gSubMenuSelection), menu_item_x1, menu_item_x2, 0, 8);
+            UI_PrintStringSmallNormal(K10_Broadcast_Status(), menu_item_x1, menu_item_x2, 3);
+            already_printed = true;
+            break;
+        case MENU_K10_BC_PRESET:
+        case MENU_K10_BC_SAVE:
+            if (gSubMenuSelection)
+                sprintf(String, "CH %u", (unsigned)gSubMenuSelection);
+            else
+                strcpy(String, "VFO");
+            UI_PrintString(String, menu_item_x1, menu_item_x2, 0, 8);
             UI_PrintStringSmallNormal(K10_Broadcast_Status(), menu_item_x1, menu_item_x2, 3);
             already_printed = true;
             break;

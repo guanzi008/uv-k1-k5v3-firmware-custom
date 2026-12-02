@@ -14,5 +14,6 @@ enum K10_ConfigGroup K10_CONFIG_PcGroup(uint32_t address, unsigned count);
 enum K10_ConfigGroup K10_CONFIG_PhoneGroup(uint32_t address, unsigned count);
 bool K10_CONFIG_Valid(enum K10_ConfigGroup group, uint32_t address, const uint8_t *data,
                       const uint8_t *old, unsigned count);
+bool K10_CONFIG_BroadcastFrequency(unsigned group, uint32_t frequency);
 
 #endif

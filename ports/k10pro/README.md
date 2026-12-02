@@ -36,7 +36,7 @@ and physical tests are recorded here.
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
 | Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. PTT and VOX replayed in the TX development preset |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
-| Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning and all 1,979 stock patch packets replayed. Antenna/audio routing and presets pending |
+| Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning, preset recall/save and all 1,979 stock patch packets replayed. Antenna/audio measurements pending |
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
 | GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
 | USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public channel and settings tables | Both transports replayed. Pairing and protected workflows pending |
@@ -237,7 +237,10 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   identified writable NOR and empty journal sectors. Both available stock
   snapshots were checked for that empty range.
 - `BcMode`, `BcFreq` and `BcBFO` select the Si4732 mode, frequency
-  and sideband offset. The SSB loader checks the original NOR resource CRC
+  and sideband offset. `BcCh` recalls and `BcSave` stores the selected
+  frequency and BFO. Slot 0 is the saved VFO. FM, LW and MW each have
+  32 presets, and SW has 128 shared by AM, LSB and USB. The SSB loader
+  checks the original NOR resource CRC
   before loading 1,979 chunks. Leaving the menu restores BK4829 reception.
 - `RxADC` shows the PB1 PCM peak. The 96-sample DMA blocks are captured
   at 8 kHz. Capture releases the ADC and timer on exit or overrun.
@@ -282,6 +285,8 @@ runs the diagnostic host checks and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
+The symbol-level TX, FT8 and satellite replays disable spectrum to meet
+the flash limit with LTO disabled.
 
 The whole product still has open work. This includes APRS messaging and persistent
 APRS history,
