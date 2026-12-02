@@ -358,8 +358,18 @@ uses the archived calibration. This run matched 192 squelch cases and 9
 receive profiles. The original/v7 squelch and receive-tone replays also
 matched their archived outputs.
 
-`compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
-for structural inspection only until package and recovery work is complete.
+`compile-firmware.sh K10Pro` may be used on a host with Docker. To prepare a
+hardware test candidate for the supplied Chinese BL 8.01.10, run the CPS
+packer with the linked application and ELF. The packer writes the CPS
+file after both simulated transports finish programming, the application
+readback matches, the resident BL and identity are preserved, and the
+application starts and can reenter upgrade mode.
+
+```sh
+python -B ports/k10pro/package_cps.py \
+  "$k10_work/main/f4hwn.k10pro.elf" "$k10_work/main/f4hwn.k10pro.bin" \
+  "$k10_work/K10PRO_F4HWN_BL8.01.10_CPS.bin" --report "$k10_work/cps-replay.json"
+```
 
 ## P1 diagnostic build and tests
 
