@@ -92,6 +92,14 @@ def verify(elf):
     assert app.take(16) == struct.pack("<HHI", 0x02c6, 4, 998 * 64)
     app.packets(frame(read(998 * 64, 64), whiten=False))
     assert app.take(84)[12:] == new
+    app.packets(frame(write(0x13010, b"\1", phone=True), whiten=False))
+    assert app.take(16) == struct.pack("<HHI", 0x02c6, 4, 0x13010)
+    app.packets(frame(read(0x13010, 1), whiten=False))
+    assert app.take(21)[12:] == b"\1" and app.nor[0x13010] == 1
+    app.packets(frame(write(0x13034, b"\0", phone=True), whiten=False))
+    app.write32(UART, TC)
+    app.call("APP_Update")
+    assert not app.value("sent") and app.nor[0x13034] == 0xff
     for _ in range(9):
         app.packets(frame(read(0x10000, 64), whiten=False))
         assert app.take(84)[12:] == bytes(range(64))

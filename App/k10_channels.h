@@ -2,6 +2,7 @@
 #ifndef K10_CHANNELS_H
 #define K10_CHANNELS_H
 
+#include "k10_bands.h"
 #include "misc.h"
 #include "settings.h"
 
@@ -16,7 +17,6 @@ enum {
 
 uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config);
 uint32_t K10_CHANNEL_StockTone(uint8_t type, uint32_t value);
-unsigned K10_CHANNEL_StockBand(uint32_t frequency);
 bool K10_CHANNEL_ReadRecord(uint16_t channel, unsigned side, uint8_t *raw);
 #ifdef K10PRO_TX
 bool K10_CHANNEL_TxLimits(uint32_t frequency, uint32_t *lower, uint32_t *upper);

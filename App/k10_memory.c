@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "driver/py25q16.h"
+#include "k10_bands.h"
 
 enum {
     CHANNELS = 999,
@@ -99,7 +100,8 @@ static uint32_t crc_sector(uint32_t address)
 
 static bool target_sector(uint32_t sector)
 {
-    return !(sector & (SECTOR - 1u)) && (sector < 0x10000u || sector == ATTRIBUTES);
+    return !(sector & (SECTOR - 1u)) &&
+           (sector < 0x10000u || sector == ATTRIBUTES || K10_MEMORY_ConfigSector(sector));
 }
 
 static bool write_image(uint32_t address, uint32_t image)
@@ -211,26 +213,14 @@ static bool apply(const struct change *changes, unsigned count)
            program(HEADER + offsetof(struct journal, committed), &committed, 1) && recover_owned();
 }
 
-static unsigned channel_band(uint32_t frequency)
-{
-    static const uint32_t limits[][2] = {
-        {2500000, 7600000}, {10800000, 13599990}, {13600000, 17399990}, {17400000, 34999990},
-        {35000000, 39999990}, {40000000, 46999990}, {47000000, 58000000},
-    };
-    for (unsigned i = 0; i < 7; ++i)
-        if (frequency >= limits[i][0] && frequency <= limits[i][1])
-            return i;
-    return 7;
-}
-
 bool K10_MEMORY_WriteChannel(uint16_t channel, const uint8_t record[64])
 {
     if (channel >= CHANNELS || !K10_MEMORY_Recover())
         return false;
     const uint32_t frequency = record[0] | (uint32_t)record[1] << 8 | (uint32_t)record[2] << 16 |
                                (uint32_t)record[3] << 24;
-    const unsigned band = channel_band(frequency);
-    if (band >= 7)
+    const unsigned band = K10_CHANNEL_StockBand(frequency);
+    if (band >= K10_STOCK_BAND_COUNT)
         return false;
     uint8_t old_attribute, previous[RECORD];
     PY25Q16_ReadBuffer(ATTRIBUTES + channel, &old_attribute, 1);
@@ -261,5 +251,15 @@ bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_
     if (!memcmp(old, attributes, size))
         return true;
     const struct change change = {address, attributes, size};
+    return apply(&change, 1);
+}
+
+bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size)
+{
+    const uint32_t sector = address & ~(SECTOR - 1u);
+    if (!size || size > 128 || size > SECTOR - (address - sector) ||
+        !K10_MEMORY_ConfigSector(sector) || !K10_MEMORY_Recover())
+        return false;
+    const struct change change = {address, data, size};
     return apply(&change, 1);
 }

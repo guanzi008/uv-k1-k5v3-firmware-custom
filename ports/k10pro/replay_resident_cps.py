@@ -197,6 +197,55 @@ def verify(elf):
     assert not app.transfers and count == len(mutations)
     print("Resident ARM CPS: CH999 write, acknowledge only after verified storage, protected ranges and logical deletion passed")
 
+    before = bytes(nor[:0xc4000])
+    tables = (
+        (0x10100, 128, 0, struct.pack("<I", 14552500)),
+        (0x12100, 128, 8, struct.pack("<I", 8750000)),
+        (0x13000, 128, 16, b"\x01"),
+        (0x15000, 16, 0, struct.pack("<H", 1001)),
+        (0x16000, 128, 0, b"GROUP"),
+        (0x1a000, 128, 16, b"123"),
+        (0x1a800, 128, 16, b"456"),
+        (0x1e000, 128, 0x28, b"N0CALL"),
+        (0x2e000, 128, 0, struct.pack("<I", 0) + b"\0" * 20 + b"TEST" + b"\0" * 100),
+        (0x2e080, 128, 0, b"\0" * 128),
+    )
+    expected = bytearray(before)
+    for address, count, offset, value in tables:
+        assert offset + len(value) <= count
+        expected[address + offset:address + offset + len(value)] = value
+        block = bytes(expected[address:address + count])
+        app.feed(frame(write(address, block)))
+        assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, address)
+        app.feed(frame(read(address, count)))
+        assert body(app.reply())[12:] == block
+        saved = len(mutations)
+        app.feed(frame(write(address, block)))
+        assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, address)
+        assert len(mutations) == saved
+    assert nor[:0xc4000] == expected
+    assert app.call("K10_CPS_TakeConfigChanges") == 15
+
+    for address, count, offset, value in (
+            (0x10100, 128, 0, struct.pack("<I", 43322500)),
+            (0x12100, 128, 13, b"\0"),
+            (0x13000, 128, 0x34, b"\0"),
+            (0x15000, 16, 0, b"\0\xff"),
+            (0x16000, 128, 20, b"\0"),
+            (0x1a000, 128, 16, b"\x01"),
+            (0x1e000, 128, 1, b"\0"),
+            (0x2e000, 128, 4, b"\x01"),
+            (0x14000, 112, 0, b"\0"),
+            (0x18000, 128, 0, b"\0"),
+    ):
+        block = bytearray(nor[address:address + count])
+        block[offset:offset + len(value)] = value
+        saved = len(mutations)
+        app.feed(frame(write(address, block)))
+        assert not app.transfers and len(mutations) == saved
+    assert nor[:0xc4000] == expected
+    print("Resident ARM CPS: 10 public configuration blocks, idempotent replay and reserved-field rejections passed")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

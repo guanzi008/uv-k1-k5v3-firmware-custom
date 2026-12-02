@@ -6,8 +6,8 @@ target_compile_definitions(App INTERFACE PRINTF_INCLUDE_CONFIG_H)
 
 if(K10PRO_PORT)
     target_sources(App INTERFACE
-        k10_bluetooth.c k10_channels.c k10_cps.c k10_font.c k10_gnss.c k10_rx.c k10_scan.c
-        k10_aprs.c k10_audio.c k10_broadcast.c k10_cw.c k10_memory.c k10_signaling.c
+        k10_bands.c k10_bluetooth.c k10_channels.c k10_cps.c k10_font.c k10_gnss.c k10_rx.c k10_scan.c
+        k10_aprs.c k10_audio.c k10_broadcast.c k10_config_layout.c k10_cw.c k10_memory.c k10_signaling.c
         k10/aprs/ax25.c k10/aprs/modem.c k10/si4732/si4732.c
         k10/nmea/gnss.c k10/nmea/fields.c
     )

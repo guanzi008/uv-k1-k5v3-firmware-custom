@@ -71,10 +71,12 @@
     #include "k10_audio.h"
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
+    #include "k10_channels.h"
     #include "k10_cps.h"
     #include "k10_cw.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
+    #include "k10_scan.h"
     #include "k10_signaling.h"
 #endif
 #ifdef K10PRO_TX
@@ -1528,15 +1530,25 @@ void APP_Update(void)
 #endif
 
 #ifdef K10PRO_PORT
-    if (!K10_Broadcast_Active() && !K10_CW_Active() && K10_CPS_TakeMemoryChanges()) {
-        if (gScanStateDir != SCAN_OFF)
-            CHFRSCANNER_Stop();
-        MR_InvalidateChannelAttributesCache();
-        RADIO_ConfigureChannel(0, VFO_CONFIGURE_RELOAD);
-        RADIO_ConfigureChannel(1, VFO_CONFIGURE_RELOAD);
-        RADIO_SelectVfos();
-        RADIO_SetupRegisters(true);
-        gUpdateDisplay = true;
+    if (!K10_Broadcast_Active() && !K10_CW_Active()) {
+        const uint8_t config = K10_CPS_TakeConfigChanges();
+        const bool memories = K10_CPS_TakeMemoryChanges();
+        if (config || memories) {
+            if (gScanStateDir != SCAN_OFF)
+                CHFRSCANNER_Stop();
+            if (config & K10_CPS_CONFIG_GENERAL)
+                SETTINGS_LoadK10RadioSettings();
+            if (config & (K10_CPS_CONFIG_GENERAL | K10_CPS_CONFIG_BOOKMARKS))
+                K10_CHANNEL_RestoreBookmarks(&gEeprom);
+            if (config & K10_CPS_CONFIG_SCAN)
+                K10_SCAN_Init();
+            MR_InvalidateChannelAttributesCache();
+            RADIO_ConfigureChannel(0, VFO_CONFIGURE_RELOAD);
+            RADIO_ConfigureChannel(1, VFO_CONFIGURE_RELOAD);
+            RADIO_SelectVfos();
+            RADIO_SetupRegisters(true);
+            gUpdateDisplay = true;
+        }
     }
 #endif
 

@@ -34,11 +34,6 @@ static const STEP_Setting_t steps[] = {
     STEP_1kHz, STEP_1_5kHz, STEP_2kHz, STEP_2_5kHz, STEP_5kHz, STEP_6_25kHz,
     STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
 };
-static const uint32_t stock_bands[][2] = {
-    {2500000, 7600000}, {10800000, 13599990}, {13600000, 17399990},
-    {17400000, 34999990}, {35000000, 39999990}, {40000000, 46999990},
-    {47000000, 58000000},
-};
 
 static uint16_t read_le16(const uint8_t *data)
 {
@@ -78,14 +73,6 @@ static uint32_t band_group_address(unsigned selected)
     return address;
 }
 
-unsigned K10_CHANNEL_StockBand(uint32_t frequency)
-{
-    for (unsigned band = 0; band < ARRAY_SIZE(stock_bands); ++band)
-        if (frequency >= stock_bands[band][0] && frequency <= stock_bands[band][1])
-            return band;
-    return BAND_N_ELEM;
-}
-
 #ifdef K10PRO_TX
 bool K10_CHANNEL_TxLimits(uint32_t frequency, uint32_t *lower, uint32_t *upper)
 {
@@ -104,8 +91,8 @@ bool K10_CHANNEL_TxLimits(uint32_t frequency, uint32_t *lower, uint32_t *upper)
     if (permission != 1)
         return false;
 
-    *lower = stock_bands[band][0];
-    *upper = stock_bands[band][1];
+    *lower = K10_StockBandLimits[band][0];
+    *upper = K10_StockBandLimits[band][1];
     if (!policy[0])
         return true;
     uint8_t raw_lower[4], raw_upper[4];

@@ -608,6 +608,7 @@ static void WaitWIP()
 }
 
 #ifdef K10PRO_PORT
+#include "k10_memory.h"
 static bool writable_nor;
 
 bool PY25Q16_K10DetectWritableNor(void)
@@ -626,7 +627,8 @@ bool PY25Q16_K10DetectWritableNor(void)
 
 static bool k10_write_area(uint32_t sector)
 {
-    return sector < 0x10000u || sector == 0x11000u || (sector >= 0xc4000u && sector < 0xc8000u);
+    return sector < 0x10000u || sector == 0x11000u || K10_MEMORY_ConfigSector(sector) ||
+           (sector >= 0xc4000u && sector < 0xc8000u);
 }
 
 static bool k10_wait_ready(void)

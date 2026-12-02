@@ -12,6 +12,13 @@ enum K10_BT_State {
     K10_BT_LINKED,
 };
 
+enum {
+    K10_CPS_CONFIG_RF = 1u,
+    K10_CPS_CONFIG_GENERAL = 2u,
+    K10_CPS_CONFIG_BOOKMARKS = 4u,
+    K10_CPS_CONFIG_SCAN = 8u,
+};
+
 struct k10_cps_stream {
     uint8_t frame[152];
     uint16_t received, reply_length;
@@ -25,6 +32,7 @@ void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth);
 void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte);
 bool K10_CPS_AccessAllowed(void);
 bool K10_CPS_TakeMemoryChanges(void);
+uint8_t K10_CPS_TakeConfigChanges(void);
 #ifdef ENABLE_USB
 void K10_CPS_PollUsb(void);
 #endif

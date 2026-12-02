@@ -17,6 +17,7 @@
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_channels.h"
+#include "k10_memory.h"
 #include "k10_rx.h"
 #include "k10_signaling.h"
 #include "k10_tx_signals.h"
@@ -261,7 +262,7 @@ bool K10_TX_VoxListening(void)
 
 static VfoState_t start(enum source owner, const char *dial)
 {
-    if (K10_TX_Active() || !controls_available() || !K10_RX_Ready())
+    if (K10_TX_Active() || !controls_available() || !K10_RX_Ready() || !K10_MEMORY_Recover())
         return VFO_STATE_TX_DISABLE;
 
     const VFO_Info_t *vfo = gTxVfo;

@@ -59,6 +59,23 @@ static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, cons
 }
 
 #ifdef K10PRO_PORT
+void SETTINGS_LoadK10RadioSettings(void)
+{
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+    uint8_t vox[2];
+    PY25Q16_ReadBuffer(0x13005u, vox, sizeof(vox));
+    gEeprom.VOX_SWITCH = vox[0] == 1;
+    gEeprom.VOX_LEVEL = vox[1] <= 9 ? vox[1] : 5;
+#endif
+    uint8_t beep_setting, display_mode, tail_setting;
+    PY25Q16_ReadBuffer(0x13010u, &beep_setting, 1);
+    gEeprom.BEEP_CONTROL = beep_setting != 0 && beep_setting != UINT8_MAX;
+    PY25Q16_ReadBuffer(0x13009u, &display_mode, 1);
+    gEeprom.CHANNEL_DISPLAY_MODE = display_mode <= MDF_NAME_FREQ ? display_mode : MDF_FREQUENCY;
+    PY25Q16_ReadBuffer(0x1301bu, &tail_setting, 1);
+    gEeprom.TAIL_TONE_ELIMINATION = tail_setting != 0;
+}
+
 static void SETTINGS_LoadK10Defaults(void)
 {
     memset(&gEeprom, 0, sizeof(gEeprom));
@@ -79,21 +96,7 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SET_NAV                   = false;
     gEeprom.VOX_SWITCH                = false;
     gEeprom.VOX_LEVEL                 = 1;
-#if defined(K10PRO_TX) && defined(ENABLE_VOX)
-    uint8_t vox[2];
-    PY25Q16_ReadBuffer(0x13005u, vox, sizeof(vox));
-    gEeprom.VOX_SWITCH                = vox[0] == 1;
-    gEeprom.VOX_LEVEL                 = vox[1] <= 9 ? vox[1] : 5;
-#endif
-    uint8_t beep_setting;
-    PY25Q16_ReadBuffer(0x13010u, &beep_setting, 1);
-    gEeprom.BEEP_CONTROL              = beep_setting != 0 && beep_setting != UINT8_MAX;
-    uint8_t display_mode;
-    PY25Q16_ReadBuffer(0x13009u, &display_mode, 1);
-    gEeprom.CHANNEL_DISPLAY_MODE      = display_mode <= MDF_NAME_FREQ ? display_mode : MDF_FREQUENCY;
-    uint8_t tail_setting;
-    PY25Q16_ReadBuffer(0x1301bu, &tail_setting, sizeof(tail_setting));
-    gEeprom.TAIL_TONE_ELIMINATION     = tail_setting != 0;
+    SETTINGS_LoadK10RadioSettings();
     gEeprom.DUAL_WATCH                = DUAL_WATCH_OFF;
     gEeprom.CROSS_BAND_RX_TX          = CROSS_BAND_OFF;
     gEeprom.BATTERY_SAVE              = 4;

@@ -120,5 +120,38 @@ int main(void)
     attributes[1] = 0;
     assert(!K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes)) && mutations == after_delete);
     assert(!K10_MEMORY_WriteChannel(999, record));
-    printf("K10 memory: %u full/torn power interruption cases and public write boundaries passed\n", 2 * points);
+
+    const uint32_t config = 0x13080;
+    uint8_t payload[128];
+    memset(payload, 0x56, sizeof(payload));
+    memset(initial + 0x13000, 0x35, 3 * SECTOR);
+    reset();
+    assert(K10_MEMORY_WriteConfig(config, payload, sizeof(payload)));
+    const unsigned config_points = mutations;
+    memcpy(expected, initial, sizeof(expected));
+    memcpy(expected + config, payload, sizeof(payload));
+    assert(!memcmp(simulated, expected, OWNER));
+    for (unsigned partial = 0; partial < 2; ++partial)
+        for (unsigned point = 1; point <= config_points; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!K10_MEMORY_WriteConfig(config, payload, sizeof(payload)));
+            powered = true;
+            cut_at = 0;
+            if (partial && point == 1) {
+                assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
+            } else {
+                assert(K10_MEMORY_Recover());
+                assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
+            }
+        }
+    reset();
+    assert(!K10_MEMORY_WriteConfig(0x13ffc, payload, sizeof(payload)));
+    assert(!K10_MEMORY_WriteConfig(0x14000, payload, sizeof(payload)));
+    assert(!K10_MEMORY_WriteConfig(0x17000, payload, sizeof(payload)));
+    assert(!K10_MEMORY_WriteConfig(0x20000, payload, sizeof(payload)));
+    assert(!mutations);
+    printf("K10 memory: %u channel and %u configuration full/torn power interruption cases passed\n",
+           2 * points, 2 * config_points);
 }

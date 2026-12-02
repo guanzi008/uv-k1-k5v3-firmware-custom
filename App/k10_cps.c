@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_cps.h"
+#include "k10_config_layout.h"
 #ifdef K10PRO_TX
 #include "k10_aprs_tx.h"
 #endif
@@ -18,11 +19,19 @@ static const uint8_t whitening[] = {
     0x16, 0x6c, 0x14, 0xe6, 0x2e, 0x91, 0x0d, 0x40, 0x21, 0x35, 0xd5, 0x40, 0x13, 0x03, 0xe9, 0x80
 };
 static bool memories_changed;
+static uint8_t config_changes;
 
 bool K10_CPS_TakeMemoryChanges(void)
 {
     const bool changed = memories_changed;
     memories_changed = false;
+    return changed;
+}
+
+uint8_t K10_CPS_TakeConfigChanges(void)
+{
+    const uint8_t changed = config_changes;
+    config_changes = 0;
     return changed;
 }
 
@@ -70,38 +79,12 @@ bool K10_CPS_AccessAllowed(void)
     return le32(flags) == UINT32_MAX;
 }
 
-static bool phone_read(uint32_t address, unsigned count)
+static enum K10_ConfigGroup config_group(uint32_t address, unsigned count, bool phone)
 {
-    if (address >= 0x10000 && address < 0x10380 && count == RECORD && address % RECORD == 0)
-        return true;  /* One selected VFO side. */
-    if ((address == 0x15000 || address == 0x15002) && count == 2)
-        return true;  /* A/B current selection. */
-    if (address >= 0x1a000 && address < 0x1a980 && count == 24) {
-        const unsigned offset = (address - 0x1a000) % 0x800u;
-        return offset < 384 && offset % 24 == 0;
-    }
-    if (address >= 0x13000 && address < 0x13128) {
-        const unsigned offset = address - 0x13000;
-        static const uint8_t single[] = {0xff, 0x3b, 0xff, 0x3f, 0xfb, 0xdb};
-        if (count == 1 && offset < 8u * sizeof(single))
-            return (single[offset / 8u] >> (offset % 8u)) & 1u;
-        if (count == 2)
-            return offset == 14 || offset == 30 || offset == 50;
-        return count == 16 && (offset == 248 || offset == 264 || offset == 280);
-    }
-    if (address >= 0x12100 && address < 0x12b10) {
-        const unsigned relative = address - 0x12100u;
-        const unsigned band = relative < 1536 ? relative / 512u : 3;
-        const unsigned field = band == 3 ? relative - 1536u : relative % 512u;
-        if (count == 1)
-            return field < (band ? 8u : 4u);
-        const unsigned payload = band == 3 ? 1032u : 264u;
-        if (field >= 8 && field - 8u < payload && (field - 8u) % BLOCK == 0) {
-            unsigned left = payload - (field - 8u);
-            return count == (left < BLOCK ? left : BLOCK);
-        }
-    }
-    return false;
+    const enum K10_ConfigGroup group = K10_CONFIG_PcGroup(address, count);
+    if (group == CPS_NO_GROUP && phone)
+        return K10_CONFIG_PhoneGroup(address, count);
+    return group;
 }
 
 static bool read_allowed(uint32_t address, unsigned count, bool phone)
@@ -113,21 +96,7 @@ static bool read_allowed(uint32_t address, unsigned count, bool phone)
         const unsigned left = MEMORIES - offset;
         return (phone && count == 1) || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
     }
-    if (address % BLOCK == 0) {
-        static const struct { uint16_t page; uint8_t pages, last; } tables[] = {
-            {0x10000 / BLOCK, 7, 128}, {0x12000 / BLOCK, 23, 16},
-            {0x13000 / BLOCK, 3, 40}, {0x15000 / BLOCK, 1, 16},
-            {0x16000 / BLOCK, 32, 128}, {0x1a000 / BLOCK, 3, 128},
-            {0x1a800 / BLOCK, 3, 128}, {0x1e000 / BLOCK, 2, 128},
-            {0x2e000 / BLOCK, 128, 128},
-        };
-        for (unsigned i = 0; i < sizeof(tables) / sizeof(tables[0]); ++i) {
-            const unsigned page = address / BLOCK - tables[i].page;
-            if (page < tables[i].pages && count == (page + 1u == tables[i].pages ? tables[i].last : BLOCK))
-                return true;
-        }
-    }
-    return phone && phone_read(address, count);
+    return config_group(address, count, phone) != CPS_NO_GROUP;
 }
 
 void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth)
@@ -147,6 +116,31 @@ static bool write_memory(uint32_t address, unsigned count, const uint8_t *data, 
     const unsigned left = ATTRIBUTES + MEMORIES - address;
     return !(address % BLOCK) && (count == BLOCK || (phone && count == (left < BLOCK ? left : BLOCK))) &&
            K10_MEMORY_DeleteBlock(address, data, count);
+}
+
+static bool write_config(uint32_t address, unsigned count, const uint8_t *data, bool phone)
+{
+    const enum K10_ConfigGroup group = config_group(address, count, phone);
+    if (group == CPS_NO_GROUP || !K10_MEMORY_Recover())
+        return false;
+    uint8_t old[BLOCK];
+    PY25Q16_ReadBuffer(address, old, count);
+    if (!memcmp(data, old, count))
+        return true;
+    if (!K10_CONFIG_Valid(group, address, data, old, count) ||
+        !K10_MEMORY_WriteConfig(address, data, count))
+        return false;
+    static const uint8_t changes[] = {
+        [CPS_VFO] = K10_CPS_CONFIG_RF,
+        [CPS_GENERAL] = K10_CPS_CONFIG_GENERAL,
+        [CPS_BOOKMARKS] = K10_CPS_CONFIG_BOOKMARKS,
+        [CPS_SCAN] = K10_CPS_CONFIG_SCAN,
+        [CPS_CONTACTS] = K10_CPS_CONFIG_RF,
+        [CPS_APRS] = K10_CPS_CONFIG_RF,
+        [CPS_MESSAGES] = 0,
+    };
+    config_changes |= changes[group];
+    return true;
 }
 
 static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned size)
@@ -204,9 +198,13 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
     const uint32_t address = le32(body + 4);
     const unsigned count = le16(body + 8);
     if (write) {
-        if (!write_memory(address, count, body + 16, phone))
+        if (address < 0x10000u || (address >= ATTRIBUTES && address < ATTRIBUTES + MEMORIES)) {
+            if (!write_memory(address, count, body + 16, phone))
+                return 0;
+            memories_changed = true;
+        } else if (!write_config(address, count, body + 16, phone)) {
             return 0;
-        memories_changed = true;
+        }
         put16(body, WRITE + 1);
         put16(body + 2, 4);
         return 8;

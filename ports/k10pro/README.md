@@ -31,7 +31,7 @@ and physical tests are recorded here.
 | RGB backlight | PB6/TIM1_CH3, PA15/TIM2_CH1, PB5/TIM3_CH2 | PWM code present; colour/current budget unverified |
 | Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core and dedicated keys mapped, hardware unverified |
 | Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
-| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; JEDEC-gated channel transactions | Verified in the NOR model with full and interrupted mutations |
+| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; JEDEC-gated channel and public settings transactions | Verified in the NOR model with full and interrupted mutations |
 | Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Startup side, VFO readback and channel save/rename/delete replayed |
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
 | Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. PTT and VOX replayed in the TX development preset |
@@ -39,7 +39,7 @@ and physical tests are recorded here.
 | Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning and all 1,979 stock patch packets replayed. Antenna/audio routing and presets pending |
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
 | GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
-| USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public table reads and channel writes | Both transports replayed. Pairing, full CPS writes and protected workflows pending |
+| USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public channel and settings tables | Both transports replayed. Pairing and protected workflows pending |
 | Chinese resources | F4HWN renders channel and list names from the stock or v6 GB2312 atlas | Tall/compact layout and erased glyphs replayed. Full menu localization pending |
 
 **CS6150XC does not exist as a separate device.** It was a misread silkscreen
@@ -50,7 +50,7 @@ engineering work item.
 
 - The default `K10Pro` preset has transmit disabled. `K10ProTx` enables
   the calibrated transmit path for development and bench verification.
-- K10 channel writes use a bounded journal and explicit K8/panel operations.
+- K10 channel and public settings writes use a bounded journal and explicit K8/panel operations.
   The legacy F4HWN initializer, generic writer and overlay allocator remain
   outside this path.
 - `0xA000` is not a safe settings area on K10; it overlaps stock channel data.
@@ -226,11 +226,14 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
 - `BT` controls the PHY6235SC interface and shows the module version and
   link state. USB and BLE retain independent K8 sessions. Their public
   reads cover channel and VFO records, bookmarks, scan lists and known
-  settings tables. Their writes cover ordinary channel records and logical
-  deletion.
+  settings tables. Their writes cover ordinary channels, logical deletion,
+  VFOs, bookmarks, scan lists, public general settings, broadcast tables,
+  contacts, APRS settings and preset messages. Each changed block preserves
+  reserved bytes and commits through the NOR journal before its acknowledge.
 - `ChSave`, `ChName` and `ChDele` update the ordinary channel table
   through the same writer. A journal at `0xC4000–0xC7FFF` holds a complete
-  replacement image for each affected sector. First use requires an
+  replacement image for each affected sector. Backup recovery uses the
+  firmware version supporting the corresponding write window. First use requires an
   identified writable NOR and empty journal sectors. Both available stock
   snapshots were checked for that empty range.
 - `BcMode`, `BcFreq` and `BcBFO` select the Si4732 mode, frequency
@@ -269,7 +272,7 @@ BK1080 builds. Each build is removed when the suite finishes.
 
 The whole product still has open work. This includes APRS messaging, persistent
 APRS history, scheduled beacons and FT8/Doppler applications,
-full CPS configuration writes and F4HWN extension storage, full Chinese
+protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent
 reference builds. [Run result](verification/mainline-2026-12-02.json)
