@@ -1426,7 +1426,9 @@ void APP_Update(void)
             if (gEeprom.BACKLIGHT_TIME == 0) {
                 if (gBlinkCounter == 0 || gBlinkCounter == 250)
                 {
+#ifdef ENABLE_FLASHLIGHT
                     GPIO_TogglePin(GPIO_PIN_FLASHLIGHT);
+#endif
                 }
             }
             else

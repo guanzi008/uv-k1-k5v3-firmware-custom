@@ -91,6 +91,10 @@ void Main(void)
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
     STACK_WatermarkInit();
 #endif
+#ifdef K10PRO_PORT
+    /* PB7 must be an input with a pull-down before SysTick starts sampling it. */
+    BOARD_PowerSenseInit();
+#endif
     SYSTICK_Init();
     BOARD_Init();
 

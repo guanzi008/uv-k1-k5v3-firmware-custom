@@ -89,6 +89,68 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness);
 
 void BACKLIGHT_InitHardware()
 {
+#ifdef K10PRO_PORT
+    LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_TIM2 | LL_APB1_GRP1_PERIPH_TIM3);
+    LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_TIM1);
+
+    LL_APB1_GRP1_ForceReset(LL_APB1_GRP1_PERIPH_TIM2 | LL_APB1_GRP1_PERIPH_TIM3);
+    LL_APB1_GRP2_ForceReset(LL_APB1_GRP2_PERIPH_TIM1);
+    LL_APB1_GRP1_ReleaseReset(LL_APB1_GRP1_PERIPH_TIM2 | LL_APB1_GRP1_PERIPH_TIM3);
+    LL_APB1_GRP2_ReleaseReset(LL_APB1_GRP2_PERIPH_TIM1);
+
+    LL_TIM_DisableCounter(TIM1);
+    LL_TIM_DisableCounter(TIM2);
+    LL_TIM_DisableCounter(TIM3);
+
+    LL_TIM_SetPrescaler(TIM1, 15);
+    LL_TIM_SetPrescaler(TIM2, 15);
+    LL_TIM_SetPrescaler(TIM3, 15);
+    LL_TIM_SetAutoReload(TIM1, 2500);
+    LL_TIM_SetAutoReload(TIM2, 2500);
+    LL_TIM_SetAutoReload(TIM3, 2500);
+    LL_TIM_SetCounterMode(TIM1, LL_TIM_COUNTERMODE_UP);
+    LL_TIM_SetCounterMode(TIM2, LL_TIM_COUNTERMODE_UP);
+    LL_TIM_SetCounterMode(TIM3, LL_TIM_COUNTERMODE_UP);
+
+    LL_TIM_OC_SetMode(TIM1, LL_TIM_CHANNEL_CH3, LL_TIM_OCMODE_PWM1);
+    LL_TIM_OC_SetMode(TIM2, LL_TIM_CHANNEL_CH1, LL_TIM_OCMODE_PWM1);
+    LL_TIM_OC_SetMode(TIM3, LL_TIM_CHANNEL_CH2, LL_TIM_OCMODE_PWM1);
+    LL_TIM_OC_SetPolarity(TIM1, LL_TIM_CHANNEL_CH3, LL_TIM_OCPOLARITY_HIGH);
+    LL_TIM_OC_SetPolarity(TIM2, LL_TIM_CHANNEL_CH1, LL_TIM_OCPOLARITY_HIGH);
+    LL_TIM_OC_SetPolarity(TIM3, LL_TIM_CHANNEL_CH2, LL_TIM_OCPOLARITY_HIGH);
+    LL_TIM_OC_SetCompareCH3(TIM1, 0);
+    LL_TIM_OC_SetCompareCH1(TIM2, 0);
+    LL_TIM_OC_SetCompareCH2(TIM3, 0);
+
+    LL_GPIO_InitTypeDef InitStruct;
+    LL_GPIO_StructInit(&InitStruct);
+    InitStruct.Mode = LL_GPIO_MODE_ALTERNATE;
+    InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
+    InitStruct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
+    InitStruct.Pull = LL_GPIO_PULL_NO;
+
+    InitStruct.Pin = LL_GPIO_PIN_6;
+    InitStruct.Alternate = LL_GPIO_AF11_TIM1;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_15;
+    InitStruct.Alternate = LL_GPIO_AF2_TIM2;
+    LL_GPIO_Init(GPIOA, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_5;
+    InitStruct.Alternate = LL_GPIO_AF1_TIM3;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    LL_TIM_CC_EnableChannel(TIM1, LL_TIM_CHANNEL_CH3);
+    LL_TIM_CC_EnableChannel(TIM2, LL_TIM_CHANNEL_CH1);
+    LL_TIM_CC_EnableChannel(TIM3, LL_TIM_CHANNEL_CH2);
+    LL_TIM_EnableAllOutputs(TIM1);
+    LL_TIM_EnableCounter(TIM1);
+    LL_TIM_EnableCounter(TIM2);
+    LL_TIM_EnableCounter(TIM3);
+    return;
+#endif
+
     LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_TIM7);
     LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1);
 
@@ -247,6 +309,14 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
 {
     // printf("BL: %d\n", brigtness);
 
+#ifdef K10PRO_PORT
+    const uint32_t compare = ((uint32_t)brightness * 2500u) / 255u;
+    LL_TIM_OC_SetCompareCH3(TIM1, compare);
+    LL_TIM_OC_SetCompareCH1(TIM2, compare);
+    LL_TIM_OC_SetCompareCH2(TIM3, compare);
+    return;
+#endif
+
     if (0 == brightness)
     {
         LL_TIM_DisableCounter(TIMx);
@@ -321,4 +391,14 @@ void BACKLIGHT_SetBrightness(uint8_t targetIndex)
 uint8_t BACKLIGHT_GetBrightness(void)
 {
     return currentIndex;
+}
+
+void BACKLIGHT_ForceOff(void)
+{
+    currentIndex = 0;
+    currentBrightness = 0;
+    targetBrightness = 0;
+    fadeStep = 0;
+    gUpdateBacklight = false;
+    BACKLIGHT_SetHardwareBrightness(0);
 }

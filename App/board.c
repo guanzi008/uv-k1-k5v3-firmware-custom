@@ -64,6 +64,84 @@
 
 void BOARD_GPIO_Init(void)
 {
+#ifdef K10PRO_PORT
+    LL_IOP_GRP1_EnableClock(
+        LL_IOP_GRP1_PERIPH_GPIOA   //
+        | LL_IOP_GRP1_PERIPH_GPIOB //
+        | LL_IOP_GRP1_PERIPH_GPIOC //
+        | LL_IOP_GRP1_PERIPH_GPIOF //
+    );
+
+    LL_GPIO_InitTypeDef InitStruct;
+    LL_GPIO_StructInit(&InitStruct);
+    InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
+    InitStruct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
+
+    /* Load every output latch before changing a pin to output so the first
+     * electrical level is already safe: audio muted, RGB dark, chip selects
+     * inactive and keypad rows high. */
+    LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_6 | LL_GPIO_PIN_15);
+    LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_3 | LL_GPIO_PIN_14);
+
+    LL_GPIO_ResetOutputPin(GPIOB, LL_GPIO_PIN_5 | LL_GPIO_PIN_6);
+    LL_GPIO_SetOutputPin(GPIOB,
+                         LL_GPIO_PIN_2 | LL_GPIO_PIN_3 | LL_GPIO_PIN_4 |
+                         LL_GPIO_PIN_8 | LL_GPIO_PIN_9);
+
+    LL_GPIO_ResetOutputPin(GPIOF, LL_GPIO_PIN_2);
+    LL_GPIO_SetOutputPin(GPIOF,
+                         LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_8 |
+                         LL_GPIO_PIN_9);
+
+    InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
+
+    InitStruct.Pull = LL_GPIO_PULL_NO;
+    InitStruct.Pin = LL_GPIO_PIN_3 | LL_GPIO_PIN_6 | LL_GPIO_PIN_15;
+    LL_GPIO_Init(GPIOA, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_2;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_8 | LL_GPIO_PIN_9;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_2 | LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_9;
+    LL_GPIO_Init(GPIOF, &InitStruct);
+
+    /* Keypad row outputs use the stock pull-up. PA14 is also SWCLK, but this
+     * board profile deliberately uses it as a row and does not reserve SWD. */
+    InitStruct.Pull = LL_GPIO_PULL_UP;
+    InitStruct.Pin = LL_GPIO_PIN_14;
+    LL_GPIO_Init(GPIOA, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_3 | LL_GPIO_PIN_4;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_8;
+    LL_GPIO_Init(GPIOF, &InitStruct);
+
+    InitStruct.Mode = LL_GPIO_MODE_INPUT;
+
+    /* Keypad columns PB15..PB12 and PA8. */
+    InitStruct.Pull = LL_GPIO_PULL_UP;
+    InitStruct.Pin = LL_GPIO_PIN_15 | LL_GPIO_PIN_14 | LL_GPIO_PIN_13 | LL_GPIO_PIN_12;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+
+    InitStruct.Pin = LL_GPIO_PIN_8;
+    LL_GPIO_Init(GPIOA, &InitStruct);
+
+    /* PTT is input-only on PC13; never configure it as an output. */
+    InitStruct.Pin = LL_GPIO_PIN_13;
+    LL_GPIO_Init(GPIOC, &InitStruct);
+
+    /* PB7 is high while the main power switch is on. */
+    InitStruct.Pull = LL_GPIO_PULL_DOWN;
+    InitStruct.Pin = LL_GPIO_PIN_7;
+    LL_GPIO_Init(GPIOB, &InitStruct);
+    return;
+#endif
+
+#ifndef K10PRO_PORT
     LL_IOP_GRP1_EnableClock(
         LL_IOP_GRP1_PERIPH_GPIOA   //
         | LL_IOP_GRP1_PERIPH_GPIOB //
@@ -144,7 +222,52 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pin = LL_GPIO_PIN_14 | LL_GPIO_PIN_13;
     LL_GPIO_Init(GPIOA, &InitStruct);
 #endif // ENABLE_SWD
+#endif // !K10PRO_PORT
 }
+
+#ifdef K10PRO_PORT
+enum
+{
+    POWER_SWITCH_NEVER_SEEN = 0,
+    POWER_SWITCH_ON         = 1,
+    POWER_SWITCH_OFF_LATCH  = 8,
+};
+
+static volatile uint8_t gPowerSwitchSamples;
+
+void BOARD_PowerSenseInit(void)
+{
+    LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOB);
+    LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_7, LL_GPIO_MODE_INPUT);
+    LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_7, LL_GPIO_PULL_DOWN);
+}
+
+void BOARD_PowerSenseTick10ms(void)
+{
+    uint8_t samples = gPowerSwitchSamples;
+
+    if (samples == POWER_SWITCH_OFF_LATCH)
+        return;
+
+    if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))
+    {
+        gPowerSwitchSamples = POWER_SWITCH_ON;
+    }
+    else if (samples != POWER_SWITCH_NEVER_SEEN)
+    {
+        /* Seven consecutive off samples after an observed on state latch the
+         * shutdown. A shorter low pulse is discarded by the next high sample. */
+        if (++samples >= POWER_SWITCH_OFF_LATCH)
+            samples = POWER_SWITCH_OFF_LATCH;
+        gPowerSwitchSamples = samples;
+    }
+}
+
+bool BOARD_PowerSenseResetPending(void)
+{
+    return gPowerSwitchSamples == POWER_SWITCH_OFF_LATCH;
+}
+#endif
 
 void BOARD_ADC_Init(void)
 {

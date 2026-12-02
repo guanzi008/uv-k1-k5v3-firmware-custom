@@ -21,6 +21,7 @@
 #endif
 #include "app/scanner.h"
 #include "audio.h"
+#include "board.h"
 #include "functions.h"
 #include "helper/battery.h"
 #include "misc.h"
@@ -55,6 +56,10 @@ uint32_t SCHEDULER_GetTick10ms(void)
 void SysTick_Handler(void)
 {
     gGlobalSysTickCounter++;
+
+#ifdef K10PRO_PORT
+    BOARD_PowerSenseTick10ms();
+#endif
     
     gNextTimeslice = true;
 
