@@ -15,6 +15,9 @@
  */
 
 #include "bk1080.h"
+#ifdef K10PRO_PORT
+    #include "driver/bk4819.h"
+#endif
 #include "driver/gpio.h"
 #include "driver/i2c.h"
 #include "driver/system.h"
@@ -31,6 +34,70 @@ static const uint16_t BK1080_RegisterTable[] =
 
 static bool gIsInitBK1080;
 
+#ifdef K10PRO_PORT
+static bool gBK1080Present;
+static bool gBK1080PresenceKnown;
+static bool gBK1080Powered;
+static bool gBK1080PathSaved;
+static bool gBK1080PreviousVhfLna;
+
+static bool BK1080_ReadRegisterRaw(BK1080_Register_t Register, uint16_t *pValue)
+{
+    uint8_t Value[2];
+
+    I2C_Start();
+    if (I2C_Write(0x80) < 0 || I2C_Write((Register << 1) | I2C_READ) < 0) {
+        I2C_Stop();
+        return false;
+    }
+
+    I2C_ReadBuffer(Value, sizeof(Value));
+    I2C_Stop();
+    *pValue = (Value[0] << 8) | Value[1];
+    return true;
+}
+
+static bool BK1080_WriteRegisterRaw(BK1080_Register_t Register, uint16_t Value)
+{
+    uint8_t Buffer[2];
+
+    Buffer[0] = 0x80;
+    Buffer[1] = (Register << 1) | I2C_WRITE;
+    I2C_Start();
+    if (I2C_WriteBuffer(Buffer, sizeof(Buffer)) < 0) {
+        I2C_Stop();
+        return false;
+    }
+
+    Value = ((Value >> 8) & 0xFF) | ((Value & 0xFF) << 8);
+    if (I2C_WriteBuffer(&Value, sizeof(Value)) < 0) {
+        I2C_Stop();
+        return false;
+    }
+
+    I2C_Stop();
+    return true;
+}
+
+static void BK1080_RestoreAudioPath(void)
+{
+    if (!gBK1080PathSaved)
+        return;
+
+    BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, gBK1080PreviousVhfLna);
+    gBK1080PathSaved = false;
+}
+
+static void BK1080_MarkBusFailure(void)
+{
+    gBK1080Present      = false;
+    gBK1080PresenceKnown = true;
+    gBK1080Powered      = false;
+    gIsInitBK1080       = false;
+    BK1080_RestoreAudioPath();
+}
+#endif
+
 uint16_t BK1080_BaseFrequency;
 uint16_t BK1080_FrequencyDeviation;
 
@@ -42,6 +109,67 @@ void BK1080_Init0(void)
 void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
 {
     unsigned int i;
+
+#ifdef K10PRO_PORT
+    if (!gBK1080PresenceKnown) {
+        uint16_t Id;
+        gBK1080PresenceKnown = true;
+        gBK1080Present       = BK1080_ReadRegisterRaw(BK1080_REG_01_CHIP_ID, &Id) && Id == 0x1080;
+    }
+
+    if (freq) {
+        if (!gBK1080Present)
+            return;
+
+        if (!gIsInitBK1080) {
+            /* The stock firmware selects the broadcast branch through BK4829
+             * REG33 bit 2 (GPIO4/VHF LNA) before starting the tuner. */
+            gBK1080PreviousVhfLna = BK4819_IsGpioOutSet(BK4819_GPIO4_PIN32_VHF_LNA);
+            gBK1080PathSaved      = true;
+            BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, true);
+
+            for (i = 0; i < ARRAY_SIZE(BK1080_RegisterTable); i++) {
+                if (!BK1080_WriteRegisterRaw(i, BK1080_RegisterTable[i])) {
+                    BK1080_MarkBusFailure();
+                    return;
+                }
+            }
+
+            SYSTEM_DelayMs(250);
+
+            if (!BK1080_WriteRegisterRaw(BK1080_REG_25_INTERNAL, 0xA83C) ||
+                !BK1080_WriteRegisterRaw(BK1080_REG_25_INTERNAL, 0xA8BC)) {
+                BK1080_MarkBusFailure();
+                return;
+            }
+
+            SYSTEM_DelayMs(60);
+            gIsInitBK1080 = true;
+        }
+        else if (!BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0201)) {
+            BK1080_MarkBusFailure();
+            return;
+        }
+
+        if (!BK1080_WriteRegisterRaw(BK1080_REG_05_SYSTEM_CONFIGURATION2, 0x0A5F)) {
+            BK1080_MarkBusFailure();
+            return;
+        }
+
+        gBK1080Powered = true;
+        BK1080_SetFrequency(freq, band/*, space*/);
+        return;
+    }
+
+    if (gBK1080Present &&
+        !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0241)) {
+        BK1080_MarkBusFailure();
+        return;
+    }
+    gBK1080Powered = false;
+    BK1080_RestoreAudioPath();
+    return;
+#endif
 
     if (freq) {
         // GPIO_ClearBit(&GPIOB->DATA, GPIOB_PIN_BK1080);
@@ -78,6 +206,17 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
 
 uint16_t BK1080_ReadRegister(BK1080_Register_t Register)
 {
+#ifdef K10PRO_PORT
+    uint16_t Value;
+
+    if (!gBK1080Present)
+        return 0xFFFF;
+    if (!BK1080_ReadRegisterRaw(Register, &Value)) {
+        BK1080_MarkBusFailure();
+        return 0xFFFF;
+    }
+    return Value;
+#else
     uint8_t Value[2];
 
     I2C_Start();
@@ -87,16 +226,24 @@ uint16_t BK1080_ReadRegister(BK1080_Register_t Register)
     I2C_Stop();
 
     return (Value[0] << 8) | Value[1];
+#endif
 }
 
 void BK1080_WriteRegister(BK1080_Register_t Register, uint16_t Value)
 {
+#ifdef K10PRO_PORT
+    if (!gBK1080Present)
+        return;
+    if (!BK1080_WriteRegisterRaw(Register, Value))
+        BK1080_MarkBusFailure();
+#else
     I2C_Start();
     I2C_Write(0x80);
     I2C_Write((Register << 1) | I2C_WRITE);
     Value = ((Value >> 8) & 0xFF) | ((Value & 0xFF) << 8);
     I2C_WriteBuffer(&Value, sizeof(Value));
     I2C_Stop();
+#endif
 }
 
 void BK1080_Mute(bool Mute)
@@ -106,6 +253,25 @@ void BK1080_Mute(bool Mute)
 
 void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/)
 {
+#ifdef K10PRO_PORT
+    uint16_t channel;
+
+    (void)band;
+    if (!gBK1080Present || !gBK1080Powered || frequency < 760)
+        return;
+
+    /* The stock BK1080 path always uses the 76 MHz channel origin and a
+     * 100 kHz tuning grid. 0x0A5F selects its 76-108 MHz configuration. */
+    channel = frequency - 760;
+    if (!BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel)) {
+        BK1080_MarkBusFailure();
+        return;
+    }
+
+    SYSTEM_DelayMs(10);
+    if (!BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel | 0x8000))
+        BK1080_MarkBusFailure();
+#else
     //uint8_t spacings[] = {20,10,5};
     //space %= 3;
 
@@ -120,6 +286,7 @@ void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/)
     BK1080_WriteRegister(BK1080_REG_03_CHANNEL, channel);
     SYSTEM_DelayMs(10);
     BK1080_WriteRegister(BK1080_REG_03_CHANNEL, channel | 0x8000);
+#endif
 }
 
 void BK1080_GetFrequencyDeviation(uint16_t Frequency)

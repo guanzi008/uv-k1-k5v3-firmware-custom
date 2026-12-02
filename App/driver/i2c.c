@@ -19,8 +19,13 @@
 #include "driver/i2c.h"
 #include "driver/systick.h"
 
-#define PIN_SCL     GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)
-#define PIN_SDA     GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)
+#ifdef K10PRO_PORT
+    #define PIN_SCL GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)
+    #define PIN_SDA GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)
+#else
+    #define PIN_SCL GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)
+    #define PIN_SDA GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)
+#endif
 
 // CRITICAL FIX: Define I2C timeout to prevent infinite hangs
 // If I2C slave doesn't respond, timeout after this many iterations

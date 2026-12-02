@@ -19,6 +19,7 @@
 
 enum BK1080_Register_t {
     BK1080_REG_00                       = 0x00U,
+    BK1080_REG_01_CHIP_ID               = 0x01U,
     BK1080_REG_02_POWER_CONFIGURATION   = 0x02U,
     BK1080_REG_03_CHANNEL               = 0x03U,
     BK1080_REG_05_SYSTEM_CONFIGURATION2 = 0x05U,
