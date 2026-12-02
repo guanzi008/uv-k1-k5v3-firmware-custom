@@ -1,10 +1,74 @@
-# UV-K10 Pro / K8 — F4HWN port P1
+# UV-K10 Pro / K8 — F4HWN firmware port
 
-**New: [native V7/P3 integration](native/README.md).** Uses the pinned V7 complete receiver and board baseline, with F4HWN-derived AF Scope and AF Spectro. See [mandatory boot/download contract](BOOT-CONTRACT.md). P1 below remains an isolated diagnostic target, not the V7 firmware.
+**Development snapshot. Do not flash. No K10 Pro hardware behaviour has been
+validated on a radio yet.** The baseline currently boots nothing beyond its
+existing F4HWN paths in the strict sense: RX initialization/calibration, TX,
+audio routing and USB/CPS remain disabled or unproven.
 
-The P1 diagnostic also configures PB7 and services a confirmed OFF transition at its foreground loop boundary. The P2 build inherits the same behavior from the pinned V7 source. [PB7 contract](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
+## Mainline
 
-**Developer diagnostic only. Do not flash.** This target is intentionally separate from the upstream K1/K5 V3 build. It reuses the upstream framebuffer and font, and imports independent K10 drivers from [e5eb633](https://github.com/guanzi008/uv-k10pro-firmware/tree/e5eb633bf15a3963167e44d5440c5f0f648ec91b). The upstream base is 83bb4dc1c441c14070b93833dd036eac1937313e. Apache-2.0 upstream license and MIT imported code notices are retained. No vendor image, font package or patch is distributed.
+The product mainline is **F4HWN's resident application and UI adapted to the K10
+Pro board**, built with the `K10Pro` CMake preset and selected by
+`K10PRO_PORT`. Keep changes behind that switch and preserve the K1/K5 code path.
+
+The independent [P1 diagnostic](#p1-rf-and-cw-diagnostic) and the
+[V7/P4 native research integration](native/README.md) are **not firmware
+alternatives**. They are evidence sources for pins, stock register sequences,
+storage formats, boot behaviour and replay tests. They must not replace the
+F4HWN application, menu, channel UI or overlay-app ABI. In particular, P4's
+native UI experiment is not the K10 Pro product direction.
+
+The only confirmed product baseline remains the stock firmware already verified
+by the owner. This branch is a development port until build, package, recovery
+and physical tests are recorded here.
+
+## Hardware utilization
+
+| Hardware / interface | F4HWN K10 Pro integration | Status |
+|---|---|---|
+| PY32F071, 128 KiB flash / 16 KiB RAM | Application entry `0x08002000`; board GPIO and clock baseline | Builds; not hardware-verified |
+| LCD 128x64 on SPI1 | Existing F4HWN framebuffer; D/C moved to PF2 | Code present; panel not verified |
+| RGB backlight | PB6/TIM1_CH3, PA15/TIM2_CH1, PB5/TIM3_CH2 | PWM code present; colour/current budget unverified |
+| Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Pin contract recovered; resident driver pending |
+| Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
+| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; exact JEDEC check; all writes disabled | Read-only boundary present |
+| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, scan lists at `0x16000` | Format recovered; resident read-only decoder pending |
+| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; identity probe only | No receiving/calibration path; TX hard-disabled |
+| FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
+| Si4732 | PB8/PB9 software I2C, address `0x11`; driver retained but not started | Coexistence with BK1080 unresolved |
+| Audio ADC / LM4898 | PB1/ADC_IN9, TIM15/DMA stock candidate; LM4898 amplifier control uncertain | Not integrated |
+| GNSS ATGM336H-5N31 | USART1 candidate and REG33 power bit | Not integrated; board route/power polarity still being verified |
+| USB / PHY6235SC | PY32 native USB CDC and PHY6235 BLE/RISC-V companion | F4HWN CPS protocol not compatible; interface not mapped |
+| Chinese resources / full font | Existing F4HWN asset machinery and the owner's stock Chinese resource evidence | No K10 Chinese UI integration yet |
+
+**CS6150XC does not exist as a separate device.** It was a misread silkscreen
+marking beside the BK4829. Do not add a CS6150XC driver, GPIO map or reverse
+engineering work item.
+
+## Safety boundaries
+
+- TX remains forcibly disabled. Do not enable PA, tuning or calibration code
+  based on BK4819 assumptions; BK4829 receive semantics are incomplete.
+- The external NOR is read-only. Do not run the legacy F4HWN initializer,
+  channel writer, flash allocator, overlay updater or settings writer on K10.
+- `0xA000` is not a safe settings area on K10; it overlaps stock channel data.
+- The emitted ELF/BIN is a development image, not an official CPS/update
+  container, and has no validated recovery path from this branch.
+- P1 replay registration values and synthetic bus activity are not proof of a
+  working receiver, calibrated RSSI, audio, keypad or display.
+
+## P1 diagnostic (research only)
+
+The P1 diagnostic also configures PB7 and services a confirmed OFF transition at
+its foreground loop boundary. The P2 research build inherits the same behaviour
+from the pinned V7 source. [PB7 contract](https://github.com/guanzi008/uv-k10pro-firmware/blob/ebbd2104f4e347df5bd752d9cb5d182ba4d87d2f/docs/boot-power-switch.md)
+
+This target is intentionally separate from the upstream K1/K5 V3 build and from
+the F4HWN product mainline. It reuses the upstream framebuffer and font, and
+imports independent K10 drivers from [e5eb633](https://github.com/guanzi008/uv-k10pro-firmware/tree/e5eb633bf15a3963167e44d5440c5f0f648ec91b). The upstream base is
+83bb4dc1c441c14070b93833dd036eac1937313e. Apache-2.0 upstream license and MIT
+imported code notices are retained. No vendor image, font package or patch is
+distributed.
 
 ## Board contract
 
@@ -15,7 +79,7 @@ The P1 diagnostic also configures PB7 and services a confirmed OFF transition at
 | Backlight | PF8/TIM7 | PB6 TIM1_CH3, PA15 TIM2_CH1, PB5 TIM3_CH2 |
 | Keypad | PB3..6 / PB12..15 | PF8/PB4/PB3/PA14 rows, PB15..12/PA8 columns; PC13 PTT |
 | RF | PB8/PB9/PF9 | PF5/PF6/PF9; 8-bit command, 16-bit value MSB first |
-| BK1080 | PF5/PF6 | K10 physical bus unresolved; conflicts with K10 RF |
+| BK1080 | PF5/PF6 | PB8/PB9 software I2C in the resident adaptation; board route still unverified |
 | Si4732 | not mapped | PB8/PB9 software I2C 0x11; driver retained, not started |
 | NOR | 25Q16, 2 MiB | 25Q32, 4 MiB owner report; SPI2 PA0/1/2 + PA3 CS, exact JEDEC check |
 | ADC | PA4 overlay audio | PB1/ADC_IN9 AFSK; PB0 battery; analog routing unresolved |
@@ -26,7 +90,17 @@ The upstream board initializes PC13 as flashlight output; K10 PC13 is PTT input.
 
 K10 record ranges: 999 x 64 at 0; VFO 0x10000, shared band attributes 0x11000, scan lists 0x16000. Official ZK starts 0x50000; Si47xx patch read at 0xA0000. Read-only diagnostic accesses just records and attributes. Non-ASCII name bytes are replaced for this ASCII diagnostic; original bytes remain untouched. No tuning or TX is performed.
 
-## Build and tests
+## F4HWN mainline build and tests
+
+The K10 Pro product target is built from the repository root:
+
+    cmake --fresh --preset K10Pro
+    cmake --build --preset K10Pro -j
+
+`compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
+for structural inspection only until package and recovery work is complete.
+
+## P1 diagnostic build and tests
 
     make -C ports/k10pro test
     make -C ports/k10pro verify
