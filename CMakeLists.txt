@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
+option(K10PRO_PORT "Build the F4HWN K10 Pro hardware adaptation" OFF)
 option(K10PRO_ALLOW_LEGACY_BUILD "Build legacy K1/K5 V3 only, never K10" OFF)
-if(NOT K10PRO_ALLOW_LEGACY_BUILD)
-    message(FATAL_ERROR "K10 branch: use make -C ports/k10pro verify. Legacy images are incompatible.")
+if(K10PRO_PORT AND K10PRO_ALLOW_LEGACY_BUILD)
+    message(FATAL_ERROR "K10PRO_PORT and K10PRO_ALLOW_LEGACY_BUILD are mutually exclusive.")
+endif()
+if(NOT K10PRO_PORT AND NOT K10PRO_ALLOW_LEGACY_BUILD)
+    message(FATAL_ERROR "K10 branch: configure the K10Pro preset. Legacy images are incompatible unless K10PRO_ALLOW_LEGACY_BUILD is explicitly enabled.")
 endif()
 
 set(CMAKE_C_STANDARD 11)
@@ -20,6 +24,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
+
+if(K10PRO_PORT)
+    message(STATUS "Building K10 Pro adaptation (PY32F071, app 0x08002000..0x0801FF00)")
+    add_compile_definitions(K10PRO_PORT=1)
+endif()
 
 enable_language(C ASM)
 
@@ -75,6 +84,10 @@ if(TARGET)
     set(EXE_NAME ${TARGET})
 else()
     set(EXE_NAME "firmware")
+endif()
+
+if(K10PRO_PORT AND NOT "${EXE_NAME}" STREQUAL "f4hwn.k10pro")
+    message(FATAL_ERROR "The K10 Pro port requires TARGET=f4hwn.k10pro.")
 endif()
 
 if(DEV)

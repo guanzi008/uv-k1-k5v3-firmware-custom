@@ -180,6 +180,36 @@
                 "EDITION_STRING": "Service",
                 "TARGET": "f4hwn.service"
             }
+        },
+        {
+            "name": "K10Pro",
+            "inherits": "default",
+            "cacheVariables": {
+                "K10PRO_PORT": true,
+                "ENABLE_NO_HEAP": true,
+                "ENABLE_UART": false,
+                "ENABLE_USB": true,
+                "ENABLE_FMRADIO": true,
+                "ENABLE_FLASHLIGHT": false,
+                "ENABLE_SPECTRUM": true,
+                "ENABLE_FEAT_F4HWN_K5VIEWER": false,
+                "ENABLE_FEAT_F4HWN_MULTIBOOT": false,
+                "ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG": false,
+                "ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY": false,
+                "ENABLE_FEAT_F4HWN_OVERLAY_APPS": false,
+                "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": false,
+                "ENABLE_FEAT_F4HWN_OVERLAY_INFO": false,
+                "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": false,
+                "ENABLE_FEAT_F4HWN_FW_ASSETS": false,
+                "ENABLE_FEAT_F4HWN_SET_FNT": false,
+                "ENABLE_FEAT_F4HWN_AUDIO_SCOPE": false,
+                "ENABLE_FEAT_F4HWN_RXTX_LOG": false,
+                "ENABLE_FEAT_F4HWN_RXTX_LOG_WRAP": false,
+                "ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER": false,
+                "ENABLE_SWD": false,
+                "EDITION_STRING": "K10 Pro",
+                "TARGET": "f4hwn.k10pro"
+            }
         }
     ],
     "buildPresets": [
@@ -194,6 +224,10 @@
         {
             "name": "Service",
             "configurePreset": "Service"
+        },
+        {
+            "name": "K10Pro",
+            "configurePreset": "K10Pro"
         }
     ]
 }

@@ -52,8 +52,12 @@
      Internal SRAM. */
 /* #define FORBID_VECT_TAB_MIGRATION */
 /* #define VECT_TAB_SRAM */
+#if defined(K10PRO_PORT)
+#define VECT_TAB_OFFSET  0x2000 /*!< K10 Pro bootloader reserves 8 KiB. */
+#else
 #define VECT_TAB_OFFSET  0x2800 /*!< Vector Table base offset field.
                                    This value must be a multiple of 0x100. */
+#endif
 /******************************************************************************/
 /*----------------------------------------------------------------------------
   Clock Variable definitions

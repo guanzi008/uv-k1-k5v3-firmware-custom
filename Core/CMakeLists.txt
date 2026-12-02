@@ -14,4 +14,8 @@ target_sources(Core INTERFACE
     startup_py32f071xx.s
 )
 
-target_link_options(Core INTERFACE "-T" "${CMAKE_CURRENT_SOURCE_DIR}/py32f071xb.ld")
+if(K10PRO_PORT)
+    target_link_options(Core INTERFACE "-T" "${CMAKE_CURRENT_SOURCE_DIR}/py32f071xb-k10pro.ld")
+else()
+    target_link_options(Core INTERFACE "-T" "${CMAKE_CURRENT_SOURCE_DIR}/py32f071xb.ld")
+endif()

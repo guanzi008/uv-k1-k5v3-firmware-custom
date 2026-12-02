@@ -17,7 +17,7 @@ set -euo pipefail
 # ---------------------------------------------
 
 IMAGE=uvk1-uvk5v3
-RELEASE_PRESETS=(Fusion Service)
+RELEASE_PRESETS=(K10Pro)
 FLASH_LIMIT=$((118 * 1024))
 RAM_LIMIT=$((16 * 1024))
 ASSETS_LIMIT=$((16 * 1024))   # firmware asset zone of a slot (MB_ASSET_SLOT_SIZE)
@@ -36,10 +36,14 @@ EXTRA_ARGS=("$@")
 # ---------------------------------------------
 # Validate preset name
 # ---------------------------------------------
-if [[ ! "$PRESET" =~ ^(Custom|Fusion|Service|All)$ ]]; then
+if [[ ! "$PRESET" =~ ^(Custom|Fusion|Service|K10Pro|All)$ ]]; then
   echo "❌ Unknown preset: '$PRESET'"
-  echo "Valid presets are: Custom, Fusion, Service, All"
+  echo "Valid presets are: K10Pro, Custom, Fusion, Service, All"
   exit 1
+fi
+
+if [[ "$PRESET" == "K10Pro" ]]; then
+  FLASH_LIMIT=122624
 fi
 
 QUIET=0
