@@ -8,6 +8,9 @@ bool K10_Bluetooth_Start(void);
 void K10_Bluetooth_Stop(void);
 bool K10_Bluetooth_Poll(void);
 enum K10_BT_State K10_Bluetooth_State(void);
+#ifdef K10PRO_TX
+bool K10_Bluetooth_HasInput(void);
+#endif
 const char *K10_Bluetooth_Version(void);
 
 #endif

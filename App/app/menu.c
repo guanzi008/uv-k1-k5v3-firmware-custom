@@ -316,8 +316,12 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
 
         case MENU_TXP:
+#ifdef K10PRO_TX
+            *pMax = K10_CHANNEL_MaxPower();
+#else
             //*pMin = 0;
             *pMax = ARRAY_SIZE(gSubMenu_TXP) - 1;
+#endif
             break;
 
         case MENU_SFT_D:
@@ -639,7 +643,11 @@ void MENU_AcceptSetting(void)
             return;
 
         case MENU_TXP:
+#ifdef K10PRO_TX
+            gTxVfo->OUTPUT_POWER = K10_CHANNEL_PowerSetting(gSubMenuSelection);
+#else
             gTxVfo->OUTPUT_POWER = gSubMenuSelection;
+#endif
             gRequestSaveChannel = 1;
             return;
 
@@ -1145,7 +1153,11 @@ void MENU_ShowCurrentSetting(void)
             break;
 
         case MENU_TXP:
+#ifdef K10PRO_TX
+            gSubMenuSelection = K10_CHANNEL_PowerLevel(gTxVfo->OUTPUT_POWER);
+#else
             gSubMenuSelection = gTxVfo->OUTPUT_POWER;
+#endif
             break;
 
         case MENU_RESET:

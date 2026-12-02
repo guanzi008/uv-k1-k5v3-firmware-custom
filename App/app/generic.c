@@ -156,6 +156,9 @@ void GENERIC_Key_PTT(bool bKeyPressed)
     if (gScreenToDisplay != DISPLAY_MENU)     // 1of11 .. don't close the menu
         gRequestDisplayScreen = DISPLAY_MAIN;
 
+#ifdef K10PRO_TX
+    goto start_tx;
+#endif
 
     if (!gDTMF_InputMode && gDTMF_InputBox_Index == 0)
         goto start_tx;  // wasn't entering a DTMF code .. start TX'ing (maybe)

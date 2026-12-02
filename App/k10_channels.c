@@ -8,7 +8,7 @@
 #include "k10_memory.h"
 
 enum {
-    RECORD_BYTES = 64,
+    RECORD_BYTES = K10_CHANNEL_RECORD_BYTES,
     VFO_BASE = 0x10000,
     ATTRIBUTES_BASE = 0x11000,
     BOOKMARKS_BASE = 0x15000,
@@ -34,6 +34,11 @@ static const STEP_Setting_t steps[] = {
     STEP_1kHz, STEP_1_5kHz, STEP_2kHz, STEP_2_5kHz, STEP_5kHz, STEP_6_25kHz,
     STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
 };
+static const uint32_t stock_bands[][2] = {
+    {2500000, 7600000}, {10800000, 13599990}, {13600000, 17399990},
+    {17400000, 34999990}, {35000000, 39999990}, {40000000, 46999990},
+    {47000000, 58000000},
+};
 
 static uint16_t read_le16(const uint8_t *data)
 {
@@ -56,6 +61,80 @@ void K10_CHANNEL_InvalidateAttributes(void)
     attribute_start = UINT16_MAX;
 }
 
+static uint32_t band_group_address(unsigned selected)
+{
+    if (selected > BAND_GROUP_COUNT)
+        return 0;
+    uint32_t address = INLINE_BANDS;
+    for (unsigned group = 1; group <= selected; ++group) {
+        const uint32_t base = BAND_GROUPS + (group - 1u) * BAND_GROUP_BYTES;
+        uint8_t header[4];
+        PY25Q16_ReadBuffer(base, header, sizeof(header));
+        if (read_le32(header) != 0x5a5a9876u)
+            return 0;
+        if (group == selected)
+            address = base + BAND_GROUP_FLAGS;
+    }
+    return address;
+}
+
+unsigned K10_CHANNEL_StockBand(uint32_t frequency)
+{
+    for (unsigned band = 0; band < ARRAY_SIZE(stock_bands); ++band)
+        if (frequency >= stock_bands[band][0] && frequency <= stock_bands[band][1])
+            return band;
+    return BAND_N_ELEM;
+}
+
+#ifdef K10PRO_TX
+bool K10_CHANNEL_TxLimits(uint32_t frequency, uint32_t *lower, uint32_t *upper)
+{
+    const unsigned band = K10_CHANNEL_StockBand(frequency);
+    if (band >= BAND_N_ELEM)
+        return false;
+
+    uint8_t policy[3], permission;
+    PY25Q16_ReadBuffer(BAND_POLICY, policy, sizeof(policy));
+    if (policy[0] > 1 || policy[2] > 1)
+        return false;
+    const uint32_t table = band_group_address(policy[1]);
+    if (!table)
+        return false;
+    PY25Q16_ReadBuffer(table + 8u + band, &permission, 1);
+    if (permission != 1)
+        return false;
+
+    *lower = stock_bands[band][0];
+    *upper = stock_bands[band][1];
+    if (!policy[0])
+        return true;
+    uint8_t raw_lower[4], raw_upper[4];
+    PY25Q16_ReadBuffer(table + 80u + 4u * band, raw_lower, sizeof(raw_lower));
+    PY25Q16_ReadBuffer(table + 112u + 4u * band, raw_upper, sizeof(raw_upper));
+    const uint32_t first = read_le32(raw_lower), last = read_le32(raw_upper);
+    return first >= *lower && last <= *upper && first < last &&
+           frequency >= first && frequency <= last;
+}
+
+unsigned K10_CHANNEL_MaxPower(void)
+{
+    uint8_t model;
+    PY25Q16_ReadBuffer(0x1b000u, &model, 1);
+    return model == 1 ? 2 : 1;
+}
+
+unsigned K10_CHANNEL_PowerLevel(uint8_t setting)
+{
+    return setting == OUTPUT_POWER_HIGH ? K10_CHANNEL_MaxPower() : setting == OUTPUT_POWER_MID ? 1 : 0;
+}
+
+uint8_t K10_CHANNEL_PowerSetting(unsigned level)
+{
+    static const uint8_t settings[] = {OUTPUT_POWER_LOW1, OUTPUT_POWER_MID, OUTPUT_POWER_HIGH};
+    return settings[level < ARRAY_SIZE(settings) ? level : 1];
+}
+#endif
+
 void K10_CHANNEL_LoadBandPolicy(void)
 {
     uint8_t policy[2];
@@ -64,24 +143,10 @@ void K10_CHANNEL_LoadBandPolicy(void)
     if (policy[0] != 1)
         return;
 
-    uint32_t flags_address = INLINE_BANDS;
-    const uint8_t selected = policy[1];
-    if (selected <= BAND_GROUP_COUNT) {
-        /* The stock selector counts consecutive valid headers from group 1. */
-        for (unsigned group = 1; group <= selected; ++group) {
-            const uint32_t base = BAND_GROUPS + (group - 1u) * BAND_GROUP_BYTES;
-            uint8_t header[4];
-            PY25Q16_ReadBuffer(base, header, sizeof(header));
-            if (read_le32(header) != 0x5a5a9876u)
-                break;
-            if (group == selected)
-                flags_address = base + BAND_GROUP_FLAGS;
-        }
-    }
-
+    const uint32_t flags_address = band_group_address(policy[1]);
     uint8_t flags[BAND_N_ELEM];
     uint8_t mask = 0;
-    PY25Q16_ReadBuffer(flags_address, flags, sizeof(flags));
+    PY25Q16_ReadBuffer(flags_address ? flags_address : INLINE_BANDS, flags, sizeof(flags));
     for (unsigned band = 0; band < BAND_N_ELEM; ++band)
         if (flags[band] != 0)
             mask |= 1u << band;
@@ -195,16 +260,29 @@ uint8_t K10_CHANNEL_ReadScanSelector(uint16_t channel)
     return selector <= MR_CHANNELS_LIST ? selector + 1u : 0;
 }
 
+uint32_t K10_CHANNEL_StockTone(uint8_t type, uint32_t value)
+{
+    if ((type == CODE_TYPE_CONTINUOUS_TONE && value >= 600u && value <= 2600u) ||
+        ((type == CODE_TYPE_DIGITAL || type == CODE_TYPE_REVERSE_DIGITAL) && value <= 0x1ffu) ||
+        (type == K10_TONE_RAW23 && value <= 0x7fffffu) ||
+        (type == K10_TONE_RAW24 && value <= 0xffffffu))
+        return (uint32_t)type << 24 | value;
+    return 0;
+}
+
 static void decode_tone(FREQ_Config_t *config, uint8_t type, uint32_t value)
 {
-    if (type == CODE_TYPE_CONTINUOUS_TONE && value >= 600u && value <= 2600u) {
+    const uint32_t tone = K10_CHANNEL_StockTone(type, value);
+    if (!tone)
+        return;
+    if (type == CODE_TYPE_CONTINUOUS_TONE) {
         uint8_t index = DCS_GetCtcssCode(value);
         if (index != UINT8_MAX && CTCSS_Options[index] == value) {
             config->CodeType = type;
             config->Code = index;
             return;
         }
-    } else if ((type == CODE_TYPE_DIGITAL || type == CODE_TYPE_REVERSE_DIGITAL) && value <= 0x1ffu) {
+    } else if (type == CODE_TYPE_DIGITAL || type == CODE_TYPE_REVERSE_DIGITAL) {
         for (uint8_t index = 0; index < DCS_OPTION_COUNT; ++index) {
             if (DCS_GetOption(index) == value) {
                 config->CodeType = type;
@@ -212,12 +290,9 @@ static void decode_tone(FREQ_Config_t *config, uint8_t type, uint32_t value)
                 return;
             }
         }
-    } else if (!((type == K10_TONE_RAW23 && value <= 0x7fffffu) ||
-                 (type == K10_TONE_RAW24 && value <= 0xffffffu))) {
-        return;
     }
     /* Preserve valid codes outside the F4HWN menus in the stock representation. */
-    config->StockTone = (uint32_t)type << 24 | value;
+    config->StockTone = tone;
 }
 
 uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config)
@@ -241,11 +316,8 @@ uint32_t K10_CHANNEL_OffsetFrequency(uint32_t frequency, uint32_t offset, unsign
     return frequency;
 }
 
-bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t *info)
+bool K10_CHANNEL_ReadRecord(uint16_t channel, unsigned side, uint8_t *raw)
 {
-    static const ModulationMode_t modes[] = {
-        MODULATION_FM, MODULATION_AM, MODULATION_USB, MODULATION_CW,
-    };
     if (side >= 2 || read_band(channel) >= BAND_N_ELEM)
         return false;
 
@@ -255,12 +327,20 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
         slot = 2u * (channel - FREQ_CHANNEL_FIRST) + side;
         base = VFO_BASE;
     }
+    PY25Q16_ReadBuffer(base + slot * RECORD_BYTES, raw, RECORD_BYTES);
+    return decode_frequency(raw) != 0;
+}
+
+bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t *info)
+{
+    static const ModulationMode_t modes[] = {
+        MODULATION_FM, MODULATION_AM, MODULATION_USB, MODULATION_CW,
+    };
     uint8_t raw[RECORD_BYTES];
-    PY25Q16_ReadBuffer(base + slot * RECORD_BYTES, raw, sizeof(raw));
-    const uint32_t frequency = decode_frequency(raw);
-    if (!frequency)
+    if (!K10_CHANNEL_ReadRecord(channel, side, raw))
         return false;
 
+    const uint32_t frequency = read_le32(raw);
     *info = (ChannelScanDisplayInfo_t){0};
     info->rx.Frequency = frequency;
     info->offset = read_le32(raw + 4);
@@ -279,7 +359,12 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
     info->busyChannelLock = raw[0x11] == 1;
     info->squelchLevel = raw[0x17] <= 9 ? raw[0x17] : 4;
     info->txLock = true;
+#ifdef K10PRO_TX
+    const unsigned level = raw[0x10] <= K10_CHANNEL_MaxPower() ? raw[0x10] : 1;
+    info->outputPower = K10_CHANNEL_PowerSetting(level);
+#else
     info->outputPower = OUTPUT_POWER_LOW1;
+#endif
 
     if (info->modulation == MODULATION_FM) {
         decode_tone(&info->rx, raw[0x0a], read_le32(raw + 0x28));
@@ -310,6 +395,9 @@ bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo)
             break;
         }
     record[0x11] = vfo->BUSY_CHANNEL_LOCK != 0;
+#ifdef K10PRO_TX
+    record[0x10] = K10_CHANNEL_PowerLevel(vfo->OUTPUT_POWER);
+#endif
     record[0x12] = vfo->FrequencyReverse;
     record[0x15] = vfo->Modulation <= MODULATION_CW ? vfo->Modulation : MODULATION_FM;
     record[0x16] = vfo->SCANLIST_PARTICIPATION > 0 &&

@@ -8,9 +8,19 @@
 enum {
     K10_TONE_RAW23 = 4,
     K10_TONE_RAW24 = 5,
+    K10_CHANNEL_RECORD_BYTES = 64,
 };
 
 uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config);
+uint32_t K10_CHANNEL_StockTone(uint8_t type, uint32_t value);
+unsigned K10_CHANNEL_StockBand(uint32_t frequency);
+bool K10_CHANNEL_ReadRecord(uint16_t channel, unsigned side, uint8_t *raw);
+#ifdef K10PRO_TX
+bool K10_CHANNEL_TxLimits(uint32_t frequency, uint32_t *lower, uint32_t *upper);
+unsigned K10_CHANNEL_MaxPower(void);
+unsigned K10_CHANNEL_PowerLevel(uint8_t setting);
+uint8_t K10_CHANNEL_PowerSetting(unsigned level);
+#endif
 bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo);
 bool K10_CHANNEL_Rename(uint16_t channel, const char *name);
 bool K10_CHANNEL_Delete(uint16_t channel);

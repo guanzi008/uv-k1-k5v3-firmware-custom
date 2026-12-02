@@ -123,6 +123,16 @@ const char *K10_Bluetooth_Version(void)
     return cps.module_version;
 }
 
+#ifdef K10PRO_TX
+bool K10_Bluetooth_HasInput(void)
+{
+    if (!cps.bluetooth)
+        return false;
+    const unsigned left = DMA1_Channel6->CNDTR;
+    return left > RING || (RING - left) % RING != tail || (DMA1->ISR & (DMA_ISR_TCIF6 | DMA_ISR_TEIF6));
+}
+#endif
+
 bool K10_Bluetooth_Poll(void)
 {
     if (!cps.bluetooth)

@@ -38,6 +38,7 @@ class Receiver(Resident):
         self.gate = False
         self.gate_history = []
         self.bits = self.word = self.samples = 0
+        self.chip_id = chip_id
         self.registers = defaultdict(int, {0: chip_id})
         self.pending = defaultdict(deque)
         self.rf_writes = []
@@ -78,6 +79,11 @@ class Receiver(Resident):
         address, size = self.symbols[name]
         self.cpu.mem_write(address, (value & ((1 << (size * 8)) - 1)).to_bytes(size, "little"))
 
+    def check_rf_write(self, reg, value):
+        assert not (reg == 0x30 and value != 0x0302 and value & 0x000e)
+        assert not (reg == 0x36 and value & 0xff80)
+        assert not (reg == 0x33 and value & 0x0020)
+
     def port_f_write(self, cpu, _access, address, _size, value, _context):
         if address not in (GPIOF + SET, GPIOF + CLEAR):
             return
@@ -92,9 +98,7 @@ class Receiver(Resident):
                 assert self.samples == 16
             else:
                 reg, result = self.command, self.word
-                assert not (reg == 0x30 and result != 0x0302 and result & 0x000e)
-                assert not (reg == 0x36 and result & 0xff80)
-                assert not (reg == 0x33 and result & 0x0020)
+                self.check_rf_write(reg, result)
                 self.registers[reg] = result
                 self.rf_writes.append((reg, result))
             return
@@ -112,7 +116,8 @@ class Receiver(Resident):
             self.command, self.word = self.word, 0
             if self.command & 0x80:
                 reg = self.command & 0x7f
-                self.reply = self.pending[reg].popleft() if self.pending[reg] else self.registers[reg]
+                default = self.chip_id if reg == 0 else self.registers[reg]
+                self.reply = self.pending[reg].popleft() if self.pending[reg] else default
                 self.rf_reads.append(reg)
 
     def sdio_read(self, cpu, _access, address, _size, _value, _context):

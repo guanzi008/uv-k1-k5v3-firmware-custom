@@ -31,6 +31,9 @@ void     BOARD_PowerSenseInit(void);
 void     BOARD_PowerSenseTick10ms(void);
 bool     BOARD_PowerSenseResetPending(void);
 void     BOARD_PowerSenseService(void);
+#ifdef K10PRO_TX
+bool     BOARD_K10_ReadBattery(uint16_t *average);
+#endif
 #else
 static inline void BOARD_PowerSenseService(void) {}
 #endif

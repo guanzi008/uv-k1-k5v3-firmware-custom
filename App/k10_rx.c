@@ -5,6 +5,9 @@
 #include "driver/py25q16.h"
 #include "driver/system.h"
 #include "k10_channels.h"
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+#include "k10_tx.h"
+#endif
 
 enum {
     IRQ_PENDING = 1u << 0,
@@ -139,6 +142,18 @@ bool K10_RX_IsTuned(void)
     return rx.tuned;
 }
 
+#ifdef K10PRO_TX
+bool K10_RX_Ready(void)
+{
+    return rx.armed && !rx.empty_irq_ticks;
+}
+
+bool K10_RX_CarrierPresent(void)
+{
+    return rx.carrier;
+}
+#endif
+
 bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow)
 {
     const uint16_t state = BK4819_ReadRegister(BK4819_REG_31);
@@ -170,19 +185,6 @@ bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow)
     return true;
 }
 
-static unsigned calibration_band(uint32_t units)
-{
-    static const uint32_t bands[][2] = {
-        {2500000, 7600000}, {10800000, 13599990}, {13600000, 17399990},
-        {17400000, 34999990}, {35000000, 39999990}, {40000000, 46999990},
-        {47000000, 58000000},
-    };
-    for (unsigned band = 0; band < sizeof(bands) / sizeof(bands[0]); ++band)
-        if (units >= bands[band][0] && units <= bands[band][1])
-            return band;
-    return BAND6_400MHz;
-}
-
 static bool apply_squelch(VFO_Info_t *vfo)
 {
     const uint8_t level = vfo->SquelchLevel <= 9 ? vfo->SquelchLevel : 4;
@@ -190,7 +192,9 @@ static bool apply_squelch(VFO_Info_t *vfo)
     if (level != 0) {
         uint8_t pairs[12];
         /* 0x0800572C selects a row by the effective receive frequency. */
-        const unsigned band = calibration_band(vfo->pRX->Frequency);
+        unsigned band = K10_CHANNEL_StockBand(vfo->pRX->Frequency);
+        if (band >= BAND_N_ELEM)
+            band = BAND6_400MHz;
         PY25Q16_ReadBuffer(0x20000u + 24u * band, pairs, sizeof(pairs));
         bool erased = true;
         for (unsigned i = 0; i < sizeof(limits); ++i) {
@@ -301,7 +305,10 @@ void K10_RX_Configure(VFO_Info_t *vfo)
     if (!drain_interrupts() || !apply_squelch(vfo))
         return;
 
-    const uint16_t mask = apply_tone(vfo);
+    uint16_t mask = apply_tone(vfo);
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+    mask |= K10_TX_ArmVox(vfo->Modulation);
+#endif
     rx.tail_armed = vfo->Modulation == MODULATION_FM && (rx.tone_type || vfo->SquelchLevel);
     BK4819_WriteRegister(BK4819_REG_3F, mask);
     BK4819_RX_TurnOn();
@@ -318,6 +325,9 @@ static void close_carrier(void)
 
 static void receive_events(uint16_t status, uint16_t events, bool listening)
 {
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+    K10_TX_VoxEvents(events);
+#endif
     const bool matched = rx.tone_match;
     if (rx.tone_type == CODE_TYPE_CONTINUOUS_TONE) {
         if (events & CTCSS_MATCH)

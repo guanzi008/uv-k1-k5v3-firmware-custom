@@ -74,6 +74,9 @@
     #include "k10_gnss.h"
     #include "k10_rx.h"
 #endif
+#ifdef K10PRO_TX
+    #include "k10_tx.h"
+#endif
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
@@ -1386,7 +1389,7 @@ void APP_HandleEndTransmission(void) {
     gFlagEndTransmission = false;
 }
 
-#ifdef ENABLE_VOX
+#if defined(ENABLE_VOX) && !defined(K10PRO_TX)
 static void HandleVox(void)
 {
 #ifdef ENABLE_DTMF_CALLING
@@ -1449,6 +1452,11 @@ static void HandleVox(void)
 void APP_Update(void)
 {
     BOARD_PowerSenseService();
+#ifdef K10PRO_TX
+    K10_TX_Service();
+    if (K10_TX_Active())
+        return;
+#endif
 #ifdef K10PRO_PORT
     if (K10_GNSS_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_GPS)
         gUpdateDisplay = true;
@@ -1677,13 +1685,16 @@ void APP_Update(void)
     }
 #endif
 
-#ifdef ENABLE_VOX
+#if defined(ENABLE_VOX) && !defined(K10PRO_TX)
     if (gEeprom.VOX_SWITCH)
         HandleVox();
 #endif
 
     if (gSchedulePowerSave) {
         if (gPttIsPressed
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+            || K10_TX_VoxListening()
+#endif
             || gKeyBeingHeld
             || gEeprom.BATTERY_SAVE == 0
             || gScanStateDir != SCAN_OFF
@@ -1712,6 +1723,13 @@ void APP_Update(void)
         && gVoiceWriteIndex == 0
 #endif
     ) {
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+        if (!gRxIdleMode && K10_TX_VoxListening()) {
+            gPowerSave_10ms = 40;
+            gPowerSaveCountdownExpired = false;
+            return;
+        }
+#endif
         static bool goToSleep;
         // wake up, enable RX then go back to sleep
         if (gRxIdleMode)
@@ -1818,6 +1836,18 @@ void CheckKeys(void)
 #endif
 
 // -------------------- PTT ------------------------
+#ifdef K10PRO_TX
+    const bool isPressed = GPIO_IsPttPressed();
+    if (K10_TX_PttEdge(isPressed)) {
+        if (isPressed) {
+            boot_counter_10ms = 0;
+            gPttIsPressed = true;
+            ProcessKey(KEY_PTT, true, false);
+        } else {
+            StopTransmitting();
+        }
+    }
+#else
     const bool serialConfigInProgress = SerialConfigInProgress();
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1897,6 +1927,7 @@ void CheckKeys(void)
             gPttDebounceCounter = 0;
     }
 
+#endif
 // --------------------- OTHER KEYS ----------------------------
 
     // scan the hardware keys
@@ -1968,6 +1999,9 @@ void CheckKeys(void)
 void APP_TimeSlice10ms(void)
 {
     gNextTimeslice = false;
+#ifdef K10PRO_TX
+    K10_TX_Service();
+#endif
 #ifdef K10PRO_PORT
     K10_GNSS_Tick10ms();
 #endif
@@ -1997,8 +2031,15 @@ void APP_TimeSlice10ms(void)
 
     UI_MAIN_TimeSlice10ms();   // scan-list name hold countdown (10 ms resolution)
 
+#ifdef K10PRO_TX
+    if (!K10_TX_Active() && (gCurrentFunction != FUNCTION_POWER_SAVE || !gRxIdleMode))
+#else
     if (gCurrentFunction != FUNCTION_POWER_SAVE || !gRxIdleMode)
+#endif
         CheckRadioInterrupts();
+#ifdef K10PRO_TX
+    K10_TX_Tick10ms();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && FUNCTION_IsRx()) {
         gActionPickerKey = 0;
@@ -2056,6 +2097,11 @@ void APP_TimeSlice10ms(void)
     if (gUpdateStatusCurrent) {
         UI_DisplayStatus();
     }
+
+#ifdef K10PRO_TX
+    if (K10_TX_Active())
+        return;
+#endif
 
     #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     if (gUpdateDisplayCurrent || gUpdateStatusCurrent
@@ -2183,6 +2229,11 @@ void APP_TimeSlice500ms(void)
         if ((timerCountdown & 1u) != 0u)
             gUpdateStatus = true;
     }
+#endif
+
+#ifdef K10PRO_TX
+    if (K10_TX_Active())
+        return;
 #endif
 
     if (gKeyInputCountdown > 0)
@@ -2528,8 +2579,12 @@ static void TX1750_Off(void)
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef K10PRO_PORT
-    if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active())
+    if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active()) {
         K10_Broadcast_Stop();
+#ifdef K10PRO_TX
+        return;
+#endif
+    }
 #endif
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
     if (gSleepWakeKey != KEY_INVALID) {

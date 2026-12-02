@@ -34,7 +34,7 @@ and physical tests are recorded here.
 | External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; JEDEC-gated channel transactions | Verified in the NOR model with full and interrupted mutations |
 | Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Startup side, VFO readback and channel save/rename/delete replayed |
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
-| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. Voice TX remains pending |
+| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. PTT and VOX replayed in the TX development preset |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
 | Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning and all 1,979 stock patch packets replayed. Antenna/audio routing and presets pending |
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
@@ -48,8 +48,8 @@ engineering work item.
 
 ## Safety boundaries
 
-- TX is forcibly disabled. BK4829 receive tuning and calibration use K10
-  profiles reviewed against the stock instructions.
+- The default `K10Pro` preset has transmit disabled. `K10ProTx` enables
+  the calibrated transmit path for development and bench verification.
 - K10 channel writes use a bounded journal and explicit K8/panel operations.
   The legacy F4HWN initializer, generic writer and overlay allocator remain
   outside this path.
@@ -175,6 +175,26 @@ are retained from the record. With tail mute enabled, a matching tail event
 closes PA6 for 400 ms. Local keypad tones use the validated DAC pattern and
 yield to a carrier or PTT. [Stock squelch](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通接收静噪.md) · [Stock RX tones](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/接收亚音.md)
 
+## Resident transmit development preset
+
+`cmake --preset K10ProTx` selects FM voice PTT, CW carrier PTT and FM VOX.
+The panel requires a stable release before it accepts a five-tick PTT
+press. Each press can start once. The radio checks its stock TX permission,
+optional custom band limits, F4HWN frequency lock, busy-channel lock,
+fresh PB0 battery readings and stock PA calibration. Connected USB CPS or
+Bluetooth programming activity, scans, monitor and accessory screens
+inhibit transmission.
+
+The driver reads back the PLL frequency word before enabling the PA. It
+programs the selected PA tier from the three calibration points, supports
+wide and narrow FM, split/reversed channels, and stock CTCSS and DCS, and
+mutes the microphone for CW. Raw PTT release removes PA bias before the
+next tune. Timeout, invalid register readback, low battery and loss of the
+control interlock also remove bias and restore the receiver. VOX uses the
+stock BK4829 thresholds with 200 ms qualification and a one-second hold.
+RF power, modulation and physical timing require bench measurements.
+[Stock voice and VOX](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/普通语音PTT.md)
+
 ## Accessory and programming menus
 
 - `GPS` selects the USART1 receiver. The menu shows coordinates, fix
@@ -206,14 +226,14 @@ their MIT notices.
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
 ```
 
-The runner builds K10Pro with and without LTO, builds K1/K5 Fusion and
+The runner builds K10Pro and K10ProTx with and without LTO, builds K1/K5 Fusion and
 runs the diagnostic host checks and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
-The whole product still has open work. This includes conventional TX,
-VOX, DTMF/5-tone and APRS, the CW decoder and FT8/Doppler applications,
+The whole product still has open work. This includes TX signaling and
+end tones, DTMF/5-tone and APRS, the CW decoder and FT8/Doppler applications,
 full CPS configuration writes and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

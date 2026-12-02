@@ -36,6 +36,9 @@
 #ifdef K10PRO_PORT
     #include "k10_rx.h"
 #endif
+#ifdef K10PRO_TX
+    #include "k10_tx.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     #include "app/rxtx_log.h"
 #endif
@@ -153,6 +156,12 @@ void FUNCTION_PowerSave() {
 
 void FUNCTION_Transmit()
 {
+#ifdef K10PRO_TX
+    if (gSetting_backlight_on_tx_rx & BACKLIGHT_ON_TR_TX)
+        BACKLIGHT_TurnOn();
+    gUpdateStatus = gUpdateDisplay = true;
+    return;
+#endif
     // if DTMF is enabled when TX'ing, it changes the TX audio filtering !! .. 1of11
     BK4819_DisableDTMF();
 
@@ -214,7 +223,14 @@ void FUNCTION_Transmit()
 
 void FUNCTION_Select(FUNCTION_Type_t Function)
 {
-#ifdef K10PRO_PORT
+#ifdef K10PRO_TX
+    if (Function == FUNCTION_TRANSMIT && !K10_TX_Active())
+        return;
+    if (Function != FUNCTION_TRANSMIT && K10_TX_Active()) {
+        K10_TX_Stop();
+        return;
+    }
+#elif defined(K10PRO_PORT)
     if (Function == FUNCTION_TRANSMIT)
         return;
 #endif

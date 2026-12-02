@@ -46,6 +46,9 @@
     #include "k10_rx.h"
     #include "k10_scan.h"
 #endif
+#ifdef K10PRO_TX
+    #include "k10_tx.h"
+#endif
 
 VFO_Info_t    *gTxVfo;
 VFO_Info_t    *gRxVfo;
@@ -902,6 +905,10 @@ BK4819_FilterBandwidth_t RADIO_GetAMFilterBandwidth(const VFO_Info_t *pVfo)
 void RADIO_SetupRegisters(bool switchToForeground)
 {
 #ifdef K10PRO_PORT
+#ifdef K10PRO_TX
+    if (K10_TX_Active())
+        return;
+#endif
     if (K10_Broadcast_Active())
         return;
     AUDIO_AudioPathOff();
@@ -1371,7 +1378,10 @@ void RADIO_SetVfoState(VfoState_t State)
 
 void RADIO_PrepareTX(void)
 {
-#ifdef K10PRO_PORT
+#ifdef K10PRO_TX
+    K10_TX_StartPtt();
+    return;
+#elif defined(K10PRO_PORT)
     RADIO_SetVfoState(VFO_STATE_TX_DISABLE);
     return;
 #endif
@@ -1532,6 +1542,9 @@ void RADIO_SendCssTail(void)
 
 void RADIO_SendEndOfTransmission(void)
 {
+#ifdef K10PRO_TX
+    K10_TX_Stop();
+#endif
 #ifdef K10PRO_PORT
     return;
 #endif

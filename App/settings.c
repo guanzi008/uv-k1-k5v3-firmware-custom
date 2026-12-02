@@ -79,6 +79,12 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SET_NAV                   = false;
     gEeprom.VOX_SWITCH                = false;
     gEeprom.VOX_LEVEL                 = 1;
+#if defined(K10PRO_TX) && defined(ENABLE_VOX)
+    uint8_t vox[2];
+    PY25Q16_ReadBuffer(0x13005u, vox, sizeof(vox));
+    gEeprom.VOX_SWITCH                = vox[0] == 1;
+    gEeprom.VOX_LEVEL                 = vox[1] <= 9 ? vox[1] : 5;
+#endif
     uint8_t beep_setting;
     PY25Q16_ReadBuffer(0x13010u, &beep_setting, 1);
     gEeprom.BEEP_CONTROL              = beep_setting != 0 && beep_setting != UINT8_MAX;

@@ -1090,6 +1090,13 @@ void UI_DisplayMenu(void)
         }
 
         case MENU_TXP:
+#ifdef K10PRO_TX
+        {
+            static const char levels[][5] = {"LOW", "MID", "HIGH"};
+            MENU_SET_CHOICES(levels);
+            goto copy_menu_choice;
+        }
+#endif
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
 #endif

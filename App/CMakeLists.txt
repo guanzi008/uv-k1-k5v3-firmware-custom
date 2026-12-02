@@ -12,6 +12,10 @@ if(K10PRO_PORT)
     )
 endif()
 
+if(K10PRO_TX)
+    target_sources(App INTERFACE k10_tx.c)
+endif()
+
 target_sources(App INTERFACE
     # libgcc override (signed division)
     compact_div.S

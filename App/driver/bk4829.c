@@ -405,6 +405,80 @@ void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
     send_register(Register, Data);
 }
 
+#ifdef K10PRO_TX
+void BK4819_K10TxStop(void)
+{
+    if (!gBK4819Present)
+        return;
+    /* Remove PA drive before changing the DSP, audio or RF filter. */
+    BK4819_WriteRegister(BK4819_REG_36, 0);
+    BK4819_WriteRegister(BK4819_REG_33, gBK4819_GpioOutState & ~K10_PA_ENABLE);
+    BK4819_WriteRegister(BK4819_REG_30, 0);
+    BK4819_WriteRegister(BK4819_REG_3F, 0);
+    BK4819_EnterTxMute();
+    BK4819_WriteRegister(BK4819_REG_36, 0x0022);
+}
+
+bool BK4819_K10TxReady(const struct BK4819_K10TxProfile *profile)
+{
+    return BK4819_ReadRegister(BK4819_REG_33) == gBK4819_GpioOutState &&
+           (gBK4819_GpioOutState & K10_PA_ENABLE) &&
+           BK4819_ReadRegister(BK4819_REG_30) == 0xc1fe &&
+           BK4819_ReadRegister(BK4819_REG_36) == profile->pa &&
+           BK4819_ReadRegister(BK4819_REG_38) == (uint16_t)profile->frequency &&
+           BK4819_ReadRegister(BK4819_REG_39) == profile->frequency >> 16;
+}
+
+bool BK4819_K10TxStart(const struct BK4819_K10TxProfile *profile, bool (*interlock)(void))
+{
+    if (!gBK4819Present || !interlock() || !BK4819_Probe())
+        return false;
+
+    BK4819_WriteRegister(BK4819_REG_43, profile->narrow ? 0x4048 : 0x3028);
+    BK4819_WriteRegister(BK4819_REG_24, 0);
+    BK4819_WriteRegister(BK4819_REG_7D, 0xe940u | profile->mic_gain);
+    BK4819_SetFrequency(profile->frequency);
+    if (BK4819_ReadRegister(BK4819_REG_38) != (uint16_t)profile->frequency ||
+        BK4819_ReadRegister(BK4819_REG_39) != profile->frequency >> 16)
+        goto fail;
+    BK4819_WriteRegister(BK4819_REG_47, 0x6042);
+    BK4819_WriteRegister(BK4819_REG_7E, 0x303e);
+    BK4819_WriteRegister(BK4819_REG_50, profile->cw ? 0xbb18 : 0x3b18);
+    BK4819_WriteRegister(BK4819_REG_36, 0);
+    BK4819_WriteRegister(BK4819_REG_52, 0x028f);
+    BK4819_WriteRegister(BK4819_REG_37, 0x9d1f);
+    BK4819_WriteRegister(BK4819_REG_30, 0);
+    if (!interlock())
+        goto fail;
+
+    /* Only this sequence can bypass the receive-only masks on the generic writer. */
+    send_register(BK4819_REG_30, 0xc1fe);
+    reg_30_cache = 0xc1fe;
+    SYSTEM_DelayMs(10);
+    BK4819_PickRXFilterPathBasedOnFrequency(profile->frequency);
+    if (!interlock() || BK4819_ReadRegister(BK4819_REG_30) != 0xc1fe)
+        goto fail;
+
+    gBK4819_GpioOutState |= K10_PA_ENABLE;
+    send_register(BK4819_REG_33, gBK4819_GpioOutState);
+    SYSTEM_DelayMs(5);
+    if (!interlock() || BK4819_ReadRegister(BK4819_REG_33) != gBK4819_GpioOutState)
+        goto fail;
+    send_register(BK4819_REG_36, profile->pa);
+    for (unsigned ms = 0; ms < 10; ++ms) {
+        SYSTEM_DelayMs(1);
+        if (!interlock())
+            goto fail;
+    }
+    if (BK4819_K10TxReady(profile) && interlock())
+        return true;
+
+fail:
+    BK4819_K10TxStop();
+    return false;
+}
+#endif
+
 void BK4819_WriteU8(uint8_t Data)
 {
     unsigned int i;

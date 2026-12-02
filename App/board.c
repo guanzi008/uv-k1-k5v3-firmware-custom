@@ -53,6 +53,9 @@
 #include "k10_broadcast.h"
 #include "k10_gnss.h"
 #endif
+#ifdef K10PRO_TX
+#include "k10_tx.h"
+#endif
 #if defined(ENABLE_OVERLAY)
     #include "sram-overlay.h"
 #endif
@@ -291,6 +294,9 @@ void BOARD_PowerSenseService(void)
     /* Remove every RF and audio source before dropping the MCU. PB7 is the
      * stock power-knob hand-off to the bootloader, which performs the actual
      * power-down reset sequence. */
+#ifdef K10PRO_TX
+    K10_TX_Shutdown();
+#endif
     K10_Audio_Stop();
     K10_Bluetooth_Stop();
     K10_GNSS_Stop();
@@ -347,8 +353,36 @@ void BOARD_ADC_Init(void)
     LL_ADC_Enable(ADC1);
 }
 
+#ifdef K10PRO_TX
+bool BOARD_K10_ReadBattery(uint16_t *average)
+{
+    if (K10_Audio_Active() || !LL_ADC_IsEnabled(ADC1) || (ADC1->SQR3 & 0x1fu) != 8)
+        return false;
+
+    /* PB0 / ADC_IN8. Require four new conversions and bound each wait. */
+    unsigned sum = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        LL_ADC_ClearFlag_EOS(ADC1);
+        LL_ADC_REG_StartConversionSWStart(ADC1);
+        unsigned budget = 1000;
+        while (!LL_ADC_IsActiveFlag_EOS(ADC1))
+            if (--budget == 0)
+                return false;
+        sum += LL_ADC_REG_ReadConversionData12(ADC1);
+    }
+    *average = sum / 4;
+    return true;
+}
+#endif
+
 void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
 {
+#ifdef K10PRO_TX
+    static uint16_t cached_battery;
+    BOARD_K10_ReadBattery(&cached_battery);
+    *pVoltage = cached_battery;
+    *pCurrent = 0;
+#else
 #ifdef K10PRO_PORT
     /* PB1 audio acquisition owns ADC1 until it restores the PB0 setup. */
     static uint16_t cached_battery;
@@ -376,6 +410,7 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (capture)
         APP_AfCaptureResumeAdc();
+#endif
 #endif
 }
 

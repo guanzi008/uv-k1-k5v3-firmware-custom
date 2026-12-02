@@ -55,6 +55,11 @@ def run(args):
         target_ready = target_ready and run_step("build_k10", ["cmake", "--build", target, "-j", args.jobs])
         replay_ready = run_step("configure_replay", ["cmake", "--preset", "K10Pro", "-DENABLE_LTO=OFF", "-B", replay_build])
         replay_ready = replay_ready and run_step("build_replay", ["cmake", "--build", replay_build, "-j", args.jobs])
+        tx_build, tx_replay = out / "tx", out / "tx-replay"
+        tx_ready = run_step("configure_tx", ["cmake", "--preset", "K10ProTx", "-B", tx_build])
+        tx_ready = tx_ready and run_step("build_tx", ["cmake", "--build", tx_build, "-j", args.jobs])
+        tx_replay_ready = run_step("configure_tx_replay", ["cmake", "--preset", "K10ProTx", "-DENABLE_LTO=OFF", "-B", tx_replay])
+        tx_replay_ready = tx_replay_ready and run_step("build_tx_replay", ["cmake", "--build", tx_replay, "-j", args.jobs])
         if run_step("configure_fusion", ["cmake", "--preset", "Fusion", "-DK10PRO_ALLOW_LEGACY_BUILD=ON", "-B", legacy]):
             run_step("build_fusion", ["cmake", "--build", legacy, "-j", args.jobs])
 
@@ -76,6 +81,10 @@ def run(args):
             replay("_memory", replay_build)
             replay("_broadcast", replay_build, *nor_arg)
             replay("_audio", replay_build)
+        if tx_ready:
+            run_step("image_tx", [sys.executable, "-B", PORT / "research/tools/verify_image.py", tx_build / "f4hwn.k10pro.bin"])
+        if tx_replay_ready:
+            replay("_tx", tx_replay, *nor_arg)
 
         if args.reference:
             for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):
