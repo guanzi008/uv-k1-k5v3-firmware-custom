@@ -67,6 +67,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_cps.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
 #endif
@@ -1464,11 +1465,15 @@ void APP_Update(void)
 #endif
 
 #ifdef ENABLE_USB
+#ifdef K10PRO_PORT
+    K10_CPS_PollUsb();
+#else
     if (UART_IsCommandAvailable(UART_PORT_VCP)) {
         // SCHEDULER_Disable();
         UART_HandleCommand(UART_PORT_VCP);
         // SCHEDULER_Enable();
     }
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN

@@ -97,6 +97,14 @@ void cdc_acm_init(cdc_acm_rx_buf_t rx_buf);
 void cdc_acm_data_send_with_dtr(const uint8_t *buf, uint32_t size);
 void cdc_acm_data_send_with_dtr_async(const uint8_t *buf, uint32_t size);
 
+#ifdef K10PRO_PORT
+#include <stdbool.h>
+extern volatile uint32_t cdc_acm_rx_total, cdc_acm_k10_generation, cdc_acm_k10_session_start;
+extern volatile bool cdc_acm_k10_open, ep_tx_busy_flag;
+bool cdc_acm_k10_submit(const uint8_t *buf, uint32_t size);
+void usbd_ep_cancel_write(const uint8_t ep);
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 /* Overlay-app serial port (app_overlay.c). */
 #include <stdbool.h>

@@ -7,7 +7,11 @@
 #define CDC_INT_EP 0x83
 
 #define USBD_VID           0x36b7
+#ifdef K10PRO_PORT
+#define USBD_PID           0x0001
+#else
 #define USBD_PID           0xFFFF
+#endif
 #define USBD_MAX_POWER     100
 #define USBD_LANGID_STRING 1033
 
@@ -38,6 +42,9 @@ static const uint8_t cdc_descriptor[] = {
     ///////////////////////////////////////
     /// string2 descriptor
     ///////////////////////////////////////
+#ifdef K10PRO_PORT
+    0x0E, USB_DESCRIPTOR_TYPE_STRING, 'K', 0, '8', 0, ' ', 0, 'C', 0, 'P', 0, 'S', 0,
+#else
     0x1C,                       /* bLength */
     USB_DESCRIPTOR_TYPE_STRING, /* bDescriptorType */
     'P', 0x00,                  /* wcChar0 */
@@ -53,6 +60,7 @@ static const uint8_t cdc_descriptor[] = {
     'E', 0x00,                  /* wcChar10 */
     'M', 0x00,                  /* wcChar11 */
     'O', 0x00,                  /* wcChar12 */
+#endif
     ///////////////////////////////////////
     /// string3 descriptor
     ///////////////////////////////////////
@@ -91,14 +99,41 @@ USB_MEM_ALIGNX uint8_t read_buffer[128];
 
 static cdc_acm_rx_buf_t client_rx_buf = {0};
 
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) || defined(K10PRO_PORT)
 /* Bytes received since boot (overlay apps detect a lapped ring with it) and
  * host configurations since boot (each enumeration counts one). */
 volatile uint32_t cdc_acm_rx_total = 0;
+#endif
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 volatile uint8_t  cdc_acm_config_count = 0;
 #endif
 
 volatile bool ep_tx_busy_flag = false;
+volatile uint8_t dtr_enable = 0;
+
+#ifdef K10PRO_PORT
+static volatile bool configured;
+volatile bool cdc_acm_k10_open;
+volatile uint32_t cdc_acm_k10_generation, cdc_acm_k10_session_start;
+
+static void update_cps_session(void)
+{
+    cdc_acm_k10_open = configured && dtr_enable;
+    cdc_acm_k10_session_start = cdc_acm_rx_total;
+    ++cdc_acm_k10_generation;
+}
+
+static void k10_cdc_event(uint8_t event, void *arg)
+{
+    (void)arg;
+    if (event == USBD_EVENT_RESET || event == USBD_EVENT_DISCONNECTED) {
+        dtr_enable = 0;
+        configured = false;
+        ep_tx_busy_flag = false;
+        update_cps_session();
+    }
+}
+#endif
 
 #ifdef CONFIG_USB_HS
 #define CDC_MAX_MPS 512
@@ -108,6 +143,10 @@ volatile bool ep_tx_busy_flag = false;
 
 void usbd_configure_done_callback(void)
 {
+#ifdef K10PRO_PORT
+    configured = true;
+    update_cps_session();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     cdc_acm_config_count++;
 #endif
@@ -121,8 +160,8 @@ void usbd_cdc_acm_bulk_out(uint8_t ep, uint32_t nbytes)
     if (nbytes && rx_buf->buf)
     {
         const uint8_t *buf = read_buffer;
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-        cdc_acm_rx_total += nbytes;
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) || defined(K10PRO_PORT)
+        const uint32_t received = nbytes;
 #endif
         uint32_t pointer = *rx_buf->write_pointer;
         while (nbytes)
@@ -142,6 +181,10 @@ void usbd_cdc_acm_bulk_out(uint8_t ep, uint32_t nbytes)
         }
 
         *rx_buf->write_pointer = pointer;
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) || defined(K10PRO_PORT)
+        __COMPILER_BARRIER();
+        cdc_acm_rx_total += received;
+#endif
     }
 
     /* setup next out ep read transfer */
@@ -179,23 +222,53 @@ void cdc_acm_init(cdc_acm_rx_buf_t rx_buf)
     *client_rx_buf.write_pointer = 0;
 
     usbd_desc_register(cdc_descriptor);
-    usbd_add_interface(usbd_cdc_acm_init_intf(&intf0));
+    usbd_cdc_acm_init_intf(&intf0);
+#ifdef K10PRO_PORT
+    intf0.notify_handler = k10_cdc_event;
+#endif
+    usbd_add_interface(&intf0);
     usbd_add_interface(usbd_cdc_acm_init_intf(&intf1));
     usbd_add_endpoint(&cdc_out_ep);
     usbd_add_endpoint(&cdc_in_ep);
     usbd_initialize();
 }
 
-volatile uint8_t dtr_enable = 0;
-
 void usbd_cdc_acm_set_dtr(uint8_t intf, bool dtr)
 {
+#ifdef K10PRO_PORT
+    if (dtr_enable == dtr)
+        return;
+    if (!dtr && ep_tx_busy_flag) {
+        usbd_ep_cancel_write(CDC_IN_EP);
+        ep_tx_busy_flag = false;
+    }
+#endif
     if (dtr) {
         dtr_enable = 1;
     } else {
         dtr_enable = 0;
     }
+#ifdef K10PRO_PORT
+    update_cps_session();
+#endif
 }
+
+#ifdef K10PRO_PORT
+bool cdc_acm_k10_submit(const uint8_t *buf, uint32_t size)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    bool sent = false;
+    if (cdc_acm_k10_open && !ep_tx_busy_flag && size) {
+        ep_tx_busy_flag = true;
+        sent = usbd_ep_start_write(CDC_IN_EP, buf, size) == 0;
+        if (!sent)
+            ep_tx_busy_flag = false;
+    }
+    __set_PRIMASK(primask);
+    return sent;
+}
+#endif
 
 void cdc_acm_data_send_with_dtr(const uint8_t *buf, uint32_t size)
 {

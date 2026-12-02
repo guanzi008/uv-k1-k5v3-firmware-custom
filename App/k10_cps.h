@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef K10_CPS_H
+#define K10_CPS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum K10_BT_State {
+    K10_BT_OFF,
+    K10_BT_WAIT,
+    K10_BT_READY,
+    K10_BT_LINKED,
+};
+
+struct k10_cps_stream {
+    uint8_t frame[152];
+    uint16_t received, reply_length;
+    uint32_t session;
+    uint8_t bluetooth;
+    bool connected, whitened;
+};
+
+void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth);
+void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte);
+bool K10_CPS_AccessAllowed(void);
+#ifdef ENABLE_USB
+void K10_CPS_PollUsb(void);
+#endif
+
+#endif
