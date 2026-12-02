@@ -10,6 +10,13 @@ enum {
     VFO_BASE = 0x10000,
     ATTRIBUTES_BASE = 0x11000,
     BOOKMARKS_BASE = 0x15000,
+    BAND_POLICY = 0x19008,
+    INLINE_BANDS = 0x19010,
+    BAND_GROUPS = 0x1c000,
+    BAND_GROUP_BYTES = 272,
+    BAND_GROUP_COUNT = 8,
+    BAND_GROUP_FLAGS = 16,
+    ALL_BANDS = (1u << BAND_N_ELEM) - 1u,
     SCAN_SELECTOR_OFFSET = 0x16,
     NAME_OFFSET = 0x18,
     NAME_BYTES = 10,
@@ -19,6 +26,7 @@ enum {
 
 static uint8_t attribute_block[64];
 static uint16_t attribute_start = UINT16_MAX;
+static uint8_t enabled_bands = ALL_BANDS;
 static uint8_t scan_excluded[(MR_CHANNELS_MAX + 7u) / 8u];
 
 static uint16_t read_le16(const uint8_t *data)
@@ -34,6 +42,45 @@ static uint32_t read_le32(const uint8_t *data)
 void K10_CHANNEL_InvalidateAttributes(void)
 {
     attribute_start = UINT16_MAX;
+}
+
+void K10_CHANNEL_LoadBandPolicy(void)
+{
+    uint8_t policy[2];
+    PY25Q16_ReadBuffer(BAND_POLICY, policy, sizeof(policy));
+    enabled_bands = ALL_BANDS;
+    if (policy[0] != 1)
+        return;
+
+    uint32_t flags_address = INLINE_BANDS;
+    const uint8_t selected = policy[1];
+    if (selected <= BAND_GROUP_COUNT) {
+        /* The stock selector counts consecutive valid headers from group 1. */
+        for (unsigned group = 1; group <= selected; ++group) {
+            const uint32_t base = BAND_GROUPS + (group - 1u) * BAND_GROUP_BYTES;
+            uint8_t header[4];
+            PY25Q16_ReadBuffer(base, header, sizeof(header));
+            if (read_le32(header) != 0x5a5a9876u)
+                break;
+            if (group == selected)
+                flags_address = base + BAND_GROUP_FLAGS;
+        }
+    }
+
+    uint8_t flags[BAND_N_ELEM];
+    uint8_t mask = 0;
+    PY25Q16_ReadBuffer(flags_address, flags, sizeof(flags));
+    for (unsigned band = 0; band < BAND_N_ELEM; ++band)
+        if (flags[band] != 0)
+            mask |= 1u << band;
+
+    /* The stock firmware retains its 400 MHz band if every flag is zero. */
+    enabled_bands = mask ? mask : (1u << BAND6_400MHz);
+}
+
+bool K10_CHANNEL_BandEnabled(unsigned band)
+{
+    return band < BAND_N_ELEM && (enabled_bands & (1u << band)) != 0;
 }
 
 void K10_CHANNEL_ResetScanExclusions(void)
@@ -63,7 +110,9 @@ static uint8_t read_band(uint16_t channel)
         PY25Q16_ReadBuffer(ATTRIBUTES_BASE + start, attribute_block, sizeof(attribute_block));
         attribute_start = start;
     }
-    return attribute_block[channel - start] & 0x0f;
+    const uint8_t attribute_band = attribute_block[channel - start] & 0x0f;
+    const unsigned band = IS_FREQ_CHANNEL(channel) ? channel - FREQ_CHANNEL_FIRST : attribute_band;
+    return attribute_band < BAND_N_ELEM && K10_CHANNEL_BandEnabled(band) ? band : UINT8_MAX;
 }
 
 void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attributes)

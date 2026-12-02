@@ -9,7 +9,10 @@ import struct
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
 
-from replay_resident import ATTR_BASE, BOOKMARK_BASE, CHANNEL_COUNT, RECORD_SIZE, RELOAD, Resident, put_record
+from replay_resident import (
+    ATTR_BASE, BAND_GROUP_BYTES, BAND_GROUPS, BAND_POLICY, BOOKMARK_BASE, CHANNEL_COUNT,
+    NOR_FIXTURE_SIZE, RECORD_SIZE, RELOAD, Resident, enabled_bands, put_record,
+)
 
 GROUPS = 0x16000
 GROUP_BYTES = 128
@@ -66,7 +69,7 @@ class Panel(Resident):
 
 
 def fixture():
-    nor = bytearray(b"\xff" * 0x17000)
+    nor = bytearray(b"\xff" * NOR_FIXTURE_SIZE)
     for index in (0, 3, 7, 9, 12, 18, 20, 23, 32, 998):
         put_record(nor, index * RECORD_SIZE, 43300000 + index * 100)
         nor[ATTR_BASE + index] = 5
@@ -136,16 +139,31 @@ def verify(elf):
     assert panel.start() == 998 and panel.next(1) == [998]
     print("Resident ARM scan: groups 25/32, ordered duplicates, priorities, reverse, MIX/ALL, and RAM exclusion passed")
 
+    nor = fixture()
+    put_group(nor, 32, b"RX", (998, 0xffff), [998, 23, 3])
+    nor[ATTR_BASE + 998] = 2
+    nor[BAND_POLICY:BAND_POLICY + 2] = b"\1\2"
+    for address in (BAND_GROUPS, BAND_GROUPS + BAND_GROUP_BYTES):
+        struct.pack_into("<I", nor, address, 0x5a5a9876)
+        nor[address + 16:address + 23] = b"\0\0\0\0\0\1\0"
+    panel = Panel(elf, nor)
+    assert panel.start() == 23 and panel.next(3) == [3, 23, 3]
+    assert panel.call("RADIO_CheckValidChannel", 998, 0, 0) == 0
+    panel.digits(0)
+    assert 998 not in panel.next(10)
+    print("Resident ARM scan: a disabled band is skipped in both priority and ordinary scan positions")
+
 
 def archived_scan(elf, path):
     nor = path.read_bytes()
     panel = Panel(elf, nor)
+    bands = enabled_bands(nor)
     groups = members = 0
     for group in range(1, 33):
         off = GROUPS + (group - 1) * GROUP_BYTES + 24
         expected = set()
         for index in struct.unpack_from("<48H", nor, off):
-            if index < CHANNEL_COUNT and nor[ATTR_BASE + index] & 15 < 7:
+            if index < CHANNEL_COUNT and (nor[ATTR_BASE + index] & 15) in bands:
                 frequency, = struct.unpack_from("<I", nor, index * RECORD_SIZE)
                 if 2500000 <= frequency <= 58000000:
                     expected.add(index)

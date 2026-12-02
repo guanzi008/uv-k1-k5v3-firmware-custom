@@ -6,6 +6,8 @@
 #include "settings.h"
 
 void K10_CHANNEL_InvalidateAttributes(void);
+void K10_CHANNEL_LoadBandPolicy(void);
+bool K10_CHANNEL_BandEnabled(unsigned band);
 void K10_CHANNEL_ResetScanExclusions(void);
 void K10_CHANNEL_SetScanExcluded(uint16_t channel, bool excluded);
 void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attributes);

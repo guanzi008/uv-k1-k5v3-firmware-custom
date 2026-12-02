@@ -117,6 +117,12 @@ overlaps legacy F4HWN calibration addresses, so K10 skips those reads and
 keeps TX locked. The startup side and forced-memory settings remain to be
 imported.
 
+Memory validity and VFO selection also apply the stock receive-enable flags
+when `0x19008` enables custom bands. The loader uses the selected group if
+its header and all preceding headers are valid, otherwise it reads the inline
+flags at `0x19010`. An all-zero mask retains the 400 MHz band. Custom
+frequency limits and scan windows remain separate from these enable flags.
+
 ## Resident memory scanning
 
 `ScList` selects the 32 stock groups, `ALL`, or the F4HWN `MIX` selection.
@@ -167,7 +173,7 @@ K10Pro ELF passed CH999 selection, erased-record rejection, scan wrap,
 A/B startup bookmarks, RAM tuning and fallback after erased or failed
 reads. ADC replay confirmed PB0 and PB1 analog modes, preserved PB2 LCD
 chip select and selected channel 8 for battery conversion. On 2026-12-02,
-Arm GNU 14.2.Rel1 reported 72,388 B flash and 5,920 B RAM. The application
+Arm GNU 14.2.Rel1 reported 73,672 B flash and 6,328 B RAM. The application
 passed the structural image check at `0x08002000`, and the K1/K5 Fusion
 preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
 
@@ -176,8 +182,10 @@ the synthetic scan cases. The 2026-12-01 snapshot has one populated group
 with 16 members. The ARM replay compared membership for all 999 channels in
 all 32 groups and drove the panel scan and stop entry points. It covered
 groups 25 and 32, the last member slot, priorities, duplicates, empty-list
-fallback, reverse and RAM exclusions after cache eviction. The separate
-stock/v7 replay reproduced the 28 archived scan cases.
+fallback, reverse, RAM exclusions after cache eviction and disabled bands in
+both priority and ordinary scan positions. The VFO replay covers a disabled
+bookmark, and the host test covers inline and numbered band-table selection.
+The separate stock/v7 replay reproduced the 28 archived scan cases.
 
 `compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
 for structural inspection only until package and recovery work is complete.

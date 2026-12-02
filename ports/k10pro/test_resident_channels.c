@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static uint8_t snapshot[0x1500c];
+static uint8_t snapshot[0x1c880];
 static unsigned reads;
 
 void PY25Q16_ReadBuffer(uint32_t address, void *buffer, uint32_t size)
@@ -124,19 +124,53 @@ static void synthetic(void)
     assert(settings.MrChannel[1] == 97);
 }
 
+static void band_policy(void)
+{
+    const uint32_t control = 0x19008;
+    const uint32_t inline_flags = 0x19010;
+    const uint32_t group1 = 0x1c000;
+    const uint32_t group2 = group1 + 272;
+    memset(snapshot, 0xff, sizeof(snapshot));
+    memset(snapshot + inline_flags, 0, 7);
+    snapshot[inline_flags + BAND3_137MHz] = 1;
+    put32(snapshot + group2, 0x5a5a9876);
+    memset(snapshot + group2 + 16, 0, 7);
+    snapshot[group2 + 16 + BAND7_470MHz] = 1;
+
+    snapshot[control + 1] = 2;
+    K10_CHANNEL_LoadBandPolicy();
+    assert(K10_CHANNEL_BandEnabled(BAND3_137MHz) && K10_CHANNEL_BandEnabled(BAND7_470MHz));
+
+    snapshot[control] = 1;
+    K10_CHANNEL_LoadBandPolicy();
+    assert(K10_CHANNEL_BandEnabled(BAND3_137MHz) && !K10_CHANNEL_BandEnabled(BAND7_470MHz));
+
+    put32(snapshot + group1, 0x5a5a9876);
+    K10_CHANNEL_LoadBandPolicy();
+    assert(!K10_CHANNEL_BandEnabled(BAND3_137MHz) && K10_CHANNEL_BandEnabled(BAND7_470MHz));
+
+    snapshot[control + 1] = 9;
+    memset(snapshot + inline_flags, 0, 7);
+    K10_CHANNEL_LoadBandPolicy();
+    for (unsigned band = 0; band <= BAND_N_ELEM; ++band)
+        assert(K10_CHANNEL_BandEnabled(band) == (band == BAND6_400MHz));
+}
+
 static void archived_nor(const char *path)
 {
     FILE *input = fopen(path, "rb");
     assert(input != NULL);
     assert(fread(snapshot, 1, sizeof(snapshot), input) == sizeof(snapshot));
     assert(fclose(input) == 0);
+    K10_CHANNEL_LoadBandPolicy();
     K10_CHANNEL_InvalidateAttributes();
 
     unsigned memories = 0, vfos = 0;
     ChannelScanDisplayInfo_t info;
     for (unsigned channel = 0; channel < MR_CHANNELS_MAX; ++channel) {
         uint32_t frequency = get32(snapshot + channel * 64);
-        bool present = (snapshot[0x11000 + channel] & 15u) < 7u && frequency >= 2500000 && frequency <= 58000000;
+        bool present = K10_CHANNEL_BandEnabled(snapshot[0x11000 + channel] & 15u)
+                       && frequency >= 2500000 && frequency <= 58000000;
         assert(K10_CHANNEL_Read(channel, 0, &info) == present);
         assert(K10_CHANNEL_ReadFrequency(channel) == (present ? frequency : 0));
         if (present) {
@@ -148,7 +182,8 @@ static void archived_nor(const char *path)
         for (unsigned side = 0; side < 2; ++side) {
             uint32_t frequency = get32(snapshot + 0x10000 + (2 * band + side) * 64);
             uint16_t channel = FREQ_CHANNEL_FIRST + band;
-            bool present = (snapshot[0x11000 + channel] & 15u) < 7u && frequency >= 2500000 && frequency <= 58000000;
+            bool present = K10_CHANNEL_BandEnabled(band) && (snapshot[0x11000 + channel] & 15u) < 7u
+                           && frequency >= 2500000 && frequency <= 58000000;
             assert(K10_CHANNEL_Read(channel, side, &info) == present);
             if (present) {
                 assert(info.rx.Frequency == frequency && info.txLock);
@@ -164,7 +199,8 @@ int main(int argc, char **argv)
 {
     assert(argc == 1 || argc == 2);
     synthetic();
-    puts("Resident channels: stock mapping, names, offsets, tones, bookmarks, and erased records passed");
+    band_policy();
+    puts("Resident channels: mapping, names, offsets, tones, bookmarks, erased records, and band policy passed");
     if (argc == 2)
         archived_nor(argv[1]);
     return 0;

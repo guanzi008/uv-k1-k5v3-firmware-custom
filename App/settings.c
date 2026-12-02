@@ -151,6 +151,7 @@ static void SETTINGS_LoadK10Defaults(void)
 #endif
 
     K10_CHANNEL_ResetScanExclusions();
+    K10_CHANNEL_LoadBandPolicy();
     MR_InitChannelAttributesCache();
     K10_CHANNEL_RestoreBookmarks(&gEeprom);
     const uint16_t current = gEeprom.ScreenChannel[gEeprom.TX_VFO];

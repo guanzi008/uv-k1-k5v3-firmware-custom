@@ -20,6 +20,11 @@ CHANNEL_COUNT = 999
 VFO_BASE = 0x10000
 ATTR_BASE = 0x11000
 BOOKMARK_BASE = 0x15000
+BAND_POLICY = 0x19008
+INLINE_BANDS = 0x19010
+BAND_GROUPS = 0x1c000
+BAND_GROUP_BYTES = 272
+NOR_FIXTURE_SIZE = BAND_GROUPS + 8 * BAND_GROUP_BYTES
 CONFIGURE = 1
 RELOAD = 2
 
@@ -82,8 +87,21 @@ def put_record(nor, address, frequency, name=b""):
     nor[address + 0x18:address + 0x18 + len(name)] = name
 
 
+def enabled_bands(nor):
+    if nor[BAND_POLICY] != 1:
+        return set(range(7))
+    selected = nor[BAND_POLICY + 1]
+    address = INLINE_BANDS
+    if 1 <= selected <= 8:
+        headers = [struct.unpack_from("<I", nor, BAND_GROUPS + i * BAND_GROUP_BYTES)[0]
+                   for i in range(selected)]
+        if all(header == 0x5a5a9876 for header in headers):
+            address = BAND_GROUPS + (selected - 1) * BAND_GROUP_BYTES + 16
+    return {band for band, flag in enumerate(nor[address:address + 7]) if flag} or {5}
+
+
 def verify(elf):
-    nor = bytearray(b"\xff" * 0x17000)
+    nor = bytearray(b"\xff" * NOR_FIXTURE_SIZE)
     mr = CHANNEL_COUNT - 1
     mr_address = mr * RECORD_SIZE
     band = 5
@@ -107,7 +125,7 @@ def verify(elf):
     assert (mr_address, RECORD_SIZE) in app.reads and (vfo_b, RECORD_SIZE) in app.reads
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == mr
     assert app.call("RADIO_FindNextChannel", 0xffff, -1, 0, 0) == mr
-    assert all(size in (1, 4, 10, 12, RECORD_SIZE) for _, size in app.reads), app.reads
+    assert all(size in (1, 2, 4, 10, 12, RECORD_SIZE) for _, size in app.reads), app.reads
 
     settings_address, _ = app.symbols["gEeprom"]
     vfo_frequency = app.settings().index(struct.pack("<I", 43317500))
@@ -131,6 +149,16 @@ def verify(elf):
     assert b"LAST\0" not in app.settings()
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == 0xffff
     print("Resident ARM ELF: CH999, scan wrap, A/B bookmarks, RAM tuning, and failed/erased NOR fallback passed")
+
+    # Restrict both sides to UHF, then restore the saved VHF VFOs on startup.
+    nor[BAND_POLICY:BAND_POLICY + 2] = b"\1\0"
+    nor[INLINE_BANDS:INLINE_BANDS + 7] = bytes(7)
+    struct.pack_into("<6H", nor, BOOKMARK_BASE, 1001, 1001, 1001, 1001, 0, 0)
+    app.defaults()
+    app.call("RADIO_ConfigureChannel", 0, RELOAD)
+    app.call("RADIO_ConfigureChannel", 1, RELOAD)
+    assert struct.unpack_from("<4H", app.settings()) == (1004, 1004, 1004, 1004)
+    print("Resident ARM VFO: all-disabled stock bands retain UHF and skip a disabled bookmark")
 
 
 def verify_adc(elf):

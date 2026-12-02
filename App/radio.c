@@ -321,14 +321,24 @@ void RADIO_ValidateAndSetCode(FREQ_Config_t *pFreq_Config, uint8_t tmp) {
     pFreq_Config->Code = tmp;
 }
 
+#ifdef K10PRO_PORT
+static uint16_t RADIO_K10_EnabledVfo(uint16_t channel, unsigned side)
+{
+    if (!IS_FREQ_CHANNEL(channel))
+        channel = FREQ_CHANNEL_FIRST + (side == 0 ? BAND3_137MHz : BAND6_400MHz);
+
+    for (unsigned i = 0; i < BAND_N_ELEM; ++i) {
+        if (K10_CHANNEL_BandEnabled(channel - FREQ_CHANNEL_FIRST))
+            break;
+        channel = channel == FREQ_CHANNEL_LAST ? FREQ_CHANNEL_FIRST : channel + 1u;
+    }
+    return channel;
+}
+#endif
+
 void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure)
 {
     VFO_Info_t *pVfo = &gEeprom.VfoInfo[VFO];
-
-#ifdef K10PRO_PORT
-    if (!IS_FREQ_CHANNEL(gEeprom.FreqChannel[VFO]))
-        gEeprom.FreqChannel[VFO] = FREQ_CHANNEL_FIRST + (VFO == 0 ? BAND3_137MHz : BAND6_400MHz);
-#endif
 
     if (!gSetting_350EN) {
         if (gEeprom.FreqChannel[VFO] == FREQ_CHANNEL_FIRST + BAND5_350MHz)
@@ -339,6 +349,12 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
     }
 
     uint16_t channel = gEeprom.ScreenChannel[VFO];
+#ifdef K10PRO_PORT
+    const uint16_t vfo = IS_FREQ_CHANNEL(channel) ? channel : gEeprom.FreqChannel[VFO];
+    gEeprom.FreqChannel[VFO] = RADIO_K10_EnabledVfo(vfo, VFO);
+    if (IS_FREQ_CHANNEL(channel))
+        gEeprom.ScreenChannel[VFO] = channel = gEeprom.FreqChannel[VFO];
+#endif
 
     if (IS_VALID_CHANNEL(channel)) {
 #ifdef ENABLE_NOAA
