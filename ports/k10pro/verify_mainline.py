@@ -3,6 +3,7 @@
 """Build and replay the resident K10 Pro firmware in a disposable directory."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -23,6 +24,15 @@ V6_FONT = ARCHIVE / "display-8.01.49/v6-full-fonts/K10PRO_CHI_8.01.49_full_fonts
 
 def existing(path):
     return path if path.is_file() else None
+
+
+def revision(path):
+    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, text=True, capture_output=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path and path.is_file() else None
 
 
 def run(args):
@@ -46,6 +56,14 @@ def run(args):
             if stack and instructions:
                 checks[name].update(stack_bytes=int(stack[1]), stack_margin_bytes=int(stack[2]),
                                     representative_dma_instructions=int(instructions[1]))
+        if name == "host_and_p1":
+            cuts = re.search(r"(\d+) channel and (\d+) configuration full/torn", result.stdout)
+            if cuts:
+                checks[name].update(channel_power_cuts=int(cuts[1]), configuration_power_cuts=int(cuts[2]))
+        if name == "arm_aprs_tx":
+            bits = re.search(r"(\d+) AX.25/NRZI timer bits", result.stdout)
+            if bits:
+                checks[name]["timer_bits"] = int(bits[1])
         print(f"{name}: passed", flush=True)
         return True
 
@@ -130,7 +148,18 @@ def run(args):
                     command.append(f"V6_FONTS={args.v6_fonts}")
                 run_step(f"v7_stock_{frontend}", command)
 
-    data = {"inputs": inputs, "checks": checks}
+    data = {
+        "revisions": {"firmware": revision(ROOT), "research": revision(args.research)},
+        "inputs": inputs,
+        "sha256": {
+            "stock_firmware": digest(args.stock),
+            "nor": digest(args.nor),
+            "ft8_pcm": digest(args.research / "v7/tests/ft8-1234-8k.pcm"),
+            "reference_nor": digest(args.reference_nor) if args.reference else None,
+            "v6_font": digest(args.v6_fonts) if args.reference else None,
+        },
+        "checks": checks,
+    }
     if args.report:
         args.report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     totals = sum(case["status"] == "passed" for case in checks.values())
