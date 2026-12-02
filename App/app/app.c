@@ -68,6 +68,7 @@
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
     #include "k10_bluetooth.h"
+    #include "k10_broadcast.h"
     #include "k10_cps.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
@@ -1452,6 +1453,10 @@ void APP_Update(void)
         gUpdateDisplay = true;
     if (K10_Bluetooth_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_BT)
         gUpdateDisplay = true;
+    if (K10_Broadcast_Active() && gScreenToDisplay != DISPLAY_MENU)
+        K10_Broadcast_Stop();
+    if (K10_Broadcast_Poll())
+        gUpdateDisplay = true;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
@@ -2499,6 +2504,10 @@ static void TX1750_Off(void)
 
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
+#ifdef K10PRO_PORT
+    if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active())
+        K10_Broadcast_Stop();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
     if (gSleepWakeKey != KEY_INVALID) {
         if (Key == gSleepWakeKey && !bKeyPressed)

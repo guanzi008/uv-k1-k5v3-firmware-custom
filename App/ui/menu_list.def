@@ -57,6 +57,9 @@
 #ifdef K10PRO_PORT
     MENU_ITEM("GPS",         MENU_K10_GPS       )
     MENU_ITEM("BT",          MENU_K10_BT        )
+    MENU_ITEM("BcMode",      MENU_K10_BC_MODE   )
+    MENU_ITEM("BcFreq",      MENU_K10_BC_FREQ   )
+    MENU_ITEM("BcBFO",       MENU_K10_BC_BFO    )
 #endif
 #ifndef ENABLE_FEAT_F4HWN
     #ifdef ENABLE_NOAA

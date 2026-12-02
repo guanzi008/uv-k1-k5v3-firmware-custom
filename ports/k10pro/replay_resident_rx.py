@@ -76,7 +76,7 @@ class Receiver(Resident):
 
     def set_value(self, name, value):
         address, size = self.symbols[name]
-        self.cpu.mem_write(address, value.to_bytes(size, "little"))
+        self.cpu.mem_write(address, (value & ((1 << (size * 8)) - 1)).to_bytes(size, "little"))
 
     def port_f_write(self, cpu, _access, address, _size, value, _context):
         if address not in (GPIOF + SET, GPIOF + CLEAR):

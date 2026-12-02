@@ -42,6 +42,9 @@
 #include "functions.h"
 #include "misc.h"
 #include "settings.h"
+#ifdef K10PRO_PORT
+#include "k10_broadcast.h"
+#endif
 #include "ui/inputbox.h"
 #include "ui/main.h"
 #include "ui/ui.h"
@@ -563,6 +566,9 @@ void ACTION_Beacon(void)
 #ifdef ENABLE_FMRADIO
 void ACTION_FM(void)
 {
+#ifdef K10PRO_PORT
+    K10_Broadcast_Stop();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     ACTION_LaunchApp(APP_SHORTCUT_FM);
     return;

@@ -41,6 +41,7 @@
 #include "settings.h"
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
+    #include "k10_broadcast.h"
     #include "k10_channels.h"
     #include "k10_rx.h"
     #include "k10_scan.h"
@@ -898,6 +899,8 @@ BK4819_FilterBandwidth_t RADIO_GetAMFilterBandwidth(const VFO_Info_t *pVfo)
 void RADIO_SetupRegisters(bool switchToForeground)
 {
 #ifdef K10PRO_PORT
+    if (K10_Broadcast_Active())
+        return;
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
     K10_RX_Configure(gRxVfo);

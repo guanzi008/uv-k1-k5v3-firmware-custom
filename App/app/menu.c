@@ -51,6 +51,7 @@
 #include "settings.h"
 #ifdef K10PRO_PORT
 #include "k10_bluetooth.h"
+#include "k10_broadcast.h"
 #include "k10_channels.h"
 #include "k10_gnss.h"
 #endif
@@ -267,6 +268,16 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
     switch (menu_id)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_BC_MODE:
+            *pMax = K10_BC_USB;
+            break;
+        case MENU_K10_BC_FREQ:
+            K10_Broadcast_Limits(pMin, pMax);
+            break;
+        case MENU_K10_BC_BFO:
+            *pMin = -16000;
+            *pMax = 16000;
+            break;
         case MENU_K10_GPS:
         case MENU_K10_BT:
             *pMax = 1;
@@ -589,6 +600,15 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_BC_MODE:
+            K10_Broadcast_SetMode(gSubMenuSelection);
+            break;
+        case MENU_K10_BC_FREQ:
+            K10_Broadcast_Tune(gSubMenuSelection);
+            break;
+        case MENU_K10_BC_BFO:
+            K10_Broadcast_SetBfo(gSubMenuSelection);
+            break;
         case MENU_K10_BT:
             if (gSubMenuSelection)
                 gSubMenuSelection = K10_Bluetooth_Start();
@@ -1072,6 +1092,15 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_BC_MODE:
+            gSubMenuSelection = K10_Broadcast_Mode();
+            break;
+        case MENU_K10_BC_FREQ:
+            gSubMenuSelection = K10_Broadcast_Frequency();
+            break;
+        case MENU_K10_BC_BFO:
+            gSubMenuSelection = K10_Broadcast_Bfo();
+            break;
         case MENU_K10_BT:
             gSubMenuSelection = K10_Bluetooth_State() != K10_BT_OFF;
             break;

@@ -49,6 +49,7 @@
 #include "settings.h"
 #ifdef K10PRO_PORT
 #include "k10_bluetooth.h"
+#include "k10_broadcast.h"
 #include "k10_gnss.h"
 #endif
 #if defined(ENABLE_OVERLAY)
@@ -112,6 +113,9 @@ void BOARD_GPIO_Init(void)
 
     InitStruct.Pin = LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_8 | LL_GPIO_PIN_9;
     LL_GPIO_Init(GPIOB, &InitStruct);
+    LL_GPIO_SetPinOutputType(GPIOB, LL_GPIO_PIN_8 | LL_GPIO_PIN_9, LL_GPIO_OUTPUT_OPENDRAIN);
+    LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_8, LL_GPIO_PULL_UP);
+    LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_9, LL_GPIO_PULL_UP);
 
     /* PF2 is LCD D/C; PF5/PF6 are BK4829 SPI and PF9 is BK4829 CS.
      * The K10 Pro BK1080 FM tuner uses PB8/PB9 for I2C. */
@@ -288,6 +292,7 @@ void BOARD_PowerSenseService(void)
      * power-down reset sequence. */
     K10_Bluetooth_Stop();
     K10_GNSS_Stop();
+    K10_Broadcast_Shutdown();
     BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
     BK4819_SetupPowerAmplifier(0, 0);

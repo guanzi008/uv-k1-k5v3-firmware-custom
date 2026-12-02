@@ -170,6 +170,9 @@ enum
 #ifdef K10PRO_PORT
     MENU_K10_GPS,
     MENU_K10_BT,
+    MENU_K10_BC_MODE,
+    MENU_K10_BC_FREQ,
+    MENU_K10_BC_BFO,
 #endif
 };
 

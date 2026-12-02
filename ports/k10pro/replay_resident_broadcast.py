@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Compare the F4HWN broadcast menu's Si4732 bus commands and audio ownership."""
+
+import argparse
+from pathlib import Path
+import struct
+
+from unicorn import UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1
+
+from replay_resident_gnss import GPS
+
+PATCH, SIZE = 0xa0000, 0x3dd8
+
+
+class Broadcast(GPS):
+    def __init__(self, elf, snapshot):
+        super().__init__(elf)
+        self.nor.extend(b"\xff" * (PATCH + SIZE - len(self.nor)))
+        if snapshot:
+            self.nor[PATCH:PATCH + SIZE] = snapshot[PATCH:PATCH + SIZE]
+        self.packets = []
+        self.last = 0
+        self.broadcast_frequency = 0
+        self.connected = True
+        self.bad_frequency = False
+        self.ignore("SYSTICK_DelayUs")
+        for name, callback in (("I2C_Write", self.address), ("I2C_WriteBuffer", self.write_packet),
+                               ("I2C_ReadBuffer", self.read_packet)):
+            address = self.symbols[name][0] & ~1
+            self.cpu.hook_add(UC_HOOK_CODE, callback, begin=address, end=address)
+        self.ignore("I2C_Start")
+        self.ignore("I2C_Stop")
+        self.set_value("gScreenToDisplay", 1)  # DISPLAY_MENU
+
+    @staticmethod
+    def ret(cpu, value):
+        cpu.reg_write(UC_ARM_REG_R0, value & 0xffffffff)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    def address(self, cpu, *_):
+        assert cpu.reg_read(UC_ARM_REG_R0) in (0x22, 0x23)
+        self.ret(cpu, 0 if self.connected else -1)
+
+    def write_packet(self, cpu, *_):
+        address, length = cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)
+        packet = bytes(cpu.mem_read(address, length))
+        self.packets.append(packet)
+        self.last = packet[0]
+        if self.last in (0x20, 0x40):
+            self.broadcast_frequency = int.from_bytes(packet[2:4], "big")
+        self.ret(cpu, 0)
+
+    def read_packet(self, cpu, *_):
+        address, length = cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)
+        if length == 1:
+            response = b"\x81"
+        elif self.last == 0x10:
+            response = b"\x80\x20" + bytes(7)
+        else:
+            assert self.last in (0x22, 0x42) and length == 8
+            response = b"\x81\0" + struct.pack(">H", self.broadcast_frequency ^ self.bad_frequency) + bytes(4)
+        assert len(response) == length
+        cpu.mem_write(address, response)
+        self.ret(cpu, length)
+
+
+def verify(elf, snapshot):
+    app = Broadcast(elf, snapshot)
+    base = app.frequency
+    app.menu(1, b"BcMode")
+    assert app.gate and app.broadcast_frequency == 8750 and app.call("K10_Broadcast_Active")
+    app.menu(9780, b"BcFreq")
+    assert app.broadcast_frequency == 9780
+    for mode, hz in ((2, 198), (3, 999), (4, 6000)):
+        app.menu(mode, b"BcMode")
+        assert app.broadcast_frequency == hz and app.gate
+    app.bad_frequency = True
+    app.menu(6300, b"BcFreq")
+    assert not app.gate and app.frequency == base and not app.call("K10_Broadcast_Active")
+    app.bad_frequency = False
+
+    before = len(app.packets)
+    app.menu(5, b"BcMode")
+    assert not app.gate
+    if snapshot:
+        for _ in range(SIZE // 8 + 130):
+            app.call("APP_Update")
+        assert app.gate and app.broadcast_frequency == 7100
+        patch = b"".join(packet for packet in app.packets[before:] if packet[0] in (0x15, 0x16))
+        assert patch == snapshot[PATCH:PATCH + SIZE]
+        app.menu(-530, b"BcBFO")
+        assert app.packets[-1] == b"\x12\0\1\0" + struct.pack(">h", -530)
+        app.menu(6, b"BcMode")
+        assert app.gate and app.broadcast_frequency == 14200
+        assert len([packet for packet in app.packets if packet[0] in (0x15, 0x16)]) == SIZE // 8
+        app.set_value("gScreenToDisplay", 0)
+        app.call("APP_Update")
+        assert not app.gate and app.frequency == base and not app.call("K10_Broadcast_Active")
+        print("Resident ARM Si4732: 1979 original patch packets, LSB/USB, BFO and main receiver restore passed")
+    else:
+        for _ in range(130):
+            app.call("APP_Update")
+        assert not app.gate and not app.call("K10_Broadcast_Active")
+        assert not any(packet[0] in (0x15, 0x16) for packet in app.packets[before:])
+
+    print("Resident ARM Si4732: panel FM/LW/MW/SW, tuning readback and fault mute passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("--nor", type=Path)
+    args = parser.parse_args()
+    verify(args.elf, args.nor.read_bytes() if args.nor else None)

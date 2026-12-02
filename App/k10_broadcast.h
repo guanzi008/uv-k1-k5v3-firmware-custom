@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#ifndef K10_BROADCAST_H
+#define K10_BROADCAST_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum { K10_BC_OFF, K10_BC_FM, K10_BC_LW, K10_BC_MW, K10_BC_SW, K10_BC_LSB, K10_BC_USB };
+
+bool K10_Broadcast_Active(void);
+bool K10_Broadcast_SetMode(unsigned mode);
+bool K10_Broadcast_Tune(unsigned frequency);
+bool K10_Broadcast_SetBfo(int offset);
+bool K10_Broadcast_Poll(void);
+void K10_Broadcast_Stop(void);
+void K10_Broadcast_Shutdown(void);
+unsigned K10_Broadcast_Mode(void);
+unsigned K10_Broadcast_Frequency(void);
+int K10_Broadcast_Bfo(void);
+void K10_Broadcast_Limits(int32_t *minimum, int32_t *maximum);
+const char *K10_Broadcast_Label(unsigned mode);
+const char *K10_Broadcast_Status(void);
+
+#endif

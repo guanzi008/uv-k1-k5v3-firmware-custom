@@ -37,6 +37,7 @@
 #include "../settings.h"
 #ifdef K10PRO_PORT
 #include "../k10_bluetooth.h"
+#include "../k10_broadcast.h"
 #include "../k10_font.h"
 #include "../k10_gnss.h"
 #endif
@@ -536,7 +537,7 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
-    MENU_K10_GPS, MENU_K10_BT,
+    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -990,6 +991,20 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_BC_MODE:
+            UI_PrintString(K10_Broadcast_Label(gSubMenuSelection), menu_item_x1, menu_item_x2, 0, 8);
+            UI_PrintStringSmallNormal(K10_Broadcast_Status(), menu_item_x1, menu_item_x2, 3);
+            already_printed = true;
+            break;
+        case MENU_K10_BC_FREQ:
+            if (K10_Broadcast_Mode() == K10_BC_FM)
+                sprintf(String, "%u.%02u MHz", (unsigned)gSubMenuSelection / 100u, (unsigned)gSubMenuSelection % 100u);
+            else
+                sprintf(String, "%u kHz", (unsigned)gSubMenuSelection);
+            break;
+        case MENU_K10_BC_BFO:
+            sprintf(String, "%+d Hz", gSubMenuSelection);
+            break;
         case MENU_K10_BT: {
             static const char *const state[] = {"OFF", "STARTING", "READY", "CONNECTED"};
             UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
