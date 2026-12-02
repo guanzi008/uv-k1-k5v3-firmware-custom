@@ -59,7 +59,7 @@ bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow)
         return false;
 
     /* CHI 8.01.49 at 0x08006740 selects bandwidth before clearing the decoder. */
-    const bool usb = mode == MODULATION_USB;
+    const bool usb = mode == MODULATION_USB || mode == MODULATION_CW;
     const bool am = mode == MODULATION_AM;
     BK4819_WriteRegister(BK4819_REG_43, am ? 0x345c : usb ? 0x005c : narrow ? 0x4048 : 0x3028);
     BK4819_WriteRegister(BK4819_REG_31, state & 0xfff0u);
@@ -181,7 +181,16 @@ void K10_RX_Configure(VFO_Info_t *vfo)
 {
     disarm_receive();
     BK4819_WriteRegister(BK4819_REG_30, 0);
-    const uint32_t frequency = vfo->pRX->Frequency;
+    const uint32_t nominal = vfo->pRX->Frequency;
+    uint32_t frequency = nominal;
+    if (vfo->Modulation == MODULATION_CW) {
+        uint8_t offset[2];
+        PY25Q16_ReadBuffer(0x13032u, offset, sizeof(offset));
+        unsigned pitch = offset[0] | (unsigned)offset[1] << 8;
+        if (pitch < 400 || pitch > 1500)
+            pitch = 800;
+        frequency += pitch / 10u;
+    }
     if (!BK4819_K10IsPresent() || RX_freq_check(frequency) ||
         !K10_RX_SetAudioProfile(vfo->Modulation, vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW)) {
         K10_RX_Stop();
@@ -201,7 +210,7 @@ void K10_RX_Configure(VFO_Info_t *vfo)
     }
 
     rx.tuned = true;
-    rx.simplex = frequency == vfo->pTX->Frequency;
+    rx.simplex = nominal == vfo->pTX->Frequency;
     if (!drain_interrupts() || !apply_squelch(vfo))
         return;
 

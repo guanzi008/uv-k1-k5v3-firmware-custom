@@ -374,7 +374,14 @@ def compare_stock(elf, stock, research, nor_path):
             expected = reference.receive_profile(mode, narrow, 0x9e7f)
             for reg in (0x31, 0x42, 0x43, 0x2a, 0x2b, 0x2f, 0x3d, 0x47):
                 assert app.registers[reg] == expected[reg], (mode, narrow, reg, app.registers[reg], expected[reg])
-    print(f"CHI 8.01.49 instruction comparison: {samples} squelch calibration cases and 9 receive profiles")
+    for pitch in (0, 399, 400, 799, 800, 955, 1500, 1501, 65535):
+        set_record(source, 0, 14552500, band=2, level=4, mode=3)
+        struct.pack_into("<H", source, 0x13032, pitch)
+        app.select(0)
+        reference.load_cw_offset(pitch)
+        assert app.frequency * 10 == reference.tuned_hz(145525000, 3)
+        assert app.registers[0x3d] == 0 and app.registers[0x47] == 0x6542
+    print(f"CHI 8.01.49 instruction comparison: {samples} squelch, 9 receive profiles and 9 CW pitch cases")
 
 
 if __name__ == "__main__":

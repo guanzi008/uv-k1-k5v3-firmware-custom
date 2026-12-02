@@ -131,13 +131,21 @@ void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attribute
 
 void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings)
 {
-    uint8_t bookmarks[12];
+    uint8_t bookmarks[12], general[13], force_memory;
     PY25Q16_ReadBuffer(BOOKMARKS_BASE, bookmarks, sizeof(bookmarks));
+    PY25Q16_ReadBuffer(0x13000u, general, sizeof(general));
+    PY25Q16_ReadBuffer(0x1900au, &force_memory, 1);
+    settings->VFO_OPEN = general[8] != 0;
+    const bool memory_only = !settings->VFO_OPEN || force_memory == 1;
+    settings->TX_VFO = general[12] == 0 ? general[0] == 1 : general[12] == 2;
+    settings->RX_VFO = settings->TX_VFO;
     for (unsigned side = 0; side < 2; ++side) {
         const uint8_t *data = bookmarks + side * 2u;
-        const uint16_t current = read_le16(data);
+        uint16_t current = read_le16(data);
         const uint16_t vfo = read_le16(data + 4);
         const uint16_t memory = read_le16(data + 8);
+        if (memory_only)
+            current = memory < MR_CHANNELS_MAX ? memory : MR_CHANNEL_FIRST;
         if (IS_FREQ_CHANNEL(vfo))
             settings->FreqChannel[side] = vfo;
         if (memory < MR_CHANNELS_MAX)
@@ -228,7 +236,7 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
         STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
     };
     static const ModulationMode_t modes[] = {
-        MODULATION_FM, MODULATION_AM, MODULATION_USB, MODULATION_USB,
+        MODULATION_FM, MODULATION_AM, MODULATION_USB, MODULATION_CW,
     };
     if (side >= 2 || read_band(channel) >= BAND_N_ELEM)
         return false;

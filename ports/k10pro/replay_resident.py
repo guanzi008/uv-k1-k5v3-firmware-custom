@@ -129,7 +129,7 @@ def verify(elf):
     assert (mr_address, RECORD_SIZE) in app.reads and (vfo_b, RECORD_SIZE) in app.reads
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == mr
     assert app.call("RADIO_FindNextChannel", 0xffff, -1, 0, 0) == mr
-    assert all(size in (1, 2, 4, 10, 12, RECORD_SIZE) for _, size in app.reads), app.reads
+    assert all(size in (1, 2, 4, 10, 12, 13, RECORD_SIZE) for _, size in app.reads), app.reads
 
     settings_address, _ = app.symbols["gEeprom"]
     vfo_frequency = app.settings().index(struct.pack("<I", 43317500))
@@ -163,6 +163,14 @@ def verify(elf):
     app.call("RADIO_ConfigureChannel", 1, RELOAD)
     assert struct.unpack_from("<4H", app.settings()) == (1004, 1004, 1004, 1004)
     print("Resident ARM VFO: all-disabled stock bands retain UHF and skip a disabled bookmark")
+
+    nor[0x13008] = 0
+    nor[0x1300c] = 2
+    struct.pack_into("<2H", nor, BOOKMARK_BASE + 8, 7, 17)
+    app.defaults()
+    assert struct.unpack_from("<2H", app.settings()) == (7, 17)
+    assert app.settings()[12:14] == b"\1\1"
+    print("Resident ARM startup: forced-memory bookmarks and active B side passed")
 
 
 def verify_adc(elf):
