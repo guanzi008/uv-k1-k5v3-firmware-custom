@@ -40,6 +40,14 @@ def digest(path):
 def run(args):
     checks = {}
     inputs = {"stock": bool(args.stock), "nor": bool(args.nor), "v7_reference": args.reference}
+    revisions = {"firmware": revision(ROOT), "research": revision(args.research)}
+    hashes = {
+        "stock_firmware": digest(args.stock),
+        "nor": digest(args.nor),
+        "ft8_pcm": digest(args.research / "v7/tests/ft8-1234-8k.pcm"),
+        "reference_nor": digest(args.reference_nor) if args.reference else None,
+        "v6_font": digest(args.v6_fonts) if args.reference else None,
+    }
 
     def run_step(name, command, *, cwd=ROOT):
         result = subprocess.run([str(item) for item in command], cwd=cwd, stdout=subprocess.PIPE,
@@ -125,7 +133,7 @@ def run(args):
             replay("_cps", replay_build)
             replay("_bluetooth", replay_build)
             replay("_memory", replay_build)
-            replay("_broadcast", replay_build, *nor_arg)
+            replay("_broadcast", replay_build, *nor_arg, "--research", args.research)
             replay("_audio", replay_build)
             replay("_cw", replay_build)
             replay("_aprs", replay_build)
@@ -154,18 +162,7 @@ def run(args):
                     command.append(f"V6_FONTS={args.v6_fonts}")
                 run_step(f"v7_stock_{frontend}", command)
 
-    data = {
-        "revisions": {"firmware": revision(ROOT), "research": revision(args.research)},
-        "inputs": inputs,
-        "sha256": {
-            "stock_firmware": digest(args.stock),
-            "nor": digest(args.nor),
-            "ft8_pcm": digest(args.research / "v7/tests/ft8-1234-8k.pcm"),
-            "reference_nor": digest(args.reference_nor) if args.reference else None,
-            "v6_font": digest(args.v6_fonts) if args.reference else None,
-        },
-        "checks": checks,
-    }
+    data = {"revisions": revisions, "inputs": inputs, "sha256": hashes, "checks": checks}
     if args.report:
         args.report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     totals = sum(case["status"] == "passed" for case in checks.values())

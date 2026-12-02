@@ -5,6 +5,7 @@
 import argparse
 from pathlib import Path
 import struct
+import sys
 from replay_resident_cps import model_nor_writes
 
 from unicorn import UC_HOOK_CODE
@@ -197,9 +198,48 @@ def verify(elf, snapshot):
     print("Resident ARM BK1080: ID, 34-register cold start, wake, 100 kHz grid, frontend switch and fault recovery passed")
 
 
+def verify_bk_pins(elf, research):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from replay_bk1080 import Bus, PORT, SDA
+
+    class PortBus(Bus):
+        def input(self, uc, kind, address, size, value, context):
+            lines = self.lines
+            # F4HWN releases SDA by changing MODER to input. The output
+            # latch can still hold the previous ACK while the slave drives.
+            mode, = struct.unpack("<I", uc.mem_read(PORT, 4))
+            if (mode >> 18) & 3 == 0:
+                self.lines |= SDA
+            super().input(uc, kind, address, size, value, context)
+            self.lines = lines
+
+    app = GPS(elf)
+    app.ignore("SYSTICK_DelayUs")
+    app.set_value("gScreenToDisplay", 1)
+    app.select(1)
+    app.write32(PORT, (1 << 16) | (1 << 18))
+    bus = PortBus(app.cpu)
+    app.menu(7, b"BcMode")
+    assert bus.packets[0] == (0x80, 3) and bus.read_ack[:2] == [True, False]
+    assert len(bus.writes()) == 39 and bus.frequency == 8750
+    assert app.gate and app.registers[0x33] & 4
+    app.menu(9787, b"BcFreq")
+    assert bus.writes()[-2:] == [(3, 218), (3, 0x80da)] and bus.frequency == 9780
+    app.menu(0, b"BcMode")
+    assert bus.writes()[-1] == (2, 0x0241)
+    assert not app.gate and not app.registers[0x33] & 4
+    bus.present = False
+    app.menu(7, b"BcMode")
+    assert not app.gate and app.frequency == 43507500
+    print("Resident BK1080 PB8/PB9: GPIO transactions, read ACK/NACK, tune and absent-chip recovery passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--nor", type=Path)
+    parser.add_argument("--research", type=Path)
     args = parser.parse_args()
     verify(args.elf, args.nor.read_bytes() if args.nor else None)
+    if args.research:
+        verify_bk_pins(args.elf, args.research)
