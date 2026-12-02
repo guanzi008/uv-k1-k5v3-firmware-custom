@@ -2409,7 +2409,7 @@ void UI_DisplayMain(void)
            if (gMonitor) {
                 strcpy(String, "MONI");
            } else {
-                sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
+                sprintf(String, "SQL%d", RADIO_GetSquelchLevel(gTxVfo));
            }
 
            if (gSetting_set_gui) {

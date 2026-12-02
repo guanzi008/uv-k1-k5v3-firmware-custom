@@ -71,7 +71,7 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.TX_VFO           = 0;
     gEeprom.VFO_OPEN         = true;
 
-    gEeprom.SQUELCH_LEVEL             = 1;
+    gEeprom.SQUELCH_LEVEL             = 4;
     gEeprom.TX_TIMEOUT_TIMER          = 11;
     gEeprom.KEY_LOCK                  = false;
     gEeprom.SET_NAV                   = false;
@@ -940,6 +940,9 @@ void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, con
     vfo->CHANNEL_BANDWIDTH = info->channelBandwidth;
     vfo->BUSY_CHANNEL_LOCK = info->busyChannelLock;
     vfo->TX_LOCK = info->txLock;
+#ifdef K10PRO_PORT
+    vfo->SquelchLevel = info->squelchLevel;
+#endif
 #ifdef ENABLE_DTMF_CALLING
     vfo->DTMF_DECODING_ENABLE = info->dtmfDecodingEnable;
 #endif

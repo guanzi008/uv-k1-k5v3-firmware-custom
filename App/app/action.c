@@ -785,6 +785,9 @@ void ACTION_Wn(void)
 
     pVfo->CHANNEL_BANDWIDTH = !pVfo->CHANNEL_BANDWIDTH;
 
+#ifdef K10PRO_PORT
+    RADIO_SetupRegisters(true);
+#else
     if (pVfo->Modulation == MODULATION_AM)
     {
         BK4819_SetFilterBandwidth(RADIO_GetAMFilterBandwidth(pVfo), true);
@@ -801,6 +804,7 @@ void ACTION_Wn(void)
     #endif
 
     BK4819_SetFilterBandwidth(bw, false);
+#endif
 }
 
 void ACTION_BackLight(void)

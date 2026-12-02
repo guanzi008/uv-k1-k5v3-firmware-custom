@@ -33,6 +33,9 @@
 #include "frequencies.h"
 #include "functions.h"
 #include "helper/battery.h"
+#ifdef K10PRO_PORT
+    #include "k10_rx.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     #include "app/rxtx_log.h"
 #endif
@@ -131,10 +134,16 @@ void FUNCTION_PowerSave() {
 
     gMonitor = false;
 
+#ifdef K10PRO_PORT
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+    K10_RX_Stop();
+#else
     BK4819_DisableVox();
     BK4819_Sleep();
 
     BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
+#endif
 
     gUpdateStatus = true;
 
@@ -239,7 +248,12 @@ void FUNCTION_Select(FUNCTION_Type_t Function)
 #endif
 
     if (bWasPowerSave && Function != FUNCTION_POWER_SAVE) {
+#ifdef K10PRO_PORT
+        if (gRxIdleMode)
+            RADIO_SetupRegisters(false);
+#else
         BK4819_Conditional_RX_TurnOn_and_GPIO6_Enable();
+#endif
         gRxIdleMode = false;
         UI_DisplayStatus();
     }

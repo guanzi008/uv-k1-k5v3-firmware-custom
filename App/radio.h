@@ -105,6 +105,9 @@ typedef struct VFO_Info_t
     uint8_t        SquelchCloseRSSIThresh;
     uint8_t        SquelchCloseNoiseThresh;
     uint8_t        SquelchOpenGlitchThresh;
+#ifdef K10PRO_PORT
+    uint8_t        SquelchLevel;
+#endif
 
     STEP_Setting_t STEP_SETTING;
     uint8_t        TX_LOCK;
@@ -159,6 +162,8 @@ uint16_t RADIO_FindNextChannel(uint16_t ChNum, int8_t Direction, bool bCheckScan
 void     RADIO_InitInfo(VFO_Info_t *pInfo, const uint16_t ChannelSave, const uint32_t Frequency);
 void     RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure);
 void     RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo);
+uint8_t  RADIO_GetSquelchLevel(const VFO_Info_t *vfo);
+void     RADIO_SetSquelchLevel(VFO_Info_t *vfo, uint8_t level);
 void     RADIO_ValidateAndSetCode(FREQ_Config_t *pFreq_Config, uint8_t tmp);
 void     RADIO_ApplyOffset(VFO_Info_t *pInfo);
 void     RADIO_SelectVfos(void);

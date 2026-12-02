@@ -53,6 +53,11 @@ BEEP_Type_t gBeepToPlay = BEEP_NONE;
 
 void AUDIO_PlayBeep(BEEP_Type_t Beep)
 {
+#ifdef K10PRO_PORT
+    /* The legacy tone sequence borrows TX DSP and replaces the K10 RX profile. */
+    (void)Beep;
+    return;
+#endif
     if (Beep == BEEP_NONE)
         return;
 

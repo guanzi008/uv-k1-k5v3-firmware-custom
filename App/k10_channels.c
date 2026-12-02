@@ -243,6 +243,7 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
     info->frequencyReverse = raw[0x12] == 1;
     info->channelBandwidth = raw[0x0d] == 1 ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
     info->busyChannelLock = raw[0x11] == 1;
+    info->squelchLevel = raw[0x17] <= 9 ? raw[0x17] : 4;
     info->txLock = true;
     info->outputPower = OUTPUT_POWER_LOW1;
 

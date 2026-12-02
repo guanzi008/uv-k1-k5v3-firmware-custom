@@ -1,8 +1,8 @@
 # UV-K10 Pro / K8 — F4HWN firmware port
 
-**Development snapshot. Do not flash.** The resident channel reader has passed
-offline replay. Main RF reception, audio routing, USB/CPS and hardware recovery
-still require validation on a radio.
+**Development snapshot. Do not flash.** The resident channel reader and BK4829
+receive path have passed offline replay. RF reception, the loudspeaker path,
+USB/CPS and recovery still require validation on a radio.
 
 ## Mainline
 
@@ -33,10 +33,10 @@ and physical tests are recorded here.
 | External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS, writes disabled | The independent P1 diagnostic also checks JEDEC ID |
 | Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Resident read-only path replayed |
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
-| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; identity probe only | No receiving/calibration path; TX hard-disabled |
+| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles and NOR squelch calibration | RX and PA6 replayed. TX hardware controls are inhibited |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
 | Si4732 | PB8/PB9 software I2C, address `0x11`; driver retained but not started | Coexistence with BK1080 unresolved |
-| Audio ADC / LM4898 | PB0/ADC_IN8 battery conversion, PB1/ADC_IN9 analog input, PA6 audio gate | Pin setup replayed. Audio DMA and amplifier wiring pending |
+| Audio ADC / LM4898 | PB0/ADC_IN8 battery conversion, PB1/ADC_IN9 analog input, PA6 audio gate | ADC pins and PA6 switching replayed. Audio DMA and amplifier wiring pending |
 | GNSS ATGM336H-5N31 | Stock USART1 NMEA and first-GSV configuration replayed | F4HWN driver and board checks pending |
 | USB / PHY6235SC | PY32 native USB CDC. Stock Bluetooth module uses USART3, PB10/PB11 AF4, 115200, DMA1 channel 6 | F4HWN CPS and physical module wiring pending |
 | Chinese resources / full font | Existing F4HWN asset machinery and the owner's stock Chinese resource evidence | No K10 Chinese UI integration yet |
@@ -47,8 +47,8 @@ engineering work item.
 
 ## Safety boundaries
 
-- TX remains forcibly disabled. Do not enable PA, tuning or calibration code
-  based on BK4819 assumptions; BK4829 receive semantics are incomplete.
+- TX is forcibly disabled. BK4829 receive tuning and calibration use K10
+  profiles reviewed against the stock instructions.
 - The external NOR is read-only. Do not run the legacy F4HWN initializer,
   channel writer, flash allocator, overlay updater or settings writer on K10.
 - `0xA000` is not a safe settings area on K10; it overlaps stock channel data.
@@ -147,6 +147,31 @@ change its next selection when a member names a different list. F4HWN uses
 its own scan timing and keeps its selected list. Reception and timing on
 the physical radio still need measurement. [Stock instruction replay](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通信道与VFO扫描.md)
 
+## Resident BK4829 reception
+
+The driver samples SDIO with SCK high and releases the chip before switching
+SDIO back to output. After ID `0x4829`, the stock output configuration starts
+at REG33 `0x8000`. A single update selects the VHF or UHF front end at
+280 MHz. REG33 bit 4 reports the carrier. The accessory bits for Bluetooth
+and GNSS are independent. The K10 write path enforces the PA, bias and
+transmit DSP limits.
+
+VFO and stored channels program the 10 Hz frequency word in REG38/39 and
+verify its readback. FM wide/narrow, AM and USB use the CHI 8.01.49
+demodulator, filter and audio routing settings. Squelch uses the record's
+`+0x17` level and the 12 leading bytes of the receive band row at
+`0x20000 + 24 * band`. The F4HWN Sql setting edits the currently loaded
+channel in RAM. A blank calibration row or a stuck interrupt leaves manual
+monitor available after a successful tune.
+
+The F4HWN receive state machine controls PA6 when the carrier and applicable
+CTCSS or DCS are qualified. The same rule applies before scanner dwell
+opens audio. Retuning closes PA6 and drains old events. An empty event
+latch retries after 180 ms in the scheduler, and simplex tone loss keeps
+the audio gate open for up to 100 ticks. The K10 receiver currently uses
+the F4HWN CTCSS and DCS tables. Custom stock tones, direct DCS codewords,
+tail muting and local alerts remain follow-up work. [Stock squelch](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通接收静噪.md) · [Stock RX tones](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/接收亚音.md)
+
 ## F4HWN mainline build and tests
 
 From the firmware repository root, put the GNU Arm Embedded compiler on
@@ -164,6 +189,7 @@ cmake --preset K10Pro -DENABLE_LTO=OFF -B "$k10_work/adc"
 cmake --build "$k10_work/adc" -j
 python -B ports/k10pro/replay_resident.py "$k10_work/main/f4hwn.k10pro.elf" \
     --adc-elf "$k10_work/adc/f4hwn.k10pro.elf"
+python -B ports/k10pro/replay_resident_rx.py "$k10_work/adc/f4hwn.k10pro.elf"
 ```
 
 `make -C ports/k10pro test NOR=/path/to/archived-nor.bin` also compares every memory and
@@ -174,7 +200,7 @@ K10Pro ELF passed CH999 selection, erased-record rejection, scan wrap,
 A/B startup bookmarks, RAM tuning and fallback after erased or failed
 reads. ADC replay confirmed PB0 and PB1 analog modes, preserved PB2 LCD
 chip select and selected channel 8 for battery conversion. On 2026-12-02,
-Arm GNU 14.2.Rel1 reported 73,688 B flash and 6,328 B RAM. The application
+Arm GNU 14.2.Rel1 reported 72,180 B flash and 6,304 B RAM. The application
 passed the structural image check at `0x08002000`, and the K1/K5 Fusion
 preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
 
@@ -188,6 +214,18 @@ both priority and ordinary scan positions. The panel replay also covered
 changing A/B and VFO/MR while scanning. The VFO replay covers a disabled
 bookmark, and the host test covers inline and numbered band-table selection.
 The separate stock/v7 replay reproduced the 28 archived scan cases.
+
+The receive replay drives the F4HWN foreground and 10 ms service with a
+three-wire BK4829 model. It observes real GPIO writes, checks PA6 opening
+and closing, and asserts the RF write limits throughout. It covers
+VHF/UHF, CTCSS and reverse DCS, a stale interrupt on retune, an empty
+interrupt retry, an erased calibration, frequency readback failure and
+sleep/wake. Use `--stock /path/to/K10PRO_CHI_v8.01.49_publish.bin` for the
+original instruction comparison, with the research repository beside this
+one or passed via `--research`. Adding `--nor /path/to/snapshot.bin` also
+uses the archived calibration. This run matched 192 squelch cases and 9
+receive profiles. The original/v7 squelch and receive-tone replays also
+matched their archived outputs.
 
 `compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
 for structural inspection only until package and recovery work is complete.

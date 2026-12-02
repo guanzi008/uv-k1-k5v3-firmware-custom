@@ -343,14 +343,16 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
                     UI_MAIN_NotifyScanListChanged();
                 } else {
                     // Adjust squelch: UP increments, DOWN decrements
+                    uint8_t level = RADIO_GetSquelchLevel(gTxVfo);
                     if (gSquelchLevelOriginal == 10)
-                        gSquelchLevelOriginal =  gEeprom.SQUELCH_LEVEL;
+                        gSquelchLevelOriginal = level;
 
                     if (isKeyUp) {
-                        if (gEeprom.SQUELCH_LEVEL < 9) gEeprom.SQUELCH_LEVEL++;
+                        if (level < 9) ++level;
                     } else {
-                        if (gEeprom.SQUELCH_LEVEL > 0) gEeprom.SQUELCH_LEVEL--;
+                        if (level > 0) --level;
                     }
+                    RADIO_SetSquelchLevel(gTxVfo, level);
                     gVfoConfigureMode = VFO_CONFIGURE;
                 }
 
@@ -1051,8 +1053,14 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
                     return;
                 }
                 gTxVfo->freq_config_RX.Frequency = frequency;
+#ifdef K10PRO_PORT
+                RADIO_ApplyOffset(gTxVfo);
+                RADIO_SelectVfos();
+                RADIO_SetupRegisters(true);
+#else
                 BK4819_SetFrequency(frequency);
                 BK4819_RX_TurnOn();
+#endif
                 gRequestSaveChannel = 1;
                 return;
             }

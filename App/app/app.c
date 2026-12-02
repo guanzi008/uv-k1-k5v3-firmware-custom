@@ -66,6 +66,9 @@
 #include "frequencies.h"
 #include "functions.h"
 #include "helper/battery.h"
+#ifdef K10PRO_PORT
+    #include "k10_rx.h"
+#endif
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
@@ -475,6 +478,12 @@ static void HandleIncoming(void)
         return;
     }
 
+#ifdef K10PRO_PORT
+    /* The BK4829 service supplies a tone-qualified signal. While scanning,
+     * keep the normal F4HWN dwell before opening audio. */
+    if (gScanStateDir != SCAN_OFF)
+        return;
+#else
     bool bFlag = (gScanStateDir == SCAN_OFF && gCurrentCodeType == CODE_TYPE_OFF);
 
 #ifdef ENABLE_NOAA
@@ -496,6 +505,7 @@ static void HandleIncoming(void)
     }
     else if (!bFlag)
         return;
+#endif
 
 #ifdef ENABLE_DTMF_CALLING
     if (gScanStateDir == SCAN_OFF && (gRxVfo->DTMF_DECODING_ENABLE || gSetting_KILLED)) {
@@ -536,6 +546,9 @@ static void HandleReceive(void)
     #define END_OF_RX_MODE_END  1
     #define END_OF_RX_MODE_TTE  2
 
+#ifdef K10PRO_PORT
+    const uint8_t Mode = g_SquelchLost ? END_OF_RX_MODE_SKIP : END_OF_RX_MODE_END;
+#else
     uint8_t Mode = END_OF_RX_MODE_SKIP;
 
     if (gFlagTailNoteEliminationComplete)
@@ -651,6 +664,7 @@ static void HandleReceive(void)
         gNextTimeslice40ms = false;
 
 Skip:
+#endif
     switch (Mode)
     {
         case END_OF_RX_MODE_SKIP:
@@ -777,6 +791,10 @@ static void HandleFunction(void)
 
 void APP_StartListening(FUNCTION_Type_t function)
 {
+#ifdef K10PRO_PORT
+    if (!K10_RX_IsTuned() || (function != FUNCTION_MONITOR && !g_SquelchLost))
+        return;
+#endif
 #ifdef ENABLE_FEAT_F4HWN_LOGO_SAV
     ScreenSaverExit();
 #endif
@@ -791,8 +809,12 @@ void APP_StartListening(FUNCTION_Type_t function)
 #endif
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
-    if (gFmRadioMode)
+    if (gFmRadioMode) {
         BK1080_Init0();
+#ifdef K10PRO_PORT
+        BK4819_PickRXFilterPathBasedOnFrequency(gRxVfo->pRX->Frequency);
+#endif
+    }
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
@@ -853,10 +875,12 @@ void APP_StartListening(FUNCTION_Type_t function)
 
     BK4819_SetRxAudioGain();
 
+#ifndef K10PRO_PORT
 #ifdef ENABLE_VOICE
     if (gVoiceWriteIndex == 0)       // AM/FM RX mode will be set when the voice has finished
 #endif
         RADIO_SetModulation(gRxVfo->Modulation);  // no need, set it now
+#endif
 
     FUNCTION_Select(function);
 
@@ -1126,6 +1150,18 @@ static void CheckRadioInterrupts(void)
     if (SCANNER_IsScanning())
         return;
 
+#ifdef K10PRO_PORT
+    g_SquelchLost = K10_RX_Poll10ms();
+    if (!K10_RX_IsTuned() && (gCurrentFunction == FUNCTION_MONITOR || gCurrentFunction == FUNCTION_RECEIVE)) {
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+        if (gCurrentFunction == FUNCTION_MONITOR) {
+            gMonitor = false;
+            FUNCTION_Select(FUNCTION_FOREGROUND);
+            gUpdateDisplay = true;
+        }
+    }
+#else
     for (unsigned int retry = 0; retry < 16; retry++) {
         const uint16_t status = BK4819_ReadRegister(BK4819_REG_0C);
         if (status == 0xFFFF || (status & 1u) == 0) // BK chip interrupt request
@@ -1308,6 +1344,7 @@ static void CheckRadioInterrupts(void)
         }
 #endif
     }
+#endif
 }
 
 void APP_EndTransmission(void)
@@ -1633,11 +1670,13 @@ void APP_Update(void)
         // wake up, enable RX then go back to sleep
         if (gRxIdleMode)
         {
+#ifndef K10PRO_PORT
             BK4819_Conditional_RX_TurnOn_and_GPIO6_Enable();
 
 #ifdef ENABLE_VOX
             if (gEeprom.VOX_SWITCH)
                 BK4819_EnableVox(gEeprom.VOX1_THRESHOLD, gEeprom.VOX0_THRESHOLD);
+#endif
 #endif
 
             if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF &&
@@ -1651,6 +1690,11 @@ void APP_Update(void)
                 DualwatchAlternate();
                 goToSleep = false;
             }
+#ifdef K10PRO_PORT
+            else {
+                RADIO_SetupRegisters(false);
+            }
+#endif
 
             FUNCTION_Init();
 
@@ -1673,9 +1717,13 @@ void APP_Update(void)
             gRxIdleMode     = true;
             goToSleep = false;
 
+#ifdef K10PRO_PORT
+            K10_RX_Stop();
+#else
             BK4819_DisableVox();
             BK4819_Sleep();
             BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
+#endif
 
             // Authentic device checked removed
 

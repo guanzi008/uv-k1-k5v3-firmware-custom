@@ -42,6 +42,7 @@
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
     #include "k10_channels.h"
+    #include "k10_rx.h"
     #include "k10_scan.h"
 #endif
 
@@ -294,6 +295,9 @@ void RADIO_InitInfo(VFO_Info_t *pInfo, const uint16_t ChannelSave, const uint32_
     pInfo->pRX                      = &pInfo->freq_config_RX;
     pInfo->pTX                      = &pInfo->freq_config_TX;
     pInfo->Compander                = 0;  // off
+#ifdef K10PRO_PORT
+    pInfo->SquelchLevel             = gEeprom.SQUELCH_LEVEL;
+#endif
 
     if (ChannelSave == (FREQ_CHANNEL_FIRST + BAND2_108MHz))
         pInfo->Modulation = MODULATION_AM;
@@ -614,11 +618,30 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
 #endif
 }
 
+uint8_t RADIO_GetSquelchLevel(const VFO_Info_t *vfo)
+{
+#ifdef K10PRO_PORT
+    return vfo->SquelchLevel;
+#else
+    (void)vfo;
+    return gEeprom.SQUELCH_LEVEL;
+#endif
+}
+
+void RADIO_SetSquelchLevel(VFO_Info_t *vfo, uint8_t level)
+{
+#ifdef K10PRO_PORT
+    vfo->SquelchLevel = level;
+#else
+    (void)vfo;
+    gEeprom.SQUELCH_LEVEL = level;
+#endif
+}
+
 void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
 {
 #ifdef K10PRO_PORT
-    /* A BK4829 calibration path is pending. The K1/K5 offsets below are
-     * K10 stock VFO storage. */
+    /* The K10 RX setup uses separate stock squelch calibration. */
     pInfo->TX_LOCK = true;
     pInfo->TXP_CalculatedSetting = 0;
 #else
@@ -874,6 +897,12 @@ BK4819_FilterBandwidth_t RADIO_GetAMFilterBandwidth(const VFO_Info_t *pVfo)
 
 void RADIO_SetupRegisters(bool switchToForeground)
 {
+#ifdef K10PRO_PORT
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+    K10_RX_Configure(gRxVfo);
+    gRxIdleMode = false;
+#else
     BK4819_FilterBandwidth_t Bandwidth = gRxVfo->CHANNEL_BANDWIDTH;
 
     #ifdef ENABLE_FEAT_F4HWN_NARROWER
@@ -1046,6 +1075,7 @@ void RADIO_SetupRegisters(bool switchToForeground)
 
     // enable/disable BK4819 selected interrupts
     BK4819_WriteRegister(BK4819_REG_3F, InterruptMask);
+#endif
 
     FUNCTION_Init();
 
@@ -1189,6 +1219,9 @@ bool RADIO_IsRxCompanderOn(const VFO_Info_t *pInfo)
 
 void RADIO_SetModulation(ModulationMode_t modulation)
 {
+#ifdef K10PRO_PORT
+    K10_RX_SetAudioProfile(modulation, gRxVfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW);
+#else
     #ifdef ENABLE_BYP_RAW_DEMODULATORS
     if (modulation == MODULATION_BYP || modulation == MODULATION_RAW) {
         uint16_t reg_3d_val = 0x0000;
@@ -1296,6 +1329,7 @@ void RADIO_SetModulation(ModulationMode_t modulation)
     BK4819_SetRegValue(afcDisableRegSpec, modulation != MODULATION_FM);
 
     RADIO_SetupAGC(modulation == MODULATION_AM, false);
+#endif
 }
 
 void RADIO_SetupAGC(bool listeningAM, bool disable)

@@ -838,7 +838,11 @@ void CHFRSCANNER_ContinueScanning(void)
 #endif
 
     if (gCurrentFunction == FUNCTION_INCOMING &&
+#ifdef K10PRO_PORT
+        g_SquelchLost)
+#else
         (IS_FREQ_CHANNEL(gNextMrChannel) || gCurrentCodeType == CODE_TYPE_OFF))
+#endif
     {
         APP_StartListening(gMonitor ? FUNCTION_MONITOR : FUNCTION_RECEIVE);
     }
