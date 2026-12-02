@@ -32,7 +32,11 @@
 #define SPIx SPI1
 
 #define PIN_CS GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_2)
-#define PIN_A0 GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6)
+#ifdef K10PRO_PORT
+    #define PIN_A0 GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_2)
+#else
+    #define PIN_A0 GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6)
+#endif
 
 uint8_t gStatusLine[LCD_WIDTH];
 uint8_t gFrameBuffer[FRAME_LINES][LCD_WIDTH];

@@ -108,6 +108,8 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pin = LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_8 | LL_GPIO_PIN_9;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
+    /* PF2 is LCD D/C; PF5/PF6 are BK4829 SPI and PF9 is BK4829 CS.
+     * The K10 Pro BK1080 FM tuner uses PB8/PB9 for I2C. */
     InitStruct.Pin = LL_GPIO_PIN_2 | LL_GPIO_PIN_5 | LL_GPIO_PIN_6 | LL_GPIO_PIN_9;
     LL_GPIO_Init(GPIOF, &InitStruct);
 
