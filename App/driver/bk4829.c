@@ -29,8 +29,13 @@
 #include "driver/systick.h"
 
 #define PIN_CSN GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_9)
-#define PIN_SCL GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)
-#define PIN_SDA GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)
+#ifdef K10PRO_PORT
+    #define PIN_SCL GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)
+    #define PIN_SDA GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)
+#else
+    #define PIN_SCL GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)
+    #define PIN_SDA GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)
+#endif
 
 static const uint16_t FSK_RogerTable[7] = {0xF1A2, 0x7446, 0x61A4, 0x6544, 0x4E8A, 0xE044, 0xEA84};
 
@@ -38,6 +43,10 @@ static const uint16_t FSK_RogerTable[7] = {0xF1A2, 0x7446, 0x61A4, 0x6544, 0x4E8
 //static const uint8_t DTMF_TONE2_GAIN = 93;
 
 static uint16_t gBK4819_GpioOutState;
+
+#ifdef K10PRO_PORT
+static bool gBK4819Present;
+#endif
 
 #define SHORT_DELAY()                                                          \
   __asm volatile("nop\n nop\n nop\n nop\n nop\n"                               \
@@ -97,11 +106,42 @@ static inline uint16_t scale_freq(const uint16_t freq)
     return (((uint32_t)freq * 1353245u) + (1u << 16)) >> 17;   // with rounding
 }
 
+#ifdef K10PRO_PORT
+static uint16_t BK4819_ReadU16(void);
+
+static bool BK4819_Probe(void)
+{
+    uint16_t Value;
+
+    CS_Release();
+    SCL_Reset();
+    SHORT_DELAY();
+
+    CS_Assert();
+    BK4819_WriteU8(BK4819_REG_00 | 0x80);
+    Value = BK4819_ReadU16();
+    CS_Release();
+    SHORT_DELAY();
+
+    SCL_Set();
+    SDA_Set();
+    return Value == 0x4829;
+}
+#endif
+
 void BK4819_Init(void)
 {
     CS_Release();
     SCL_Set();
     SDA_Set();
+
+#ifdef K10PRO_PORT
+    if (!gBK4819Present) {
+        gBK4819Present = BK4819_Probe();
+        if (!gBK4819Present)
+            return;
+    }
+#endif
 
     BK4819_WriteRegister(BK4819_REG_00, 0x8000);
     BK4819_WriteRegister(BK4819_REG_00, 0x0000);
@@ -230,6 +270,11 @@ uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register)
 {
     uint16_t Value;
 
+#ifdef K10PRO_PORT
+    if (!gBK4819Present)
+        return 0xFFFF;
+#endif
+
     CS_Release();
     SCL_Reset();
     SHORT_DELAY();
@@ -253,6 +298,11 @@ uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register)
 
 void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
 {
+#ifdef K10PRO_PORT
+    if (!gBK4819Present)
+        return;
+#endif
+
     if (Register == BK4819_REG_30)
     {
         if (Data == reg_30_cache)

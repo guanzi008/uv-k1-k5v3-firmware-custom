@@ -829,10 +829,10 @@ void RADIO_SetupRegisters(bool switchToForeground)
 
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
 
-    while (1)
+    for (unsigned int retry = 0; retry < 16; retry++)
     {
         const uint16_t Status = BK4819_ReadRegister(BK4819_REG_0C);
-        if ((Status & 1u) == 0) // INTERRUPT REQUEST
+        if (Status == 0xFFFF || (Status & 1u) == 0) // INTERRUPT REQUEST
             break;
 
         BK4819_WriteRegister(BK4819_REG_02, 0);

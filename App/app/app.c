@@ -1126,7 +1126,11 @@ static void CheckRadioInterrupts(void)
     if (SCANNER_IsScanning())
         return;
 
-    while (BK4819_ReadRegister(BK4819_REG_0C) & 1u) { // BK chip interrupt request
+    for (unsigned int retry = 0; retry < 16; retry++) {
+        const uint16_t status = BK4819_ReadRegister(BK4819_REG_0C);
+        if (status == 0xFFFF || (status & 1u) == 0) // BK chip interrupt request
+            break;
+
         // clear interrupts
         BK4819_WriteRegister(BK4819_REG_02, 0);
         // fetch interrupt status bits
