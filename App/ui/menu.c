@@ -39,6 +39,7 @@
 #include "../k10_audio.h"
 #include "../k10_bluetooth.h"
 #include "../k10_broadcast.h"
+#include "../k10_cw.h"
 #include "../k10_font.h"
 #include "../k10_gnss.h"
 #endif
@@ -538,7 +539,8 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
-    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO, MENU_K10_RX_SIGNAL,
+    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
+    MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -992,6 +994,32 @@ void UI_DisplayMenu(void)
     switch (m)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_CW: {
+            const char *error = K10_CW_Status();
+            if (K10_CW_Active()) {
+                sprintf(String, "%u Hz %u WPM", K10_CW_Pitch(), K10_CW_Wpm());
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 1);
+                const char *text = K10_CW_Text();
+                const unsigned columns = (menu_item_x2 - menu_item_x1) / (FONT_SMALL_WIDTH + 1u);
+                const unsigned length = strlen(text);
+                for (unsigned line = 0; line < 3 && line * columns < length; ++line) {
+                    const unsigned start = line * columns;
+                    const unsigned size = length - start < columns ? length - start : columns;
+                    memcpy(String, text + start, size);
+                    String[size] = 0;
+                    UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 3 + line);
+                }
+            } else {
+                UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
+                if (error)
+                    UI_PrintStringSmallNormal(error, menu_item_x1, menu_item_x2, 3);
+            }
+            already_printed = true;
+            break;
+        }
+        case MENU_K10_CW_WPM:
+            sprintf(String, "%u WPM", (unsigned)gSubMenuSelection);
+            break;
         case MENU_K10_RX_SIGNAL:
         {
             static const char modes[][7] = {"OFF", "DTMF", "5-TONE"};

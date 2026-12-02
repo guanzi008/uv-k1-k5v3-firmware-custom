@@ -62,6 +62,8 @@
     MENU_ITEM("BcBFO",       MENU_K10_BC_BFO    )
     MENU_ITEM("RxADC",       MENU_K10_AUDIO     )
     MENU_ITEM("RxCode",      MENU_K10_RX_SIGNAL )
+    MENU_ITEM("CWDec",       MENU_K10_CW        )
+    MENU_ITEM("CWWPM",       MENU_K10_CW_WPM    )
 #endif
 #ifndef ENABLE_FEAT_F4HWN
     #ifdef ENABLE_NOAA

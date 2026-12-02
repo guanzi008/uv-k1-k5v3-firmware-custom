@@ -229,6 +229,10 @@ to receive audio and the keypad. [Stock selective calling](https://github.com/gu
   before loading 1,979 chunks. Leaving the menu restores BK4829 reception.
 - `RxADC` shows the PB1 PCM peak. The 96-sample DMA blocks are captured
   at 8 kHz. Capture releases the ADC and timer on exit or overrun.
+- `CWDec` decodes Morse at the current receive frequency using the stock
+  CW pitch offset. Set the decoding speed with `CWWPM` from 8 to 35 WPM.
+  The panel displays the recent text. Exit, PTT or an audio fault restores
+  the previous receive mode, frequency and PB0 battery sampling.
 
 The NMEA parser and Si4732 command implementation reuse project code from
 `uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
@@ -247,7 +251,7 @@ reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
 The whole product still has open work. This includes TX signaling,
-end tones, automatic call reply, APRS, the CW decoder and FT8/Doppler applications,
+end tones, automatic call reply, APRS and FT8/Doppler applications,
 full CPS configuration writes and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

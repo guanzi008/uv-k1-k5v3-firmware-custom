@@ -54,6 +54,7 @@
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_channels.h"
+    #include "k10_cw.h"
 #include "k10_gnss.h"
 #endif
 #include "../driver/st7565.h"
@@ -269,6 +270,10 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
     switch (menu_id)
     {
 #ifdef K10PRO_PORT
+        case MENU_K10_CW_WPM:
+            *pMin = 8;
+            *pMax = 35;
+            break;
         case MENU_K10_RX_SIGNAL:
             *pMax = 2;
             break;
@@ -285,6 +290,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_GPS:
         case MENU_K10_BT:
         case MENU_K10_AUDIO:
+        case MENU_K10_CW:
             *pMax = 1;
             break;
 #endif
@@ -609,6 +615,15 @@ void MENU_AcceptSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_CW:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_CW_Start();
+            else
+                K10_CW_Stop();
+            break;
+        case MENU_K10_CW_WPM:
+            K10_CW_SetWpm(gSubMenuSelection);
+            break;
         case MENU_K10_RX_SIGNAL:
             gTxVfo->StockSignaling = gSubMenuSelection == 0 ? 0 : K10_SIGNAL_CHANNEL;
             if (gSubMenuSelection == 2)
@@ -1133,6 +1148,12 @@ void MENU_ShowCurrentSetting(void)
             break;
 
 #ifdef K10PRO_PORT
+        case MENU_K10_CW:
+            gSubMenuSelection = K10_CW_Active();
+            break;
+        case MENU_K10_CW_WPM:
+            gSubMenuSelection = K10_CW_Wpm();
+            break;
         case MENU_K10_RX_SIGNAL:
             gSubMenuSelection = !(gTxVfo->StockSignaling & K10_SIGNAL_CHANNEL) ? 0 :
                 (gTxVfo->StockSignaling & K10_SIGNAL_FIVE) ? 2 : 1;

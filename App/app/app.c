@@ -71,6 +71,7 @@
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
     #include "k10_cps.h"
+    #include "k10_cw.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
     #include "k10_signaling.h"
@@ -1170,6 +1171,8 @@ static void CheckRadioInterrupts(void)
         return;
 
 #ifdef K10PRO_PORT
+    if (K10_CW_Active())
+        return;
     const bool receiving = gCurrentFunction == FUNCTION_RECEIVE && gEnableSpeaker;
     g_SquelchLost = K10_RX_Poll10ms(receiving && gEeprom.TAIL_TONE_ELIMINATION);
     if (receiving && K10_RX_TailMuted()) {
@@ -1477,9 +1480,16 @@ void APP_Update(void)
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
+    if (K10_CW_Active() &&
+        (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_CW)) {
+        K10_CW_Stop();
+    } else if (K10_CW_Poll()) {
+        gUpdateDisplay = true;
+    }
     if (K10_Audio_Active() && gScreenToDisplay != DISPLAY_MENU)
         K10_Audio_Stop();
-    if (K10_Audio_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO) {
+    if (!K10_CW_Active() && K10_Audio_Poll() && gScreenToDisplay == DISPLAY_MENU &&
+        UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO) {
         static unsigned blocks;
         if (++blocks >= 8 || K10_Audio_Fault()) {
             blocks = 0;
@@ -1514,7 +1524,7 @@ void APP_Update(void)
 #endif
 
 #ifdef K10PRO_PORT
-    if (!K10_Broadcast_Active() && K10_CPS_TakeMemoryChanges()) {
+    if (!K10_Broadcast_Active() && !K10_CW_Active() && K10_CPS_TakeMemoryChanges()) {
         if (gScanStateDir != SCAN_OFF)
             CHFRSCANNER_Stop();
         MR_InvalidateChannelAttributesCache();
@@ -2596,6 +2606,10 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 #ifdef K10PRO_PORT
     if (bKeyPressed && !bKeyHeld)
         K10_SIGNAL_DismissRing();
+    if (Key == KEY_PTT && bKeyPressed && K10_CW_Active()) {
+        K10_CW_Stop();
+        return;
+    }
     if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active()) {
         K10_Broadcast_Stop();
 #ifdef K10PRO_TX

@@ -289,20 +289,22 @@ static bool drain_interrupts(void)
     return false;
 }
 
+unsigned K10_RX_CwPitch(void)
+{
+    uint8_t offset[2];
+    PY25Q16_ReadBuffer(0x13032u, offset, sizeof(offset));
+    const unsigned pitch = offset[0] | (unsigned)offset[1] << 8;
+    return pitch >= 400 && pitch <= 1500 ? pitch : 800;
+}
+
 void K10_RX_Configure(VFO_Info_t *vfo)
 {
     disarm_receive();
     BK4819_WriteRegister(BK4819_REG_30, 0);
     const uint32_t nominal = vfo->pRX->Frequency;
     uint32_t frequency = nominal;
-    if (vfo->Modulation == MODULATION_CW) {
-        uint8_t offset[2];
-        PY25Q16_ReadBuffer(0x13032u, offset, sizeof(offset));
-        unsigned pitch = offset[0] | (unsigned)offset[1] << 8;
-        if (pitch < 400 || pitch > 1500)
-            pitch = 800;
-        frequency += pitch / 10u;
-    }
+    if (vfo->Modulation == MODULATION_CW)
+        frequency += K10_RX_CwPitch() / 10u;
     if (!BK4819_K10IsPresent() || RX_freq_check(frequency) ||
         !K10_RX_SetAudioProfile(vfo->Modulation, vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW)) {
         K10_RX_Stop();

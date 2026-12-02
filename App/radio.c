@@ -43,6 +43,7 @@
 #ifdef K10PRO_PORT
     #include "k10_broadcast.h"
     #include "k10_channels.h"
+    #include "k10_cw.h"
     #include "k10_rx.h"
     #include "k10_scan.h"
 #endif
@@ -909,7 +910,7 @@ void RADIO_SetupRegisters(bool switchToForeground)
     if (K10_TX_Active())
         return;
 #endif
-    if (K10_Broadcast_Active())
+    if (K10_Broadcast_Active() || K10_CW_Active())
         return;
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;

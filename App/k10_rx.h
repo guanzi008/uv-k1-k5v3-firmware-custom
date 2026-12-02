@@ -8,6 +8,7 @@ bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow);
 void K10_RX_Configure(VFO_Info_t *vfo);
 void K10_RX_Stop(void);
 bool K10_RX_IsTuned(void);
+unsigned K10_RX_CwPitch(void);
 #ifdef K10PRO_TX
 bool K10_RX_Ready(void);
 bool K10_RX_CarrierPresent(void);
