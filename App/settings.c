@@ -30,6 +30,9 @@
 #include "misc.h"
 #include "settings.h"
 #include "ui/menu.h"
+#ifdef K10PRO_PORT
+    #include "k10_channels.h"
+#endif
 
 #define SETTINGS_SCAN_MIX_ADDR 0x00A170u
 
@@ -81,9 +84,11 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.BATTERY_SAVE              = 4;
     gEeprom.BACKLIGHT_TIME            = 12;
     gEeprom.SCAN_RESUME_MODE          = 14;
-    gEeprom.SCAN_LIST_DEFAULT         = 1;
+    gEeprom.SCAN_LIST_DEFAULT         = SCAN_LIST_MODE_ALL;
     gEeprom.SCAN_LIST_MIX_MASK        = SCAN_LIST_MIX_MASK_ALL;
     gEeprom.SCAN_LIST_ENABLED         = false;
+    gEeprom.SCANLIST_PRIORITY_CH[0]   = MR_CHANNELS_MAX;
+    gEeprom.SCANLIST_PRIORITY_CH[1]   = MR_CHANNELS_MAX;
     gEeprom.CURRENT_STATE             = 0;
     gEeprom.CURRENT_LIST              = 0;
     gEeprom.AUTO_KEYPAD_LOCK          = 0;
@@ -148,6 +153,7 @@ static void SETTINGS_LoadK10Defaults(void)
 #endif
 
     MR_InitChannelAttributesCache();
+    K10_CHANNEL_RestoreBookmarks(&gEeprom);
 }
 #endif
 
@@ -764,9 +770,8 @@ void SETTINGS_LoadCalibration(void)
 uint32_t SETTINGS_FetchChannelFrequency(const uint16_t channel)
 {
 #ifdef K10PRO_PORT
-    (void)channel;
-    return 0;
-#endif
+    return K10_CHANNEL_ReadFrequency(channel);
+#else
     struct
     {
         uint32_t frequency;
@@ -776,18 +781,20 @@ uint32_t SETTINGS_FetchChannelFrequency(const uint16_t channel)
     PY25Q16_ReadBuffer(channel * 16, &info, sizeof(info));
 
     return info.frequency;
+#endif
 }
 
 bool SETTINGS_FetchChannelScanInfo(const uint16_t channel, uint32_t *frequency, ModulationMode_t *modulation)
 {
 #ifdef K10PRO_PORT
-    (void)channel;
+    ChannelScanDisplayInfo_t info;
+    bool found = IS_MR_CHANNEL(channel) && K10_CHANNEL_Read(channel, 0, &info);
     if (frequency)
-        *frequency = 0;
+        *frequency = found ? info.rx.Frequency : 0;
     if (modulation)
-        *modulation = MODULATION_FM;
-    return false;
-#endif
+        *modulation = found ? info.modulation : MODULATION_FM;
+    return found;
+#else
     struct
     {
         uint32_t frequency;
@@ -809,19 +816,18 @@ bool SETTINGS_FetchChannelScanInfo(const uint16_t channel, uint32_t *frequency, 
     }
 
     return info.frequency != 0 && info.frequency != 0xFFFFFFFF;
+#endif
 }
 
 bool SETTINGS_FetchChannelScanDisplayInfo(const uint16_t channel, ChannelScanDisplayInfo_t *info)
 {
-#ifdef K10PRO_PORT
-    (void)channel;
-    if (info)
-        memset(info, 0, sizeof(*info));
-    return false;
-#endif
     if (info == NULL)
         return false;
 
+#ifdef K10PRO_PORT
+    memset(info, 0, sizeof(*info));
+    return IS_MR_CHANNEL(channel) && K10_CHANNEL_Read(channel, 0, info);
+#else
     struct
     {
         uint32_t frequency;
@@ -908,9 +914,10 @@ bool SETTINGS_FetchChannelScanDisplayInfo(const uint16_t channel, ChannelScanDis
     }
 
     return true;
+#endif
 }
 
-#if defined(ENABLE_FEAT_F4HWN_FULL_WATCH) || defined(ENABLE_FEAT_F4HWN_SCAN_FASTER)
+#if defined(K10PRO_PORT) || defined(ENABLE_FEAT_F4HWN_FULL_WATCH) || defined(ENABLE_FEAT_F4HWN_SCAN_FASTER)
 void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, const ChannelScanDisplayInfo_t *info)
 {
     vfo->CHANNEL_SAVE = channel;
@@ -946,15 +953,12 @@ void SETTINGS_ApplyChannelScanDisplayInfo(VFO_Info_t *vfo, uint16_t channel, con
 
 void SETTINGS_FetchChannelName(char *s, const uint16_t channel)
 {
-#ifdef K10PRO_PORT
-    (void)channel;
-    if (s != NULL)
-        s[0] = 0;
-    return;
-#endif
     if (s == NULL)
         return;
 
+#ifdef K10PRO_PORT
+    K10_CHANNEL_ReadName(channel, s);
+#else
     s[0] = 0;
 
     if (channel < 0)
@@ -975,6 +979,7 @@ void SETTINGS_FetchChannelName(char *s, const uint16_t channel)
 
     while (i >= 0 && s[i] == 32)  // trim trailing spaces
         s[i--] = 0;               // null term
+#endif
 }
 
 void SETTINGS_FactoryReset(bool bIsAll)

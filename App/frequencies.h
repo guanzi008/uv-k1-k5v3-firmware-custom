@@ -71,6 +71,10 @@ typedef enum {
     STEP_200kHz,
     STEP_250kHz,
     STEP_500kHz,
+#ifdef K10PRO_PORT
+    STEP_1_5kHz,
+    STEP_2kHz,
+#endif
     STEP_N_ELEM
 } STEP_Setting_t;
 

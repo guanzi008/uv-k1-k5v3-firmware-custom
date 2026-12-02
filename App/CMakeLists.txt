@@ -4,6 +4,10 @@ target_include_directories(App INTERFACE .)
 target_link_libraries(App INTERFACE PY32F071_Driver)
 target_compile_definitions(App INTERFACE PRINTF_INCLUDE_CONFIG_H)
 
+if(K10PRO_PORT)
+    target_sources(App INTERFACE k10_channels.c)
+endif()
+
 target_sources(App INTERFACE
     # libgcc override (signed division)
     compact_div.S

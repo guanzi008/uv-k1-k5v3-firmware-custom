@@ -2,6 +2,7 @@
 CROSS_COMPILE ?= arm-none-eabi-
 HOST_CC ?= cc
 PYTHON ?= python3
+NOR ?=
 KEYPAD ?= 0
 RF_PROBE ?= 0
 BUILD ?= ../../build/k10pro-keypad$(KEYPAD)-rf$(RF_PROBE)
@@ -52,4 +53,8 @@ test: | $(BUILD)
 	$(BUILD)/host-test
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG $(INCLUDES) test_receiver.c rf_contract.c cw_core.c -o $(BUILD)/host-receiver-test
 	$(BUILD)/host-receiver-test
+	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG -DK10PRO_PORT -ffunction-sections -fdata-sections $(INCLUDES) \
+		test_resident_channels.c $(ROOT)/App/k10_channels.c $(ROOT)/App/frequencies.c $(ROOT)/App/dcs.c \
+		-Wl,--gc-sections -o $(BUILD)/host-resident-channels
+	$(BUILD)/host-resident-channels $(if $(NOR),"$(NOR)")
 -include $(OBJS:.o=.d)

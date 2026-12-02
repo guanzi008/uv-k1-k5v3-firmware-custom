@@ -42,8 +42,8 @@
 #define SECTOR_SIZE 0x1000
 #define PAGE_SIZE 0x100
 
-static uint32_t SectorCacheAddr = 0x1000000;
 #ifndef K10PRO_PORT
+static uint32_t SectorCacheAddr = 0x1000000;
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY
 /* The restore-only RAM stub is copied over this cache immediately before it
  * erases internal flash. A reset always follows, so the cache is never needed
@@ -200,6 +200,7 @@ static void SPI_ReadBuf(uint8_t *Buf, uint32_t Size)
     DMA_BARRIER();      // Buf now holds the DMA data: read it from memory
 }
 
+#ifndef K10PRO_PORT
 static void SPI_WriteBuf(const uint8_t *Buf, uint32_t Size)
 {
     LL_SPI_Disable(SPIx);
@@ -250,6 +251,7 @@ static void SPI_WriteBuf(const uint8_t *Buf, uint32_t Size)
         ;
     DMA_BARRIER();      // the caller may change Buf once the DMA has read it
 }
+#endif
 
 static uint8_t SPI_WriteByte(uint8_t Value)
 {

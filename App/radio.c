@@ -40,6 +40,9 @@
 #include "radio.h"
 #include "settings.h"
 #include "ui/menu.h"
+#ifdef K10PRO_PORT
+    #include "k10_channels.h"
+#endif
 
 VFO_Info_t    *gTxVfo;
 VFO_Info_t    *gRxVfo;
@@ -125,6 +128,9 @@ const char gModulationStr[MODULATION_UKNOWN][4] = {
 
 bool RADIO_IsChannelInScanList(uint8_t channelScanList, uint8_t scanList)
 {
+#ifdef K10PRO_PORT
+    return channelScanList != 0 && scanList == SCAN_LIST_MODE_ALL;
+#else
     if (scanList < 1 || scanList > SCAN_LIST_MODE_MIX)
         return false;
 
@@ -144,10 +150,14 @@ bool RADIO_IsChannelInScanList(uint8_t channelScanList, uint8_t scanList)
     }
 
     return scanList >= 1 && scanList <= MR_CHANNELS_LIST && channelScanList == scanList;
+#endif
 }
 
 bool RADIO_CheckValidList(uint8_t scanList)
 {
+#ifdef K10PRO_PORT
+    return scanList == SCAN_LIST_MODE_ALL;
+#else
     if (scanList == SCAN_LIST_MODE_ALL)
         return true;
 
@@ -160,6 +170,7 @@ bool RADIO_CheckValidList(uint8_t scanList)
         }
     }
     return false;
+#endif
 }
 
 uint8_t RADIO_GetAdjacentScanList(uint8_t scanList, int8_t direction)
@@ -225,6 +236,10 @@ bool RADIO_CheckValidChannel(uint16_t channel, bool checkScanList, uint8_t scanL
         return false;
     if (att->band > BAND7_470MHz)
         return false;
+#ifdef K10PRO_PORT
+    if (!K10_CHANNEL_ReadFrequency(channel))
+        return false;
+#endif
     if (!checkScanList)
         return true;
     if (!RADIO_IsChannelInScanList(att->scanlist, scanList)) {
@@ -309,6 +324,11 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
 {
     VFO_Info_t *pVfo = &gEeprom.VfoInfo[VFO];
 
+#ifdef K10PRO_PORT
+    if (!IS_FREQ_CHANNEL(gEeprom.FreqChannel[VFO]))
+        gEeprom.FreqChannel[VFO] = FREQ_CHANNEL_FIRST + (VFO == 0 ? BAND3_137MHz : BAND6_400MHz);
+#endif
+
     if (!gSetting_350EN) {
         if (gEeprom.FreqChannel[VFO] == FREQ_CHANNEL_FIRST + BAND5_350MHz)
             gEeprom.FreqChannel[VFO] = FREQ_CHANNEL_FIRST + BAND6_400MHz;
@@ -347,9 +367,43 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
             }
         }
     }
-    else
+    else {
+#ifdef K10PRO_PORT
+        gEeprom.ScreenChannel[VFO] = channel = gEeprom.FreqChannel[VFO];
+#else
         channel = FREQ_CHANNEL_LAST - 1;
+#endif
+    }
 
+#ifdef K10PRO_PORT
+    if (!IS_MR_CHANNEL(channel) && !IS_FREQ_CHANNEL(channel))
+        gEeprom.ScreenChannel[VFO] = channel = gEeprom.FreqChannel[VFO];
+
+    if (configure == VFO_CONFIGURE_RELOAD || pVfo->CHANNEL_SAVE != channel) {
+        ChannelScanDisplayInfo_t info;
+        bool loaded = K10_CHANNEL_Read(channel, VFO, &info);
+        if (!loaded && IS_MR_CHANNEL(channel)) {
+            gEeprom.ScreenChannel[VFO] = channel = gEeprom.FreqChannel[VFO];
+            loaded = K10_CHANNEL_Read(channel, VFO, &info);
+        }
+        if (!loaded) {
+            const unsigned band = channel - FREQ_CHANNEL_FIRST;
+            RADIO_InitInfo(pVfo, channel, frequencyBandTable[band].lower);
+            return;
+        }
+        memset(pVfo, 0, sizeof(*pVfo));
+        SETTINGS_ApplyChannelScanDisplayInfo(pVfo, channel, &info);
+        pVfo->SCANLIST_PARTICIPATION = SCAN_LIST_MODE_ALL;
+        SETTINGS_FetchChannelName(pVfo->Name, channel);
+    } else {
+        RADIO_ApplyOffset(pVfo);
+        pVfo->pRX = pVfo->FrequencyReverse ? &pVfo->freq_config_TX : &pVfo->freq_config_RX;
+        pVfo->pTX = pVfo->FrequencyReverse ? &pVfo->freq_config_RX : &pVfo->freq_config_TX;
+    }
+    pVfo->Band = FREQUENCY_GetBand(pVfo->freq_config_RX.Frequency);
+    pVfo->StepFrequency = gStepFrequencyTable[pVfo->STEP_SETTING];
+    RADIO_ConfigureSquelchAndOutputPower(pVfo);
+#else
     ChannelAttributes_t* att = MR_GetChannelAttributes(channel);
     if (att->__val == 0xFFFF) { // invalid/unused channel
         if (IS_MR_CHANNEL(channel)) {
@@ -539,12 +593,17 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
     #endif
 
     RADIO_ConfigureSquelchAndOutputPower(pVfo);
+#endif
 }
 
 void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
 {
-
-
+#ifdef K10PRO_PORT
+    /* A BK4829 calibration path is pending. The K1/K5 offsets below are
+     * K10 stock VFO storage. */
+    pInfo->TX_LOCK = true;
+    pInfo->TXP_CalculatedSetting = 0;
+#else
     // *******************************
     // squelch
 
@@ -749,10 +808,15 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         pInfo->pTX->Frequency);
 
     // *******************************
+#endif
 }
 
 void RADIO_ApplyOffset(VFO_Info_t *pInfo)
 {
+#ifdef K10PRO_PORT
+    pInfo->freq_config_TX.Frequency = K10_CHANNEL_OffsetFrequency(pInfo->freq_config_RX.Frequency,
+        pInfo->TX_OFFSET_FREQUENCY, pInfo->TX_OFFSET_FREQUENCY_DIRECTION);
+#else
     uint32_t Frequency = pInfo->freq_config_RX.Frequency;
 
     if      (pInfo->TX_OFFSET_FREQUENCY_DIRECTION == TX_OFFSET_FREQUENCY_DIRECTION_ADD)
@@ -761,6 +825,7 @@ void RADIO_ApplyOffset(VFO_Info_t *pInfo)
         Frequency -= pInfo->TX_OFFSET_FREQUENCY;
     
     pInfo->freq_config_TX.Frequency = Frequency;
+#endif
 }
 
 static void RADIO_SelectCurrentVfo(void)

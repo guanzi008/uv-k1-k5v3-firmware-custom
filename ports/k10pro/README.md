@@ -1,9 +1,8 @@
 # UV-K10 Pro / K8 — F4HWN firmware port
 
-**Development snapshot. Do not flash. No K10 Pro hardware behaviour has been
-validated on a radio yet.** The baseline currently boots nothing beyond its
-existing F4HWN paths in the strict sense: RX initialization/calibration, TX,
-audio routing and USB/CPS remain disabled or unproven.
+**Development snapshot. Do not flash.** The resident channel reader has passed
+offline replay. Main RF reception, audio routing, USB/CPS and hardware recovery
+still require validation on a radio.
 
 ## Mainline
 
@@ -31,14 +30,14 @@ and physical tests are recorded here.
 | RGB backlight | PB6/TIM1_CH3, PA15/TIM2_CH1, PB5/TIM3_CH2 | PWM code present; colour/current budget unverified |
 | Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core and dedicated keys mapped, hardware unverified |
 | Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
-| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; exact JEDEC check; all writes disabled | Read-only boundary present |
-| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, scan lists at `0x16000` | Format recovered; resident read-only decoder pending |
+| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS, writes disabled | The independent P1 diagnostic also checks JEDEC ID |
+| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Resident read-only path and scan wrap replayed |
 | Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; identity probe only | No receiving/calibration path; TX hard-disabled |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
 | Si4732 | PB8/PB9 software I2C, address `0x11`; driver retained but not started | Coexistence with BK1080 unresolved |
-| Audio ADC / LM4898 | PB1/ADC_IN9, TIM15/DMA stock candidate; LM4898 amplifier control uncertain | Not integrated |
-| GNSS ATGM336H-5N31 | USART1 candidate and REG33 power bit | Not integrated; board route/power polarity still being verified |
-| USB / PHY6235SC | PY32 native USB CDC and PHY6235 BLE/RISC-V companion | F4HWN CPS protocol not compatible; interface not mapped |
+| Audio ADC / LM4898 | PB0/ADC_IN8 battery conversion, PB1/ADC_IN9 analog input, PA6 audio gate | Pin setup replayed. Audio DMA and amplifier wiring pending |
+| GNSS ATGM336H-5N31 | Stock USART1 NMEA and first-GSV configuration replayed | F4HWN driver and board checks pending |
+| USB / PHY6235SC | PY32 native USB CDC. Stock Bluetooth module uses USART3, PB10/PB11 AF4, 115200, DMA1 channel 6 | F4HWN CPS and physical module wiring pending |
 | Chinese resources / full font | Existing F4HWN asset machinery and the owner's stock Chinese resource evidence | No K10 Chinese UI integration yet |
 
 **CS6150XC does not exist as a separate device.** It was a misread silkscreen
@@ -102,12 +101,51 @@ that the keypad has been exercised on hardware.
 
 K10 record ranges: 999 x 64 at 0; VFO 0x10000, shared band attributes 0x11000, scan lists 0x16000. Official ZK starts 0x50000; Si47xx patch read at 0xA0000. Read-only diagnostic accesses just records and attributes. Non-ASCII name bytes are replaced for this ASCII diagnostic; original bytes remain untouched. No tuning or TX is performed.
 
+## Resident stock channel reader
+
+F4HWN restores the current CH/VFO and mode bookmarks for both sides, reads
+stock records in 10 Hz units, and uses the independent attribute table to
+skip deleted slots. Invalid frequency records are skipped in memory mode.
+An unreadable VFO gets a band default. The reader maps all 13 stock step sizes
+and the CTCSS/DCS values available in F4HWN. The resident ASCII font displays
+each GB2312 character as a question mark. Stored SSB and CW both use the
+existing USB display mode until K10 demodulation is supported.
+
+The port currently offers all-channel browsing. The stock scan lists,
+per-band policy, startup side and forced-memory settings remain to be
+imported. Channel changes and calibration fallbacks stay in RAM. The stock
+VFO area overlaps legacy F4HWN calibration addresses, so K10 skips those
+reads and keeps TX locked.
+
 ## F4HWN mainline build and tests
 
-The K10 Pro product target is built from the repository root:
+From the firmware repository root, put the GNU Arm Embedded compiler on
+`PATH` and select the Python environment with Unicorn and pyelftools.
 
-    cmake --fresh --preset K10Pro
-    cmake --build --preset K10Pro -j
+```sh
+k10_work=$(mktemp -d /tmp/f4hwn-k10.XXXXXXXX)
+cmake --preset K10Pro -B "$k10_work/main"
+cmake --build "$k10_work/main" -j
+make -C ports/k10pro test verify BUILD="$k10_work/p1"
+python -B ports/k10pro/replay_resident.py "$k10_work/main/f4hwn.k10pro.elf"
+
+cmake --preset K10Pro -DENABLE_LTO=OFF -B "$k10_work/adc"
+cmake --build "$k10_work/adc" -j
+python -B ports/k10pro/replay_resident.py "$k10_work/main/f4hwn.k10pro.elf" \
+    --adc-elf "$k10_work/adc/f4hwn.k10pro.elf"
+```
+
+`make -C ports/k10pro test NOR=/path/to/archived-nor.bin` also compares every memory and
+VFO slot against a supplied snapshot. The 2026-12-01 dual-read snapshot
+has SHA-256 `ec64ba4d721d9cb14a0fbc5185ca587a15c833d4fe4d89fb00a49fa77fe90dfd`.
+It contains 24 usable memory records and 14 usable VFO records. The linked
+K10Pro ELF passed CH999 selection, erased-record rejection, scan wrap,
+A/B startup bookmarks, RAM tuning and fallback after erased or failed
+reads. ADC replay confirmed PB0 and PB1 analog modes, preserved PB2 LCD
+chip select and selected channel 8 for battery conversion. On 2026-12-02,
+Arm GNU 14.2.Rel1 reported 72,388 B flash and 5,920 B RAM. The application
+passed the structural image check at `0x08002000`, and the K1/K5 Fusion
+preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
 
 `compile-firmware.sh K10Pro` may be used on a host with Docker. The binary is
 for structural inspection only until package and recovery work is complete.

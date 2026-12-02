@@ -22,6 +22,9 @@
 #include "misc.h"
 #include "settings.h"
 #include "driver/py25q16.h"
+#ifdef K10PRO_PORT
+    #include "k10_channels.h"
+#endif
 
 const uint8_t     fm_radio_countdown_500ms         =  2000 / 500;  // 2 seconds
 const uint16_t    fm_play_countdown_scan_10ms      =   100 / 10;   // 100ms
@@ -457,6 +460,9 @@ static uint32_t GetCurrentTime(void)
 // Load channel attributes from Flash
 void MR_LoadChannelAttributesFromFlash(uint16_t channel_id, ChannelAttributes_t* attributes)
 {
+#ifdef K10PRO_PORT
+    K10_CHANNEL_ReadAttributes(channel_id, attributes);
+#else
     // CRITICAL: Validate channel_id
     if (channel_id >= (MR_CHANNELS_MAX + 7)) {
         attributes->__val = 0;
@@ -468,6 +474,7 @@ void MR_LoadChannelAttributesFromFlash(uint16_t channel_id, ChannelAttributes_t*
     
     // Read 2 bytes from Flash
     PY25Q16_ReadBuffer(flash_addr, attributes, sizeof(ChannelAttributes_t));
+#endif
 }
 
 // Save channel attributes to Flash
@@ -586,6 +593,9 @@ void MR_SetChannelAttributes(uint16_t channel_id, const ChannelAttributes_t* att
 // Invalidate entire cache (call after loading Flash backup)
 void MR_InvalidateChannelAttributesCache(void)
 {
+#ifdef K10PRO_PORT
+    K10_CHANNEL_InvalidateAttributes();
+#endif
     for (int i = 0; i < MR_CHANNELS_CACHE_SIZE; i++) {
         gMR_ChannelAttributes_Cache[i].channel_id = 0xFFFF;  // Mark as empty
         gMR_ChannelAttributes_Cache[i].access_time = 0;

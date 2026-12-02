@@ -37,7 +37,11 @@
 #endif
 
 #define FM_CHANNELS_MAX 48
+#ifdef K10PRO_PORT
+#define MR_CHANNELS_MAX 999
+#else
 #define MR_CHANNELS_MAX 1024
+#endif
 #define MR_CHANNELS_LIST 24
 #define SCAN_LIST_MODE_ALL       (MR_CHANNELS_LIST + 1u)
 #define SCAN_LIST_MODE_MIX       (MR_CHANNELS_LIST + 2u)
