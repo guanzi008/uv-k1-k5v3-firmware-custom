@@ -41,9 +41,17 @@ enum KEY_Code_e {
     KEY_PTT,    //
     KEY_SIDE2,  //
     KEY_SIDE1,  //
-    KEY_INVALID //
+    KEY_INVALID,// keep 19: serial protocol and overlay-app ABI use this value
+    KEY_AB,     // 20: K10 dedicated A/B select
+    KEY_VFO_MR, // 21: K10 dedicated channel/VFO mode switch
+    KEY_BAND,   // 22: K10 dedicated band select
+    KEY_SIDE3   // 23: K10 third dedicated side key (reserved action)
 };
 typedef enum KEY_Code_e KEY_Code_t;
+
+_Static_assert(KEY_INVALID == 19, "legacy key ABI changed");
+_Static_assert(KEY_AB == 20 && KEY_VFO_MR == 21 && KEY_BAND == 22 && KEY_SIDE3 == 23,
+               "K10 extended key ABI changed");
 
 typedef enum {
     STATE_IDLE = 0,

@@ -206,12 +206,10 @@ static const struct {
     { GPIOA, LL_GPIO_PIN_8 },
 };
 
-/* PB13 is the third dedicated side key. It is deliberately left unmapped in
- * this core-key commit so that it cannot alias a matrix key or a digit. */
 static const struct k10_side_key k10_side_keys[] = {
     { GPIOB, LL_GPIO_PIN_15, KEY_SIDE1 },
     { GPIOB, LL_GPIO_PIN_14, KEY_SIDE2 },
-    { GPIOB, LL_GPIO_PIN_13, KEY_INVALID },
+    { GPIOB, LL_GPIO_PIN_13, KEY_SIDE3 },
 };
 
 static inline void k10_rows_high(void)
@@ -226,6 +224,10 @@ static KEY_Code_t k10_map_native(uint8_t native)
     switch (native) {
         case 0 ... 9:
             return (KEY_Code_t)native;
+        case 10:
+            return KEY_AB;
+        case 11:
+            return KEY_VFO_MR;
         case 12:
             return KEY_UP;
         case 13:
@@ -234,6 +236,8 @@ static KEY_Code_t k10_map_native(uint8_t native)
             return KEY_STAR;
         case 15:
             return KEY_F;
+        case 16:
+            return KEY_BAND;
         case 17:
             return KEY_MENU;
         case 18:

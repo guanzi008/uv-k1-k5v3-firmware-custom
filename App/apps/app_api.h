@@ -99,7 +99,11 @@ enum {
     APP_KEY_PTT     = 16,
     APP_KEY_SIDE2   = 17,
     APP_KEY_SIDE1   = 18,
-    APP_KEY_INVALID = 19,
+    APP_KEY_INVALID = 19, /* legacy invalid value; extended keys follow it */
+    APP_KEY_AB      = 20,
+    APP_KEY_VFO_MR  = 21,
+    APP_KEY_BAND    = 22,
+    APP_KEY_SIDE3   = 23,
     APP_KEY_SAVER   = 0xFD, /* virtual: saver active, skip this app frame       */
     APP_KEY_WAKE    = 0xFE, /* virtual: saver dismissed, redraw without action */
 };

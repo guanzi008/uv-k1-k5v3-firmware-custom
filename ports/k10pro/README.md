@@ -29,7 +29,7 @@ and physical tests are recorded here.
 | PY32F071, 128 KiB flash / 16 KiB RAM | Application entry `0x08002000`; board GPIO and clock baseline | Builds; not hardware-verified |
 | LCD 128x64 on SPI1 | Existing F4HWN framebuffer; D/C moved to PF2 | Code present; panel not verified |
 | RGB backlight | PB6/TIM1_CH3, PA15/TIM2_CH1, PB5/TIM3_CH2 | PWM code present; colour/current budget unverified |
-| Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core keys mapped, hardware unverified |
+| Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core and dedicated keys mapped, hardware unverified |
 | Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
 | External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; exact JEDEC check; all writes disabled | Read-only boundary present |
 | Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, scan lists at `0x16000` | Format recovered; resident read-only decoder pending |
@@ -91,11 +91,14 @@ The upstream board initializes PC13 as flashlight output; K10 PC13 is PTT input.
 The resident keypad path scans dedicated inputs PB15/PB14/PB13 first, then
 drives PF8, PB4, PB3 and PA14 low in that order while sampling PB15, PB14,
 PB13, PB12 and PA8. All rows are returned high before the scan exits. Core
-keys map to the existing F4HWN key ABI; PB15/PB14 initially use the two
-F4HWN side-key codes. The third side key and stock A/B, VFO/MR and BAND keys
-are not mapped yet. PA14 is also SWCLK; the `K10Pro` preset deliberately gives
-it to the keypad and builds with SWD disabled. This is a board-level tradeoff,
-not a claim that the keypad has been exercised on hardware.
+keys map to the existing F4HWN key ABI. PB15/PB14 use the two F4HWN side-key
+codes; PB13 is reported as the distinct `KEY_SIDE3` but has no resident action
+yet because F4HWN has only two configurable side-key slots. The stock A/B,
+VFO/MR and BAND keys use appended internal codes and invoke the existing F4HWN
+VFO switch, channel/VFO mode switch and next-band paths; they are not aliased
+to digits. PA14 is also SWCLK; the `K10Pro` preset deliberately gives it to the
+keypad and builds with SWD disabled. This is a board-level tradeoff, not a claim
+that the keypad has been exercised on hardware.
 
 K10 record ranges: 999 x 64 at 0; VFO 0x10000, shared band attributes 0x11000, scan lists 0x16000. Official ZK starts 0x50000; Si47xx patch read at 0xA0000. Read-only diagnostic accesses just records and attributes. Non-ASCII name bytes are replaced for this ASCII diagnostic; original bytes remain untouched. No tuning or TX is performed.
 

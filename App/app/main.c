@@ -700,6 +700,15 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     processFKeyFunction(Key, false);
 }
 
+static void MAIN_Key_K10_Direct(KEY_Code_t Action, bool bKeyPressed, bool bKeyHeld)
+{
+    if (bKeyPressed && !bKeyHeld) {
+        HideFKeyIcon();
+        processFKeyFunction(Action, false);
+        gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
+    }
+}
+
 static void MAIN_Key_EXIT(bool bKeyPressed, bool bKeyHeld)
 {
     if (!bKeyHeld && bKeyPressed) { // exit key pressed
@@ -1123,6 +1132,19 @@ void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             break;
         case KEY_F:
             GENERIC_Key_F(bKeyPressed, bKeyHeld);
+            break;
+        case KEY_AB:
+            MAIN_Key_K10_Direct(KEY_2, bKeyPressed, bKeyHeld);
+            break;
+        case KEY_VFO_MR:
+            MAIN_Key_K10_Direct(KEY_3, bKeyPressed, bKeyHeld);
+            break;
+        case KEY_BAND:
+            MAIN_Key_K10_Direct(KEY_1, bKeyPressed, bKeyHeld);
+            break;
+        case KEY_SIDE3:
+            if (!bKeyHeld && bKeyPressed)
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
             break;
         case KEY_PTT:
             GENERIC_Key_PTT(bKeyPressed);
