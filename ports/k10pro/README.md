@@ -139,7 +139,8 @@ started. An explicit priority index outside the selected group is ignored. `MIX`
 walks the union of the selected groups by channel number. The long `5`
 shortcut toggles a temporary exclusion for the current memory channel.
 Group assignment and priority definitions come from the read-only stock
-table.
+table. The dedicated A/B, VFO/MR and BAND keys finish an active scan on its
+original side before changing side or mode.
 
 The panel selection stays active throughout the scan. Stock 8.01.49 can
 change its next selection when a member names a different list. F4HWN uses
@@ -173,7 +174,7 @@ K10Pro ELF passed CH999 selection, erased-record rejection, scan wrap,
 A/B startup bookmarks, RAM tuning and fallback after erased or failed
 reads. ADC replay confirmed PB0 and PB1 analog modes, preserved PB2 LCD
 chip select and selected channel 8 for battery conversion. On 2026-12-02,
-Arm GNU 14.2.Rel1 reported 73,672 B flash and 6,328 B RAM. The application
+Arm GNU 14.2.Rel1 reported 73,688 B flash and 6,328 B RAM. The application
 passed the structural image check at `0x08002000`, and the K1/K5 Fusion
 preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
 
@@ -182,8 +183,9 @@ the synthetic scan cases. The 2026-12-01 snapshot has one populated group
 with 16 members. The ARM replay compared membership for all 999 channels in
 all 32 groups and drove the panel scan and stop entry points. It covered
 groups 25 and 32, the last member slot, priorities, duplicates, empty-list
-fallback, reverse, RAM exclusions after cache eviction and disabled bands in
-both priority and ordinary scan positions. The VFO replay covers a disabled
+fallback, reverse, RAM exclusions after cache eviction, and disabled bands in
+both priority and ordinary scan positions. The panel replay also covered
+changing A/B and VFO/MR while scanning. The VFO replay covers a disabled
 bookmark, and the host test covers inline and numbered band-table selection.
 The separate stock/v7 replay reproduced the 28 archived scan cases.
 

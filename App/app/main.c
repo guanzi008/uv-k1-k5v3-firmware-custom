@@ -709,6 +709,11 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 static void MAIN_Key_K10_Direct(KEY_Code_t Action, bool bKeyPressed, bool bKeyHeld)
 {
     if (bKeyPressed && !bKeyHeld) {
+#ifdef K10PRO_PORT
+        /* Restore the scan result on the current side before switching mode or side. */
+        if (gScanStateDir != SCAN_OFF)
+            CHFRSCANNER_Stop();
+#endif
         HideFKeyIcon();
         processFKeyFunction(Action, false);
         gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;

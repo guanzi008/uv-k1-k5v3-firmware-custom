@@ -22,6 +22,8 @@ HOME = 0x5a5a
 KEY_STAR = 14
 KEY_UP = 11
 KEY_EXIT = 13
+KEY_AB = 20
+KEY_VFO_MR = 21
 
 
 class Panel(Resident):
@@ -152,6 +154,18 @@ def verify(elf):
     panel.digits(0)
     assert 998 not in panel.next(10)
     print("Resident ARM scan: a disabled band is skipped in both priority and ordinary scan positions")
+
+    nor = fixture()
+    put_group(nor, 32, b"RX", (0xffff, 0xffff), [9, 23, 3])
+    struct.pack_into("<H", nor, BOOKMARK_BASE + 2, 12)
+    for key, active_a in ((KEY_AB, 7), (KEY_VFO_MR, 1004)):
+        panel = Panel(elf, nor)
+        assert panel.start() == 9
+        panel.call("MAIN_ProcessKeys", key, 1, 0)
+        assert panel.data("gScanStateDir") == b"\0"
+        assert struct.unpack_from("<2H", panel.settings()) == (active_a, 12)
+        assert struct.unpack_from("<H", panel.settings(), 8) == (7,)
+    print("Resident ARM scan: A/B and VFO/MR keys finish the scan on its original side")
 
 
 def archived_scan(elf, path):
