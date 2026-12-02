@@ -349,9 +349,9 @@ static const uint8_t gFontBigLiterals[126] =
     0x30, 0x70, 0x40, 0x40, 0x3F, 0x4F, 0x3F, 0xA0, 0xBC, 0xBC, 0xBC, 0xBC, 0x08, 0x08
 };
 
-static_assert(sizeof(gFontBigPacked) / sizeof(gFontBigPacked[0]) == 94u);
-static_assert(sizeof(gFontBigPacked[0]) == 8u);
-static_assert(sizeof(gFontBigLiterals) == 126u);
+static_assert(sizeof(gFontBigPacked) / sizeof(gFontBigPacked[0]) == 94u, "big font glyph count");
+static_assert(sizeof(gFontBigPacked[0]) == 8u, "big font glyph width");
+static_assert(sizeof(gFontBigLiterals) == 126u, "big font literal count");
 
 void FONT_DrawBigGlyph(uint8_t glyph, uint8_t *top, uint8_t *bottom)
 {
