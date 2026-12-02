@@ -8,7 +8,7 @@ import struct
 
 from unicorn import UC_HOOK_MEM_WRITE
 
-from replay_resident_cps import body, frame, hello, read
+from replay_resident_cps import body, frame, hello, model_nor_writes, read, write
 from replay_resident_gnss import GPS, TC
 
 UART, GPIO, DMA = 0x40004800, 0x50000400, 0x40020000
@@ -43,7 +43,7 @@ class Bluetooth(GPS):
                 remaining = 200
                 self.write32(DMA, self.read32(DMA) | WRAP)
         self.write32(CHANNEL + 4, remaining)
-        self.call("APP_Update")
+        self.call("APP_Update", limit=5000000)
 
     def take(self, count):
         self.bt_wire.clear()
@@ -86,6 +86,12 @@ def verify(elf):
     send(0x0323, b"\1")
     app.packets(frame(hello(phone=True), whiten=False))
     assert app.take(64)[4:9] == b"K10F4"
+    model_nor_writes(app)
+    new = struct.pack("<I", 43322500) + bytes(60)
+    app.packets(frame(write(998 * 64, new, phone=True), whiten=False))
+    assert app.take(16) == struct.pack("<HHI", 0x02c6, 4, 998 * 64)
+    app.packets(frame(read(998 * 64, 64), whiten=False))
+    assert app.take(84)[12:] == new
     for _ in range(9):
         app.packets(frame(read(0x10000, 64), whiten=False))
         assert app.take(84)[12:] == bytes(range(64))
@@ -105,7 +111,7 @@ def verify(elf):
     assert not app.call("K10_Bluetooth_State") and not app.registers[0x33] & 2
     assert app.read32(CHANNEL + 4) == 7 and app.read32(REMAP) == 0x1903
     assert before == tuple(app.read32(GPIO + offset) for offset in pins)
-    print("Resident ARM Bluetooth: AF4, USART3 115200, DMA6 wrap/fault, module handshake, CPS read and restore passed")
+    print("Resident ARM Bluetooth: AF4, USART3 115200, DMA6 wrap/fault, module handshake, CPS read/write and restore passed")
 
 
 if __name__ == "__main__":

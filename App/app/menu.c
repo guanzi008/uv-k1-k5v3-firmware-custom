@@ -735,6 +735,14 @@ void MENU_AcceptSetting(void)
             return;
 
         case MENU_MEM_CH:
+#ifdef K10PRO_PORT
+            if (!K10_CHANNEL_SaveInfo(gSubMenuSelection, gTxVfo)) {
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                return;
+            }
+            gEeprom.MrChannel[gEeprom.TX_VFO] = gSubMenuSelection;
+            gEeprom.ScreenChannel[gEeprom.TX_VFO] = gSubMenuSelection;
+#else
             gTxVfo->CHANNEL_SAVE = gSubMenuSelection;
             #if 0
                 gEeprom.MrChannel[0] = gSubMenuSelection;
@@ -742,6 +750,7 @@ void MENU_AcceptSetting(void)
                 gEeprom.MrChannel[gEeprom.TX_VFO] = gSubMenuSelection;
             #endif
             gRequestSaveChannel = 2;
+#endif
             gVfoConfigureMode   = VFO_CONFIGURE_RELOAD;
             gFlagResetVfos      = true;
             return;
@@ -922,7 +931,14 @@ void MENU_AcceptSetting(void)
         #endif
 
         case MENU_DEL_CH:
+#ifdef K10PRO_PORT
+            if (!K10_CHANNEL_Delete(gSubMenuSelection)) {
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                return;
+            }
+#else
             SETTINGS_UpdateChannel(gSubMenuSelection, NULL, false);
+#endif
             gVfoConfigureMode = VFO_CONFIGURE_RELOAD;
             gFlagResetVfos    = true;
             return;

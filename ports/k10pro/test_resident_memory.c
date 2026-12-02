@@ -8,7 +8,7 @@
 enum { ATTR = 0x11000, OWNER = 0xc4000, SECTOR = 4096 };
 static uint8_t simulated[0xc8000], initial[sizeof(simulated)], expected[sizeof(simulated)];
 static unsigned mutations, cut_at;
-static bool powered, writable;
+static bool powered, writable, torn;
 
 void PY25Q16_ReadBuffer(uint32_t address, void *buffer, uint32_t size)
 {
@@ -38,14 +38,16 @@ static bool mutate(void)
 bool PY25Q16_K10EraseSector(uint32_t address)
 {
     assert(address % SECTOR == 0 && address + SECTOR <= sizeof(simulated) && address != OWNER);
-    memset(simulated + address, 0xff, SECTOR);
+    const unsigned count = torn && mutations + 1 == cut_at ? SECTOR / 2 : SECTOR;
+    memset(simulated + address, 0xff, count);
     return mutate();
 }
 
 bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t count)
 {
     assert(count && count <= 256u - address % 256u && address + count <= sizeof(simulated));
-    for (unsigned i = 0; i < count; ++i) {
+    const unsigned written = torn && mutations + 1 == cut_at ? count / 2 : count;
+    for (unsigned i = 0; i < written; ++i) {
         assert((simulated[address + i] & data[i]) == data[i]);
         simulated[address + i] &= data[i];
     }
@@ -57,6 +59,7 @@ static void reset(void)
     memcpy(simulated, initial, sizeof(simulated));
     cut_at = mutations = 0;
     powered = writable = true;
+    torn = false;
 }
 
 int main(void)
@@ -85,6 +88,21 @@ int main(void)
         assert(K10_MEMORY_Recover());
         assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
     }
+    for (unsigned point = 1; point <= points; ++point) {
+        reset();
+        torn = true;
+        cut_at = point;
+        assert(!K10_MEMORY_WriteChannel(1, record));
+        powered = true;
+        cut_at = 0;
+        if (point == 1) {
+            /* An interrupted ownership claim never touched the user's records. */
+            assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
+        } else {
+            assert(K10_MEMORY_Recover());
+            assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
+        }
+    }
 
     reset();
     simulated[OWNER + 20] = 0x81;
@@ -102,5 +120,5 @@ int main(void)
     attributes[1] = 0;
     assert(!K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes)) && mutations == after_delete);
     assert(!K10_MEMORY_WriteChannel(999, record));
-    printf("K10 memory: %u power interruption positions and public write boundaries passed\n", points);
+    printf("K10 memory: %u full/torn power interruption cases and public write boundaries passed\n", 2 * points);
 }

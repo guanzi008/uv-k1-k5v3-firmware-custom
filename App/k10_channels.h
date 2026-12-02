@@ -11,6 +11,9 @@ enum {
 };
 
 uint32_t K10_CHANNEL_Tone(const FREQ_Config_t *config);
+bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo);
+bool K10_CHANNEL_Rename(uint16_t channel, const char *name);
+bool K10_CHANNEL_Delete(uint16_t channel);
 void K10_CHANNEL_InvalidateAttributes(void);
 void K10_CHANNEL_LoadBandPolicy(void);
 bool K10_CHANNEL_BandEnabled(unsigned band);

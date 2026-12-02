@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "driver/py25q16.h"
+#include "k10_cps.h"
+#include "k10_memory.h"
 
 enum {
     RECORD_BYTES = 64,
@@ -28,6 +30,10 @@ static uint8_t attribute_block[64];
 static uint16_t attribute_start = UINT16_MAX;
 static uint8_t enabled_bands = ALL_BANDS;
 static uint8_t scan_excluded[(MR_CHANNELS_MAX + 7u) / 8u];
+static const STEP_Setting_t steps[] = {
+    STEP_1kHz, STEP_1_5kHz, STEP_2kHz, STEP_2_5kHz, STEP_5kHz, STEP_6_25kHz,
+    STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
+};
 
 static uint16_t read_le16(const uint8_t *data)
 {
@@ -37,6 +43,12 @@ static uint16_t read_le16(const uint8_t *data)
 static uint32_t read_le32(const uint8_t *data)
 {
     return read_le16(data) | (uint32_t)read_le16(data + 2) << 16;
+}
+
+static void write_le32(uint8_t *data, uint32_t word)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        data[i] = word >> (8u * i);
 }
 
 void K10_CHANNEL_InvalidateAttributes(void)
@@ -231,10 +243,6 @@ uint32_t K10_CHANNEL_OffsetFrequency(uint32_t frequency, uint32_t offset, unsign
 
 bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t *info)
 {
-    static const STEP_Setting_t steps[] = {
-        STEP_1kHz, STEP_1_5kHz, STEP_2kHz, STEP_2_5kHz, STEP_5kHz, STEP_6_25kHz,
-        STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
-    };
     static const ModulationMode_t modes[] = {
         MODULATION_FM, MODULATION_AM, MODULATION_USB, MODULATION_CW,
     };
@@ -277,6 +285,61 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
         decode_tone(&info->rx, raw[0x0a], read_le32(raw + 0x28));
         decode_tone(&info->tx, raw[0x0b], read_le32(raw + 0x2c));
     }
+    return true;
+}
+
+bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo)
+{
+    if (channel >= MR_CHANNELS_MAX || !K10_CPS_AccessAllowed())
+        return false;
+    uint8_t record[RECORD_BYTES];
+    PY25Q16_ReadBuffer(channel * RECORD_BYTES, record, sizeof(record));
+    write_le32(record, vfo->freq_config_RX.Frequency);
+    write_le32(record + 4, vfo->TX_OFFSET_FREQUENCY);
+    const uint32_t rx = K10_CHANNEL_Tone(&vfo->freq_config_RX), tx = K10_CHANNEL_Tone(&vfo->freq_config_TX);
+    record[0x0a] = rx >> 24;
+    record[0x0b] = tx >> 24;
+    write_le32(record + 0x28, rx & 0xffffffu);
+    write_le32(record + 0x2c, tx & 0xffffffu);
+    record[0x0c] = vfo->TX_OFFSET_FREQUENCY_DIRECTION;
+    record[0x0d] = vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW;
+    record[0x0e] = ARRAY_SIZE(steps) - 1u;
+    for (uint8_t i = 0; i < ARRAY_SIZE(steps); ++i)
+        if (vfo->STEP_SETTING == steps[i]) {
+            record[0x0e] = i;
+            break;
+        }
+    record[0x11] = vfo->BUSY_CHANNEL_LOCK != 0;
+    record[0x12] = vfo->FrequencyReverse;
+    record[0x15] = vfo->Modulation <= MODULATION_CW ? vfo->Modulation : MODULATION_FM;
+    record[0x16] = vfo->SCANLIST_PARTICIPATION > 0 &&
+                   vfo->SCANLIST_PARTICIPATION <= SCAN_LIST_MODE_ALL ? vfo->SCANLIST_PARTICIPATION - 1 : 0xff;
+    record[0x17] = vfo->SquelchLevel;
+    if (!K10_MEMORY_WriteChannel(channel, record))
+        return false;
+    MR_InvalidateChannelAttributesCache();
+    return true;
+}
+
+bool K10_CHANNEL_Rename(uint16_t channel, const char *name)
+{
+    if (!K10_CHANNEL_ReadFrequency(channel) || !K10_CPS_AccessAllowed())
+        return false;
+    uint8_t record[RECORD_BYTES];
+    PY25Q16_ReadBuffer(channel * RECORD_BYTES, record, sizeof(record));
+    memset(record + NAME_OFFSET, 0, 16);
+    for (unsigned i = 0; i < NAME_BYTES && name[i]; ++i)
+        record[NAME_OFFSET + i] = name[i];
+    return K10_MEMORY_WriteChannel(channel, record);
+}
+
+bool K10_CHANNEL_Delete(uint16_t channel)
+{
+    const uint8_t deleted = UINT8_MAX;
+    if (channel >= MR_CHANNELS_MAX || !K10_CPS_AccessAllowed() ||
+        !K10_MEMORY_DeleteBlock(ATTRIBUTES_BASE + channel, &deleted, 1))
+        return false;
+    MR_InvalidateChannelAttributesCache();
     return true;
 }
 

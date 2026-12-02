@@ -58,7 +58,7 @@ class GPS(Receiver):
         self.set_value("gMenuCursor", self.call("UI_MENU_GetViewPos", menu_id))
         assert self.call("UI_MENU_GetCurrentMenuId") == menu_id
         self.set_value("gSubMenuSelection", int(on))
-        self.call("MENU_AcceptSetting")
+        self.call("MENU_AcceptSetting", limit=5000000)
 
     def feed(self, sentence, *, valid=True):
         checksum = 0

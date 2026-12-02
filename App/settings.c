@@ -1465,10 +1465,9 @@ void SETTINGS_SaveSettings(void)
 void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO, uint8_t Mode)
 {
 #ifdef K10PRO_PORT
-    (void)Channel;
     (void)VFO;
-    (void)pVFO;
-    (void)Mode;
+    if (Mode >= 2 && IS_MR_CHANNEL(Channel) && !K10_CHANNEL_SaveInfo(Channel, pVFO))
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
     return;
 #endif
 #ifdef ENABLE_NOAA
@@ -1550,8 +1549,8 @@ void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
 void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
 {
 #ifdef K10PRO_PORT
-    (void)channel;
-    (void)name;
+    if (!K10_CHANNEL_Rename(channel, name))
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
     return;
 #endif
     uint16_t offset = channel * 16;
@@ -1564,9 +1563,9 @@ void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
 void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 {
 #ifdef K10PRO_PORT
-    (void)channel;
     (void)pVFO;
-    (void)keep;
+    if (!keep && !K10_CHANNEL_Delete(channel))
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
     return;
 #endif
 #ifdef ENABLE_NOAA
