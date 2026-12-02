@@ -31,6 +31,8 @@ void     BOARD_PowerSenseInit(void);
 void     BOARD_PowerSenseTick10ms(void);
 bool     BOARD_PowerSenseResetPending(void);
 void     BOARD_PowerSenseService(void);
+#else
+static inline void BOARD_PowerSenseService(void) {}
 #endif
 
 #endif
