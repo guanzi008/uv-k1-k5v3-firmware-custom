@@ -7,6 +7,7 @@
 bool K10_TX_PttEdge(bool raw);
 void K10_TX_StartPtt(void);
 bool K10_TX_SendBeacon(void);
+bool K10_TX_SendMessage(const char *recipient, const char *text);
 bool K10_TX_PacketActive(void);
 bool K10_TX_Active(void);
 void K10_TX_Service(void);

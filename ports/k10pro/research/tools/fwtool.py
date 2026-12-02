@@ -108,7 +108,7 @@ def unpack_firmware(container: bytes) -> DecodedFirmware:
     return DecodedFirmware(raw=raw, version=version, crc16=stored_crc)
 
 
-def container_report(container: bytes) -> dict:
+def container_report(container: bytes, *, app_limit: int = APP_LIMIT) -> dict:
     decoded = unpack_firmware(container)
     return {
         "format": "quansheng-xor128-crc16xmodem",
@@ -118,7 +118,7 @@ def container_report(container: bytes) -> dict:
         "crc16_xmodem": f"0x{decoded.crc16:04x}",
         "crc_valid": True,
         "raw": verify_image(decoded.raw, app_limit=DEVICE_FLASH_END),
-        "fits_project_flash_limit": len(decoded.raw) <= APP_LIMIT - APP_BASE,
+        "fits_project_flash_limit": len(decoded.raw) <= app_limit - APP_BASE,
     }
 
 

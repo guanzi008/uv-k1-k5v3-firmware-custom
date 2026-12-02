@@ -58,6 +58,9 @@
     #include "k10_cw.h"
 #include "k10_gnss.h"
 #endif
+#ifdef K10PRO_TX
+    #include "k10_aprs_editor.h"
+#endif
 #ifdef K10PRO_FT8
     #include "k10_ft8.h"
 #endif
@@ -2114,6 +2117,10 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 
         gAskForConfirmation = 0;
         gIsInSubMenu        = true;
+#ifdef K10PRO_TX
+        if (m == MENU_K10_APRS_SEND)
+            K10_APRS_EditorOpen();
+#endif
 
 //      if (m != MENU_D_LIST)
         {
@@ -2515,6 +2522,17 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 
 void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
+#ifdef K10PRO_TX
+    if (gIsInSubMenu && UI_MENU_GetCurrentMenuId() == MENU_K10_APRS_SEND) {
+        if (!bKeyPressed || bKeyHeld)
+            return;
+        if (K10_APRS_EditorKey(Key)) {
+            gMenuCountdown = menu_timeout_500ms;
+            gUpdateDisplay = true;
+            return;
+        }
+    }
+#endif
     switch (Key)
     {
         case KEY_0...KEY_9:

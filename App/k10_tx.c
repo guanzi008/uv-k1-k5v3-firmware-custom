@@ -23,6 +23,7 @@
 #include "k10_tx_signals.h"
 #include "misc.h"
 #include "scheduler.h"
+#include "ui/menu.h"
 #include "ui/ui.h"
 #ifdef ENABLE_USB
 #include "usb/usb_config.h"
@@ -84,10 +85,12 @@ bool K10_TX_PttEdge(bool raw)
     return edge;
 }
 
-static bool controls_available(void)
+static bool controls_available(bool message)
 {
+    const bool editor = message && gScreenToDisplay == DISPLAY_MENU && gIsInSubMenu &&
+                        UI_MENU_GetCurrentMenuId() == MENU_K10_APRS_SEND;
     if (gReducedService || BOARD_PowerSenseResetPending() || SerialConfigInProgress() ||
-        gMonitor || gScreenToDisplay != DISPLAY_MAIN || gScanStateDir != SCAN_OFF ||
+        gMonitor || (gScreenToDisplay != DISPLAY_MAIN && !editor) || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || K10_Audio_Active() ||
         K10_Broadcast_Active() || K10_Bluetooth_State() == K10_BT_LINKED || K10_Bluetooth_HasInput())
         return false;
@@ -104,7 +107,8 @@ static bool controls_available(void)
 
 static bool still_requested(void)
 {
-    return GPIO_IsPttPressed() == (tx.owner == TX_PTT) && controls_available();
+    return GPIO_IsPttPressed() == (tx.owner == TX_PTT) &&
+           controls_available(tx.owner == TX_APRS && K10_APRS_IsMessage());
 }
 
 static bool output_frequency(const VFO_Info_t *vfo, uint32_t *frequency)
@@ -262,13 +266,14 @@ bool K10_TX_VoxListening(void)
 
 static VfoState_t start(enum source owner, const char *dial)
 {
-    if (K10_TX_Active() || !controls_available() || !K10_RX_Ready() || !K10_MEMORY_Recover())
+    const bool packet = owner == TX_APRS;
+    if (K10_TX_Active() || !controls_available(packet && K10_APRS_IsMessage()) ||
+        !K10_RX_Ready() || !K10_MEMORY_Recover())
         return VFO_STATE_TX_DISABLE;
 
     const VFO_Info_t *vfo = gTxVfo;
     const bool cw = vfo->Modulation == MODULATION_CW;
     const bool reply = owner == TX_REPLY;
-    const bool packet = owner == TX_APRS;
     if (vfo->Modulation != MODULATION_FM && (!cw || owner != TX_PTT))
         return VFO_STATE_TX_DISABLE;
     const bool carrier = K10_RX_CarrierPresent();
@@ -370,7 +375,7 @@ static VfoState_t start(enum source owner, const char *dial)
     tx.start = SCHEDULER_GetTick10ms();
     tx.next_battery = tx.start + BATTERY_RECHECK_TICKS;
     if (packet)
-        K10_APRS_BeginBeacon(tx.start);
+        K10_APRS_BeginPacket(tx.start);
     else
         K10_TXSignals_Begin(tx.start);
     gTxTimerCountdown_500ms = tx.duration / 50u;
@@ -400,22 +405,35 @@ void K10_TX_StartPtt(void)
         RADIO_SetVfoState(status);
 }
 
-static bool send_beacon(uint32_t now, bool automatic)
+static bool packet_available(bool message)
 {
-    if (K10_TX_Active() || !ptt.ready || GPIO_IsPttPressed() || !controls_available() ||
-        K10_RX_CarrierPresent() || !K10_APRS_PrepareBeacon(now, automatic))
-        return false;
+    return !K10_TX_Active() && ptt.ready && !GPIO_IsPttPressed() &&
+           controls_available(message) && !K10_RX_CarrierPresent();
+}
+
+static bool start_packet(void)
+{
     const VfoState_t status = start(TX_APRS, NULL);
     if (status == VFO_STATE_NORMAL)
         return true;
-    K10_APRS_StopBeacon();
+    K10_APRS_StopPacket();
     RADIO_SetVfoState(status);
     return false;
+}
+
+static bool send_beacon(uint32_t now, bool automatic)
+{
+    return packet_available(false) && K10_APRS_PrepareBeacon(now, automatic) && start_packet();
 }
 
 bool K10_TX_SendBeacon(void)
 {
     return send_beacon(SCHEDULER_GetTick10ms(), false);
+}
+
+bool K10_TX_SendMessage(const char *recipient, const char *text)
+{
+    return packet_available(true) && K10_APRS_PrepareMessage(recipient, text) && start_packet();
 }
 
 bool K10_TX_PacketActive(void)
@@ -432,7 +450,7 @@ void K10_TX_Shutdown(void)
 {
     if (!K10_TX_Active())
         return;
-    K10_APRS_StopBeacon();
+    K10_APRS_StopPacket();
     BK4819_K10TxStop();
     K10_TXSignals_Stop();
     tx.owner = TX_NONE;
@@ -452,6 +470,7 @@ static void finish(VfoState_t status)
     K10_SIGNAL_KeepCall(false);
     RADIO_SetVfoState(status);
     gUpdateStatus = true;
+    gUpdateDisplay = true;
 }
 
 static void end_transmission(uint32_t now)
@@ -475,7 +494,7 @@ void K10_TX_Service(void)
     if (!K10_TX_Active())
         return;
     const uint32_t now = SCHEDULER_GetTick10ms();
-    if (!controls_available()) {
+    if (!controls_available(tx.owner == TX_APRS && K10_APRS_IsMessage())) {
         finish(VFO_STATE_TX_DISABLE);
     } else if ((tx.duration && now - tx.start >= tx.duration) ||
                (tx.owner == TX_END && now - tx.ending_at >= TX_END_LIMIT_TICKS)) {
@@ -504,7 +523,7 @@ void K10_TX_Tick10ms(void)
             tx.next_battery = now + BATTERY_RECHECK_TICKS;
         }
         if (K10_TX_PacketActive()) {
-            if (KEYBOARD_Poll() == KEY_EXIT || !K10_APRS_PollBeacon(now))
+            if (KEYBOARD_Poll() == KEY_EXIT || !K10_APRS_PollPacket(now))
                 finish(VFO_STATE_NORMAL);
             return;
         }
@@ -561,7 +580,7 @@ void K10_TX_Tick10ms(void)
     }
 #ifdef ENABLE_VOX
     if (K10_TX_VoxListening()) {
-        if (!ptt.ready || GPIO_IsPttPressed() || !controls_available() || K10_RX_CarrierPresent()) {
+        if (!ptt.ready || GPIO_IsPttPressed() || !controls_available(false) || K10_RX_CarrierPresent()) {
             vox.blocked = true;
         } else if (now - vox.rise >= VOX_MIN_TICKS) {
             const VfoState_t status = start(TX_VOX, NULL);
@@ -574,6 +593,6 @@ void K10_TX_Tick10ms(void)
     }
 #endif
     if (ptt.ready && !GPIO_IsPttPressed() && gRxVfo == gTxVfo && !K10_RX_CarrierPresent() &&
-        controls_available() && K10_APRS_BeaconDue(now))
+        controls_available(false) && K10_APRS_BeaconDue(now))
         send_beacon(now, true);
 }

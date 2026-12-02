@@ -264,6 +264,11 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
   access and an eight-second deadline end an interrupted beacon. A valid
   stock period and guard interval schedule beacons on the idle main screen.
+- `ApSend` on `K10ProTx` opens the APRS message editor. Enter the callsign
+  and SSID, compose up to 67 ASCII characters, then review and press MENU
+  to send. UP commits a multi-tap character and STAR deletes the last
+  character. The existing packet transmit interlocks apply. A completed
+  message is queued for the stock outbox.
 - `K10ProFt8` adds `FT8Rx` and `FT8Win`. Use USB on the current receive
   frequency and a 75 Hz adjustable audio window. The codec starts at a
   GNSS UTC 15-second boundary and displays up to two distinct CRC-checked
@@ -302,7 +307,7 @@ recorded research revision. All four linked resident images fit their
 143,852 bytes and the linker rejected it. The report records the inputs,
 build settings and measured usage. [Current replay report](verification/mainline-2026-12-02-extended.json)
 
-The whole product still has open work. This includes APRS message transmission,
+The whole product still has open work. This includes APRS acknowledgements and automatic replies,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

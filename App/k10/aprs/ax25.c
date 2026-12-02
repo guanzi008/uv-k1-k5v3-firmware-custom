@@ -37,7 +37,7 @@ static void field(char *to, const uint8_t *from, unsigned size)
     to[n] = 0;
 }
 
-bool aprs_load_config(struct aprs_config *c)
+void aprs_load_config(struct aprs_config *c)
 {
     uint8_t raw[0xa0];
     PY25Q16_ReadBuffer(0x1e000u, raw, sizeof raw);
@@ -56,6 +56,7 @@ bool aprs_load_config(struct aprs_config *c)
                                       (raw[0x21] == 'E' || raw[0x21] == 'W')));
     c->mice = raw[0x24] == 1;
     c->monitor = raw[8] != 0;
+    c->message_id = raw[4] != 0;
     c->delay_ms = raw[12] | ((unsigned)raw[13] << 8);
     if (c->delay_ms < 30 || c->delay_ms > 1000)
         c->delay_ms = 300;
@@ -67,8 +68,6 @@ bool aprs_load_config(struct aprs_config *c)
     field(c->comment, raw + 0x70, 48);
     unsigned symbol = raw[6] <= 147 ? raw[6] : 1;
     PY25Q16_ReadBuffer(0xa4b00u + 24u * symbol, c->symbol, 2);
-    return c->symbol[0] >= 32 && c->symbol[0] <= 126 &&
-           c->symbol[1] >= 32 && c->symbol[1] <= 126;
 }
 
 uint16_t aprs_fcs(const uint8_t *data, unsigned length)
@@ -172,6 +171,39 @@ static unsigned finish(uint8_t *frame, unsigned size)
     frame[size++] = (uint8_t)crc;
     frame[size++] = (uint8_t)(crc >> 8);
     return size;
+}
+
+bool aprs_valid_addressee(const char *recipient)
+{
+    const char *end = path_address(recipient, NULL);
+    const char *ssid = strchr(recipient, '-');
+    return end && !*end && end - recipient <= 9 && (!ssid || ssid[1] != '0');
+}
+
+unsigned aprs_message_frame(uint8_t frame[APRS_FRAME_MAX], const struct aprs_config *c,
+                            const char *recipient, const char *text, uint16_t sequence)
+{
+    const unsigned length = strlen(text);
+    if (!length || length > APRS_MESSAGE_MAX || !aprs_valid_addressee(recipient))
+        return 0;
+    for (unsigned i = 0; i < length; ++i)
+        if ((uint8_t)text[i] < ' ' || (uint8_t)text[i] > '~')
+            return 0;
+    unsigned n = header(frame, c);
+    if (!n)
+        return 0;
+    frame[n++] = ':';
+    memset(frame + n, ' ', 9);
+    memcpy(frame + n, recipient, strlen(recipient));
+    n += 9;
+    frame[n++] = ':';
+    memcpy(frame + n, text, length);
+    n += length;
+    if (c->message_id) {
+        frame[n++] = '{';
+        n += decimal_bytes(frame + n, sequence, 1);
+    }
+    return finish(frame, n);
 }
 
 static unsigned mice_position(uint8_t *frame, unsigned n, const struct aprs_position *p, const char sym[2])

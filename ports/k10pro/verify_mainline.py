@@ -70,10 +70,16 @@ def run(args):
             cuts = re.search(r"(\d+) channel and (\d+) configuration full/torn", result.stdout)
             if cuts:
                 checks[name].update(channel_power_cuts=int(cuts[1]), configuration_power_cuts=int(cuts[2]))
+            aprs = re.search(r"(\d+) APRS append and (\d+) APRS overwrite", result.stdout)
+            if aprs:
+                checks[name].update(aprs_append_power_cuts=int(aprs[1]), aprs_overwrite_power_cuts=int(aprs[2]))
         if name == "arm_aprs_tx":
             bits = re.search(r"(\d+) AX.25/NRZI timer bits", result.stdout)
             if bits:
                 checks[name]["timer_bits"] = int(bits[1])
+            sms = re.search(r"(\d+) on-air bits", result.stdout)
+            if sms:
+                checks[name]["message_bits"] = int(sms[1])
         print(f"{name}: passed", flush=True)
         return True
 

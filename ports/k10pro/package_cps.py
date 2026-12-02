@@ -258,7 +258,7 @@ def main():
     usb_image, usb = flash_replay(snapshot, package, 1, tools, symbols["main"])
     assert uart_image == usb_image
     report = {
-        "container": container_report(container),
+        "container": container_report(container, app_limit=RESIDENT_LIMIT),
         "linked_application": linked,
         "bootloader_sample_sha256": SAMPLE_SHA256,
         "roundtrip_byte_exact": True,

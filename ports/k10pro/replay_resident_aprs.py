@@ -12,6 +12,7 @@ from unicorn import UC_HOOK_MEM_WRITE
 
 from replay_resident_cps import model_nor_writes
 from replay_resident_cw import BLOCK, Decoder
+from replay_resident_gnss import GPS
 from replay_resident_rx import CLOSE, GPIOC, IDR, OPEN
 from replay_resident_tx import Transceiver, tx_fixture
 
@@ -232,6 +233,62 @@ class Beacon(Transceiver):
         assert not self.read_word(NVIC) & (1 << 21)
 
 
+def verify_message(elf):
+    nor = beacon_nor()
+    nor[0x1e004] = 1
+    app = Beacon(elf, nor)
+    model_nor_writes(app)
+    app.set_value("gScreenToDisplay", 1)
+    GPS.menu(app, 0, b"ApSend")
+
+    def keys(*sequence):
+        for key in sequence:
+            app.call("MENU_ProcessKeys", key, 1, 0)
+
+    def title():
+        pointer = app.call("K10_APRS_EditorTitle")
+        return bytes(app.cpu.mem_read(pointer, 16)).split(b"\0", 1)[0]
+
+    keys(10, 10)
+    assert title() == b"CHECK CALL"
+    keys(2, 1, 2, 2, 1, 1, 7, 7, 7, 7, 7, 10)
+    assert title() == b"TEXT"
+    keys(4, 4, 11, 4, 4, 4, 10)
+    assert title() == b"MENU SEND"
+
+    app.set_value("cdc_acm_k10_open", 1)
+    keys(10)
+    assert not app.pa_enabled and title() == b"TX BLOCKED"
+    app.set_value("cdc_acm_k10_open", 0)
+    keys(10)
+    assert app.pa_enabled and title() == b"SENDING"
+    app.tick(5)
+    app.key = 13
+    app.tick()
+    app.key = 19
+    app.restored()
+    assert title() == b"CANCELED" and read_history(app, 2) is None
+
+    keys(10)
+    assert app.pa_enabled
+    app.tick(5)
+    info = b":A1B-7    :HI{1"
+    payload = frame(info)
+    expected = tone_words(payload)
+    for index, word in enumerate(expected):
+        app.interrupt()
+        assert app.registers[0x71] == (word if index + 1 < len(expected) else 0), index
+        if index % 12 == 11:
+            app.tick()
+    app.tick()
+    app.restored()
+    app.call("APP_Update")
+    assert title() == b"SENT"
+    assert read_history(app, 2) == (b"A1B-7", info, 2)
+    assert app.nor[OUTBOX:OUTBOX + 256] == history_page(0, payload, b"A1B-7", 2)
+    print(f"Resident APRS SMS: panel edit, send interlocks, cancel, {len(expected)} on-air bits and durable outbox passed")
+
+
 def verify_tx(elf):
     app = Beacon(elf, beacon_nor())
     app.request()
@@ -344,6 +401,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.tx:
         verify_tx(args.elf)
+        verify_message(args.elf)
     else:
         verify_rx(args.elf)
         verify_history(args.elf)

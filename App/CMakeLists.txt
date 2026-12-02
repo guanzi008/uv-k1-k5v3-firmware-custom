@@ -19,7 +19,7 @@ endif()
 
 if(K10PRO_TX)
     target_compile_definitions(App INTERFACE K10_FEATURE_APRS=1)
-    target_sources(App INTERFACE k10_aprs_tx.c k10_tx.c k10_tx_signals.c)
+    target_sources(App INTERFACE k10_aprs_tx.c k10_aprs_editor.c k10_tx.c k10_tx_signals.c)
 endif()
 
 if(K10PRO_FT8)

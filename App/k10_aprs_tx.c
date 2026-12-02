@@ -7,6 +7,7 @@
 #include "driver/bk4819.h"
 #include "driver/py25q16.h"
 #include "k10/aprs/ax25.h"
+#include "k10/aprs/history.h"
 #include "k10_gnss.h"
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_rcc.h"
@@ -18,6 +19,10 @@ static uint8_t frame[APRS_FRAME_MAX];
 static uint16_t last_tone;
 static uint32_t ramp_at;
 static bool speaker, was_clocked, companion_valid;
+static bool message, numbered;
+static uint16_t sequence;
+static char addressee[10];
+static const char *message_result;
 static struct aprs_position companion;
 static struct {
     uint32_t loaded_at, last_attempt, last_sent;
@@ -92,13 +97,24 @@ bool K10_APRS_BeaconDue(uint32_t now)
     return true;
 }
 
+static bool prepare_packet(unsigned size, const struct aprs_config *config)
+{
+    if (!size || !prepare_clock())
+        return false;
+    aprs_modulator_start(&modulator, frame, size, config->delay_ms);
+    speaker = config->monitor;
+    stage = PREPARED;
+    return true;
+}
+
 bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic)
 {
     if (stage != IDLE)
         return false;
     load_schedule(now);
     struct aprs_config config;
-    if (!gap_elapsed(now) || !aprs_load_config(&config) || (automatic && !config.auto_valid))
+    aprs_load_config(&config);
+    if (!gap_elapsed(now) || (automatic && !config.auto_valid))
         return false;
     struct aprs_position position = config.fixed;
     if (config.position_source == 0 && !K10_GNSS_AprsPosition(&position))
@@ -108,16 +124,27 @@ bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic)
             return false;
         position = companion;
     }
-    const unsigned size = aprs_position_frame(frame, &config, &position);
-    if (!size || !prepare_clock())
+    return prepare_packet(aprs_position_frame(frame, &config, &position), &config);
+}
+
+bool K10_APRS_PrepareMessage(const char *recipient, const char *text)
+{
+    if (stage != IDLE)
         return false;
-    aprs_modulator_start(&modulator, frame, size, config.delay_ms);
-    speaker = config.monitor;
-    stage = PREPARED;
+    struct aprs_config config;
+    aprs_load_config(&config);
+    if (!prepare_packet(aprs_message_frame(frame, &config, recipient, text, sequence), &config))
+        return false;
+    strcpy(addressee, recipient);
+    numbered = config.message_id;
+    message = true;
     return true;
 }
 
-void K10_APRS_BeginBeacon(uint32_t now)
+bool K10_APRS_IsMessage(void) { return message; }
+const char *K10_APRS_MessageResult(void) { return message_result; }
+
+void K10_APRS_BeginPacket(uint32_t now)
 {
     if (stage != PREPARED)
         return;
@@ -131,12 +158,18 @@ void K10_APRS_BeginBeacon(uint32_t now)
     BK4819_WriteRegister(BK4819_REG_47, 0x6342);
     BK4819_K10TxModulator(true);
     ramp_at = now;
-    schedule.sent = true;
-    schedule.last_sent = now;
+    if (message) {
+        message_result = "SENDING";
+        if (numbered)
+            ++sequence;
+    } else {
+        schedule.sent = true;
+        schedule.last_sent = now;
+    }
     stage = RAMP;
 }
 
-bool K10_APRS_PollBeacon(uint32_t now)
+bool K10_APRS_PollPacket(uint32_t now)
 {
     if (stage == RAMP && now - ramp_at >= 5u) {
         BK4819_ExitTxMute();
@@ -169,13 +202,21 @@ void TIM16_IRQHandler(void)
     }
 }
 
-void K10_APRS_StopBeacon(void)
+void K10_APRS_StopPacket(void)
 {
     if (stage == IDLE)
         return;
     /* Timer IRQ is the sole BK4829 bus writer while sending packet bits. */
     NVIC_DisableIRQ(TIM16_IRQn);
     TIM16->CR1 = TIM16->DIER = 0;
+    if (message && stage != PREPARED) {
+        message_result = stage == DONE ? "SENT" : "CANCELED";
+#ifdef K10PRO_APRS_HISTORY
+        if (stage == DONE && !aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length))
+            message_result = "SENT NO LOG";
+#endif
+    }
+    message = false;
     stage = IDLE;
     TIM16->PSC = timer.psc;
     TIM16->ARR = timer.arr;

@@ -68,6 +68,9 @@
     MENU_ITEM("CWWPM",       MENU_K10_CW_WPM    )
     MENU_ITEM("AprsRx",      MENU_K10_APRS      )
     MENU_ITEM("PktRx",       MENU_K10_APRS_CH   )
+#ifdef K10PRO_TX
+    MENU_ITEM("ApSend",      MENU_K10_APRS_SEND )
+#endif
 #ifdef K10PRO_APRS_HISTORY
     MENU_ITEM("ApHist",      MENU_K10_APRS_REPORTS)
     MENU_ITEM("ApIn",        MENU_K10_APRS_INBOX)
