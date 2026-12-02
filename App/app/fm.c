@@ -174,6 +174,13 @@ void FM_Tune(uint16_t Frequency, int8_t Step, bool bFlag)
 }
 
 void FM_AudioPathOn(void) {
+#ifdef K10PRO_PORT
+    if (!BK1080_K10Active()) {
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+        return;
+    }
+#endif
     AUDIO_AudioPathOn();
     gEnableSpeaker = true;
 }
@@ -654,6 +661,13 @@ void FM_Start(void)
     gFM_RestoreCountdown_10ms = 0;
 
     BK1080_Init(gEeprom.FM_FrequencyPlaying, gEeprom.FM_Band/*, gEeprom.FM_Space*/);
+#ifdef K10PRO_PORT
+    if (!BK1080_K10Active()) {
+        FM_TurnOff();
+        GUI_SelectNextDisplay(DISPLAY_MAIN);
+        return;
+    }
+#endif
     // Disable UHF LNA, enable VHF LNA
     BK4819_PickRXFilterPathBasedOnFrequency(10320000); // 103.2 MHz < 280 MHz
 

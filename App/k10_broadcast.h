@@ -5,7 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { K10_BC_OFF, K10_BC_FM, K10_BC_LW, K10_BC_MW, K10_BC_SW, K10_BC_LSB, K10_BC_USB };
+enum { K10_BC_OFF, K10_BC_FM, K10_BC_LW, K10_BC_MW, K10_BC_SW, K10_BC_LSB, K10_BC_USB, K10_BC_BK1080 };
+unsigned K10_Broadcast_LastMode(void);
 
 bool K10_Broadcast_Active(void);
 bool K10_Broadcast_SetMode(unsigned mode);

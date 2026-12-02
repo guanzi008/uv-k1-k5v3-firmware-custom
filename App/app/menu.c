@@ -285,7 +285,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMax = 2;
             break;
         case MENU_K10_BC_MODE:
-            *pMax = K10_BC_USB;
+            *pMax = K10_Broadcast_LastMode();
             break;
         case MENU_K10_BC_FREQ:
             K10_Broadcast_Limits(pMin, pMax);

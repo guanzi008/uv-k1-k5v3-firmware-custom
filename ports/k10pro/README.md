@@ -35,7 +35,7 @@ and physical tests are recorded here.
 | Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Startup side, VFO readback and channel save/rename/delete replayed |
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
 | Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. PTT and VOX replayed in the TX development preset |
-| FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
+| FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Panel, register sequence, wake, frontend switching and bus failure replayed |
 | Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning, preset recall/save and all 1,979 stock patch packets replayed. Antenna/audio measurements pending |
 | Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
 | GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
@@ -236,8 +236,10 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   firmware version supporting the corresponding write window. First use requires an
   identified writable NOR and empty journal sectors. Both available stock
   snapshots were checked for that empty range.
-- `BcMode`, `BcFreq` and `BcBFO` select the Si4732 mode, frequency
-  and sideband offset. `BcCh` recalls and `BcSave` stores the selected
+- `BcMode`, `BcFreq` and `BcBFO` select the broadcast mode, frequency
+  and sideband offset. Choose `FM BK` to use the BK1080 at its 100 kHz
+  grid. Both FM frontends share the stock FM presets. `BcCh` recalls
+  and `BcSave` stores the selected
   frequency and BFO. Slot 0 is the saved VFO. FM, LW and MW each have
   32 presets, and SW has 128 shared by AM, LSB and USB. The SSB loader
   checks the original NOR resource CRC

@@ -26,6 +26,12 @@ class Broadcast(GPS):
         self.broadcast_frequency = 0
         self.connected = True
         self.bad_frequency = False
+        self.bk_id = 0x1080
+        self.bk_connected = True
+        self.bk_address = False
+        self.bk_read = self.bk_write = None
+        self.bk_writes = []
+        self.bk_frequency = 0
         self.ignore("SYSTICK_DelayUs")
         for name, callback in (("I2C_Write", self.address), ("I2C_WriteBuffer", self.write_packet),
                                ("I2C_ReadBuffer", self.read_packet)):
@@ -41,12 +47,38 @@ class Broadcast(GPS):
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     def address(self, cpu, *_):
-        assert cpu.reg_read(UC_ARM_REG_R0) in (0x22, 0x23)
+        value = cpu.reg_read(UC_ARM_REG_R0)
+        if self.bk_address:
+            self.bk_address = False
+            assert value & 1
+            self.bk_read = value >> 1
+            self.ret(cpu, 0 if self.bk_connected else -1)
+            return
+        if value == 0x80:
+            assert self.registers[0x33] & 4
+            self.bk_address = self.bk_connected
+            self.ret(cpu, 0 if self.bk_connected else -1)
+            return
+        assert value in (0x22, 0x23)
         self.ret(cpu, 0 if self.connected else -1)
 
     def write_packet(self, cpu, *_):
         address, length = cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)
         packet = bytes(cpu.mem_read(address, length))
+        if self.bk_write is not None:
+            assert length == 2
+            word = int.from_bytes(packet, "big")
+            self.bk_writes.append((self.bk_write, word))
+            if self.bk_write == 3 and word & 0x8000:
+                self.bk_frequency = 10 * (760 + (word & 0x7fff))
+            self.bk_write = None
+            self.ret(cpu, 0)
+            return
+        if packet[0] == 0x80:
+            assert length == 2 and not packet[1] & 1
+            self.bk_write = packet[1] >> 1 if self.bk_connected else None
+            self.ret(cpu, 0 if self.bk_connected else -1)
+            return
         self.packets.append(packet)
         self.last = packet[0]
         if self.last in (0x20, 0x40):
@@ -55,7 +87,11 @@ class Broadcast(GPS):
 
     def read_packet(self, cpu, *_):
         address, length = cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)
-        if length == 1:
+        if self.bk_read is not None:
+            assert self.bk_read == 1 and length == 2
+            self.bk_read = None
+            response = struct.pack(">H", self.bk_id)
+        elif length == 1:
             response = b"\x81"
         elif self.last == 0x10:
             response = b"\x80\x20" + bytes(7)
@@ -131,6 +167,34 @@ def verify(elf, snapshot):
         assert not any(packet[0] in (0x15, 0x16) for packet in app.packets[before:])
 
     print("Resident ARM Si4732: FM/LW/MW/SW preset read and save, tuning readback and fault mute passed")
+
+    app = Broadcast(elf, None)
+    app.select(1)
+    assert app.frequency == 43507500 and not app.registers[0x33] & 4
+    app.bk_id = 0x1234
+    app.menu(7, b"BcMode")
+    assert not app.gate and not app.bk_writes and not app.registers[0x33] & 4
+    app.bk_id = 0x1080
+    app.menu(7, b"BcMode")
+    assert app.gate and app.bk_frequency == 8750 and app.registers[0x33] & 4
+    assert [reg for reg, _ in app.bk_writes[:34]] == list(range(34))
+    assert app.bk_writes[34:] == [(25, 0xa83c), (25, 0xa8bc), (5, 0x0a5f), (3, 115), (3, 0x8073)]
+    app.menu(9787, b"BcFreq")
+    assert app.bk_frequency == app.call("K10_Broadcast_Frequency") == 9780
+    app.menu(0, b"BcMode")
+    assert app.bk_writes[-1] == (2, 0x0241)
+    assert not app.gate and app.frequency == 43507500 and not app.registers[0x33] & 4
+    previous = len(app.bk_writes)
+    app.menu(7, b"BcMode")
+    assert app.bk_writes[previous:] == [(2, 0x0201), (5, 0x0a5f), (3, 115), (3, 0x8073)]
+    app.menu(1, b"BcMode")
+    assert app.bk_writes[-1] == (2, 0x0241) and app.gate and app.broadcast_frequency == 8750
+    app.menu(7, b"BcMode")
+    app.bk_connected = False
+    app.menu(9000, b"BcFreq")
+    assert not app.gate and not app.call("K10_Broadcast_Active")
+    assert app.frequency == 43507500 and not app.registers[0x33] & 4
+    print("Resident ARM BK1080: ID, 34-register cold start, wake, 100 kHz grid, frontend switch and fault recovery passed")
 
 
 if __name__ == "__main__":

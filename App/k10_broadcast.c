@@ -13,6 +13,9 @@
 #include "k10_memory.h"
 #include "k10_rx.h"
 #include "misc.h"
+#ifdef ENABLE_FMRADIO
+#include "driver/bk1080.h"
+#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
 #include "app/fm.h"
 #endif
@@ -31,11 +34,35 @@ static const struct band {
     {"SW AM",1800, 30000,  6000, SI4732_AM},
     {"LSB",   520, 30000,  7100, SI4732_LSB},
     {"USB",   520, 30000, 14200, SI4732_USB},
+#ifdef ENABLE_FMRADIO
+    {"FM BK", 7600, 10800, 8750, SI4732_AM},
+#endif
 };
 static unsigned selected, frequency, stage, position, preset;
 static int bfo;
 static uint32_t crc;
 static const char *error;
+
+unsigned K10_Broadcast_LastMode(void)
+{
+    return ARRAY_SIZE(bands) - 1u;
+}
+
+static bool sideband(unsigned mode)
+{
+    return mode == K10_BC_LSB || mode == K10_BC_USB;
+}
+
+static void power_down(void)
+{
+#ifdef ENABLE_FMRADIO
+    if (selected == K10_BC_BK1080) {
+        BK1080_Init0();
+        return;
+    }
+#endif
+    si4732_power_down();
+}
 
 static uint16_t reference_clock(void)
 {
@@ -54,7 +81,7 @@ static void mute(void)
 static void failure(const char *reason)
 {
     mute();
-    si4732_power_down();
+    power_down();
     stage = FAILED;
     error = reason;
     RADIO_SetupRegisters(true);
@@ -69,7 +96,7 @@ void K10_Broadcast_Shutdown(void)
 {
     if (K10_Broadcast_Active()) {
         mute();
-        si4732_power_down();
+        power_down();
     }
     selected = stage = preset = 0;
     error = NULL;
@@ -86,9 +113,22 @@ void K10_Broadcast_Stop(void)
 static bool tune(unsigned next)
 {
     mute();
-    const bool ok = selected == K10_BC_FM ? si4732_fm_listen_tune(next)
-                                          : si4732_am_tune(bands[selected].demodulator, next);
-    if (!ok || (selected >= K10_BC_LSB && (!si4732_am_filter() || !si4732_bfo(bfo)))) {
+    bool ok;
+#ifdef ENABLE_FMRADIO
+    if (selected == K10_BC_BK1080) {
+        next -= next % 10u;
+        if (BK1080_K10Active())
+            BK1080_SetFrequency(next / 10u, 1);
+        else
+            BK1080_Init(next / 10u, 1);
+        ok = BK1080_K10Active();
+    } else
+#endif
+    {
+        ok = selected == K10_BC_FM ? si4732_fm_listen_tune(next)
+                                   : si4732_am_tune(bands[selected].demodulator, next);
+    }
+    if (!ok || (sideband(selected) && (!si4732_am_filter() || !si4732_bfo(bfo)))) {
         failure("TUNE ERROR");
         return false;
     }
@@ -102,7 +142,7 @@ static bool tune(unsigned next)
 
 bool K10_Broadcast_SetMode(unsigned mode)
 {
-    if (mode > K10_BC_USB)
+    if (mode > K10_Broadcast_LastMode())
         return false;
     if (mode == K10_BC_OFF) {
         K10_Broadcast_Stop();
@@ -122,7 +162,9 @@ bool K10_Broadcast_SetMode(unsigned mode)
     gRxIdleMode = false;
     FUNCTION_Init();
     FUNCTION_Select(FUNCTION_FOREGROUND);
-    const bool reuse_patch = stage == PLAYING && selected >= K10_BC_LSB && mode >= K10_BC_LSB;
+    const bool reuse_patch = stage == PLAYING && sideband(selected) && sideband(mode);
+    if (!reuse_patch && K10_Broadcast_Active() && (selected == K10_BC_BK1080 || mode == K10_BC_BK1080))
+        power_down();
     selected = mode;
     preset = 0;
     frequency = bands[mode].start;
@@ -130,6 +172,15 @@ bool K10_Broadcast_SetMode(unsigned mode)
     error = NULL;
     if (reuse_patch)
         return tune(frequency);
+#ifdef ENABLE_FMRADIO
+    if (mode == K10_BC_BK1080) {
+        if (!BK4819_K10IsPresent()) {
+            failure("BK4829 UNAVAILABLE");
+            return false;
+        }
+        return tune(frequency);
+    }
+#endif
     if (!BK4819_K10IsPresent() || !si4732_init()) {
         failure("SI4732 UNAVAILABLE");
         return false;
@@ -141,7 +192,7 @@ bool K10_Broadcast_SetMode(unsigned mode)
         }
         return tune(frequency);
     }
-    if (mode >= K10_BC_LSB) {
+    if (sideband(mode)) {
         crc = UINT32_MAX;
         position = 0;
         stage = CHECKING;
@@ -204,7 +255,7 @@ bool K10_Broadcast_Tune(unsigned next)
 
 bool K10_Broadcast_SetBfo(int offset)
 {
-    if (stage != PLAYING || selected < K10_BC_LSB || offset < -16000 || offset > 16000)
+    if (stage != PLAYING || !sideband(selected) || offset < -16000 || offset > 16000)
         return false;
     if (!si4732_bfo(offset)) {
         failure("BFO ERROR");
@@ -223,6 +274,8 @@ _Static_assert(sizeof(struct broadcast_record) == 8, "stock broadcast record");
 
 static unsigned group(void)
 {
+    if (selected == K10_BC_BK1080)
+        return 0;
     return selected >= K10_BC_SW ? 3 : selected - 1u;
 }
 
@@ -257,10 +310,11 @@ bool K10_Broadcast_Recall(unsigned index)
     const unsigned next = record.frequency / (band == 0 ? 1000u : 100u);
     if (!K10_Broadcast_SetMode(mode))
         return false;
-    bfo = mode >= K10_BC_LSB && record.bfo >= -16000 && record.bfo <= 16000 ? record.bfo : 0;
+    bfo = sideband(mode) && record.bfo >= -16000 && record.bfo <= 16000 ? record.bfo : 0;
     if (stage == PLAYING && !tune(next))
         return false;
-    frequency = next;
+    if (stage != PLAYING)
+        frequency = next;
     preset = index;
     error = NULL;
     return true;
@@ -305,7 +359,7 @@ void K10_Broadcast_Limits(int32_t *minimum, int32_t *maximum)
 
 const char *K10_Broadcast_Label(unsigned mode)
 {
-    return mode <= K10_BC_USB ? bands[mode].label : bands[0].label;
+    return mode <= K10_Broadcast_LastMode() ? bands[mode].label : bands[0].label;
 }
 
 const char *K10_Broadcast_Status(void)

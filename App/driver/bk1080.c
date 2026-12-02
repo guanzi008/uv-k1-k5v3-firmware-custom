@@ -36,7 +36,6 @@ static bool gIsInitBK1080;
 
 #ifdef K10PRO_PORT
 static bool gBK1080Present;
-static bool gBK1080PresenceKnown;
 static bool gBK1080Powered;
 static bool gBK1080PathSaved;
 static bool gBK1080PreviousVhfLna;
@@ -91,10 +90,14 @@ static void BK1080_RestoreAudioPath(void)
 static void BK1080_MarkBusFailure(void)
 {
     gBK1080Present      = false;
-    gBK1080PresenceKnown = true;
     gBK1080Powered      = false;
     gIsInitBK1080       = false;
     BK1080_RestoreAudioPath();
+}
+
+bool BK1080_K10Active(void)
+{
+    return gBK1080Present && gBK1080Powered;
 }
 #endif
 
@@ -111,23 +114,23 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
     unsigned int i;
 
 #ifdef K10PRO_PORT
-    if (!gBK1080PresenceKnown) {
-        uint16_t Id;
-        gBK1080PresenceKnown = true;
-        gBK1080Present       = BK1080_ReadRegisterRaw(BK1080_REG_01_CHIP_ID, &Id) && Id == 0x1080;
-    }
-
     if (freq) {
-        if (!gBK1080Present)
+        if (freq < 760 || freq > 1080)
             return;
-
-        if (!gIsInitBK1080) {
-            /* The stock firmware selects the broadcast branch through BK4829
-             * REG33 bit 2 (GPIO4/VHF LNA) before starting the tuner. */
+        if (!gBK1080Powered) {
+            /* Stock selects the broadcast branch before probing or waking the tuner. */
             gBK1080PreviousVhfLna = BK4819_IsGpioOutSet(BK4819_GPIO4_PIN32_VHF_LNA);
             gBK1080PathSaved      = true;
             BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, true);
+            uint16_t id;
+            if (!BK1080_ReadRegisterRaw(BK1080_REG_01_CHIP_ID, &id) || id != 0x1080) {
+                BK1080_MarkBusFailure();
+                return;
+            }
+            gBK1080Present = true;
+        }
 
+        if (!gIsInitBK1080) {
             for (i = 0; i < ARRAY_SIZE(BK1080_RegisterTable); i++) {
                 if (!BK1080_WriteRegisterRaw(i, BK1080_RegisterTable[i])) {
                     BK1080_MarkBusFailure();
@@ -146,7 +149,7 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
             SYSTEM_DelayMs(60);
             gIsInitBK1080 = true;
         }
-        else if (!BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0201)) {
+        else if (!gBK1080Powered && !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0201)) {
             BK1080_MarkBusFailure();
             return;
         }
@@ -161,7 +164,7 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
         return;
     }
 
-    if (gBK1080Present &&
+    if (gBK1080Powered &&
         !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0241)) {
         BK1080_MarkBusFailure();
         return;
@@ -257,7 +260,7 @@ void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/)
     uint16_t channel;
 
     (void)band;
-    if (!gBK1080Present || !gBK1080Powered || frequency < 760)
+    if (!gBK1080Present || !gBK1080Powered || frequency < 760 || frequency > 1080)
         return;
 
     /* The stock BK1080 path always uses the 76 MHz channel origin and a
