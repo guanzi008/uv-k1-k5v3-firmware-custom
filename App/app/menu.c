@@ -51,6 +51,7 @@
 #include "settings.h"
 #ifdef K10PRO_PORT
 #include "k10_channels.h"
+#include "k10_gnss.h"
 #endif
 #include "../driver/st7565.h"
 #if defined(ENABLE_OVERLAY)
@@ -264,6 +265,11 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 
     switch (menu_id)
     {
+#ifdef K10PRO_PORT
+        case MENU_K10_GPS:
+            *pMax = 1;
+            break;
+#endif
         case MENU_SQL:
             //*pMin = 0;
             *pMax = 9;
@@ -580,6 +586,14 @@ void MENU_AcceptSetting(void)
             #endif
             break;
 
+#ifdef K10PRO_PORT
+        case MENU_K10_GPS:
+            if (gSubMenuSelection)
+                gSubMenuSelection = K10_GNSS_Start();
+            else
+                K10_GNSS_Stop();
+            break;
+#endif
         case MENU_STEP:
             gTxVfo->STEP_SETTING = FREQUENCY_GetStepIdxFromSortedIdx(gSubMenuSelection);
             if (IS_FREQ_CHANNEL(gTxVfo->CHANNEL_SAVE))
@@ -1049,6 +1063,11 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = RADIO_GetSquelchLevel(gTxVfo);
             break;
 
+#ifdef K10PRO_PORT
+        case MENU_K10_GPS:
+            gSubMenuSelection = K10_GNSS_Enabled();
+            break;
+#endif
         case MENU_VOL:
             // SysInf is paginated; always start on page 0 (identity).
             gSubMenuSelection = 0;

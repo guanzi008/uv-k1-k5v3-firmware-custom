@@ -32,6 +32,7 @@
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
     #include "k10_channels.h"
+    #include "k10_gnss.h"
     #include "k10_scan.h"
 #endif
 
@@ -163,6 +164,12 @@ static void SETTINGS_LoadK10Defaults(void)
             gEeprom.SCAN_LIST_DEFAULT = list;
     }
     K10_SCAN_Init();
+    uint8_t gps_setting;
+    PY25Q16_ReadBuffer(0x13027u, &gps_setting, 1);
+    if (gps_setting == 1)
+        K10_GNSS_Start();
+    else
+        K10_GNSS_Stop();
 }
 #endif
 

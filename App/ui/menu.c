@@ -35,6 +35,9 @@
 #include "../helper/battery.h"
 #include "../misc.h"
 #include "../settings.h"
+#ifdef K10PRO_PORT
+#include "../k10_gnss.h"
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     #include "../version.h"
@@ -528,7 +531,12 @@ static const uint8_t CatAudio[]   = {
     MENU_SET_AUD, MENU_SET_RXG,
 #endif
 };
-static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
+static const uint8_t CatRadio[]   = {
+    MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
+#ifdef K10PRO_PORT
+    MENU_K10_GPS,
+#endif
+};
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_SET_NAV, MENU_RESET };
 
@@ -979,6 +987,43 @@ void UI_DisplayMenu(void)
 
     switch (m)
     {
+#ifdef K10PRO_PORT
+        case MENU_K10_GPS: {
+            UI_PrintString(gSubMenuSelection ? "ON" : "OFF", menu_item_x1, menu_item_x2, 0, 8);
+            if (!K10_GNSS_Enabled()) {
+                already_printed = true;
+                break;
+            }
+            struct gnss_fix fix;
+            if (K10_GNSS_Fix(&fix)) {
+                const bool south = fix.latitude_deg < 0, west = fix.longitude_deg < 0;
+                const unsigned lat = (unsigned)((south ? -fix.latitude_deg : fix.latitude_deg) * 100000.0 + 0.5);
+                const unsigned lon = (unsigned)((west ? -fix.longitude_deg : fix.longitude_deg) * 100000.0 + 0.5);
+                sprintf(String, "%c %u.%05u", south ? 'S' : 'N', lat / 100000u, lat % 100000u);
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 2);
+                sprintf(String, "%c %u.%05u", west ? 'W' : 'E', lon / 100000u, lon % 100000u);
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 3);
+                const unsigned dimension = K10_GNSS_Dimension();
+                if (dimension >= 2)
+                    sprintf(String, "%uD FIX", dimension);
+                else
+                    strcpy(String, "FIX");
+                UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 4);
+                if (fix.has_speed) {
+                    sprintf(String, "%u KT", fix.speed_knots);
+                    UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 5);
+                }
+                if (fix.has_course) {
+                    sprintf(String, "%u DEG", fix.course_deg);
+                    UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 6);
+                }
+            } else {
+                UI_PrintStringSmallNormal("WAITING FOR FIX", menu_item_x1, menu_item_x2, 3);
+            }
+            already_printed = true;
+            break;
+        }
+#endif
         case MENU_SQL:
             sprintf(String, "%d", gSubMenuSelection);
             break;

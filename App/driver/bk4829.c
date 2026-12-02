@@ -58,6 +58,13 @@ bool BK4819_K10IsPresent(void)
 {
     return gBK4819Present;
 }
+
+void BK4819_K10GnssPower(bool on)
+{
+    const uint16_t state = (gBK4819_GpioOutState & ~1u) | (on ? 1u : 0u);
+    if (state != gBK4819_GpioOutState)
+        BK4819_WriteRegister(BK4819_REG_33, state);
+}
 #endif
 
 #define SHORT_DELAY()                                                          \

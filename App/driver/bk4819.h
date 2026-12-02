@@ -69,6 +69,7 @@ extern bool gRxIdleMode;
 void     BK4819_Init(void);
 #ifdef K10PRO_PORT
 bool     BK4819_K10IsPresent(void);
+void     BK4819_K10GnssPower(bool on);
 #endif
 uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register);
 void     BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data);

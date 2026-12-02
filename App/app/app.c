@@ -67,6 +67,7 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_gnss.h"
     #include "k10_rx.h"
 #endif
 #include "misc.h"
@@ -1444,6 +1445,10 @@ static void HandleVox(void)
 void APP_Update(void)
 {
     BOARD_PowerSenseService();
+#ifdef K10PRO_PORT
+    if (K10_GNSS_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_GPS)
+        gUpdateDisplay = true;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     // Parse incoming packets on every tick so serial keys are never missed,
@@ -1927,6 +1932,9 @@ void CheckKeys(void)
 void APP_TimeSlice10ms(void)
 {
     gNextTimeslice = false;
+#ifdef K10PRO_PORT
+    K10_GNSS_Tick10ms();
+#endif
 
     BOARD_PowerSenseService();
 

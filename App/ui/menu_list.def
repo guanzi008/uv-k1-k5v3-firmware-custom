@@ -54,6 +54,9 @@
     MENU_ITEM("PriCh2",       MENU_S_PRI_CH_2   )
 #endif
     MENU_ITEM("ScnRev",      MENU_SC_REV        )
+#ifdef K10PRO_PORT
+    MENU_ITEM("GPS",         MENU_K10_GPS       )
+#endif
 #ifndef ENABLE_FEAT_F4HWN
     #ifdef ENABLE_NOAA
         MENU_ITEM("NOAA-S",      MENU_NOAA_S    )
