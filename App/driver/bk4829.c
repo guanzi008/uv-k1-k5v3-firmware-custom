@@ -46,6 +46,18 @@ static uint16_t gBK4819_GpioOutState;
 
 #ifdef K10PRO_PORT
 static bool gBK4819Present;
+
+enum {
+    K10_RX_INDICATOR = 1u << 4,
+    K10_PA_ENABLE = 1u << 5,
+    K10_VHF_FILTER = 1u << 2,
+    K10_UHF_FILTER = 1u << 3,
+};
+
+bool BK4819_K10IsPresent(void)
+{
+    return gBK4819Present;
+}
 #endif
 
 #define SHORT_DELAY()                                                          \
@@ -125,6 +137,7 @@ static bool BK4819_Probe(void)
 
     SCL_Set();
     SDA_Set();
+    SDA_SetDir(true);
     return Value == 0x4829;
 }
 #endif
@@ -136,15 +149,18 @@ void BK4819_Init(void)
     SDA_Set();
 
 #ifdef K10PRO_PORT
-    if (!gBK4819Present) {
-        gBK4819Present = BK4819_Probe();
-        if (!gBK4819Present)
-            return;
-    }
+    if (gBK4819Present)
+        return;
+    gBK4819Present = BK4819_Probe();
+    if (!gBK4819Present)
+        return;
 #endif
 
     BK4819_WriteRegister(BK4819_REG_00, 0x8000);
     BK4819_WriteRegister(BK4819_REG_00, 0x0000);
+#ifdef K10PRO_PORT
+    BK4819_WriteRegister(BK4819_REG_30, 0);
+#endif
 
     BK4819_WriteRegister(BK4819_REG_37, 0x9D1F);
     BK4819_WriteRegister(BK4819_REG_36, 0x0022);
@@ -235,10 +251,15 @@ void BK4819_Init(void)
     BK4819_WriteRegister(0x4A, 0x5430);
     BK4819_WriteRegister(BK4819_REG_07, 0x61CE);
 
+#ifdef K10PRO_PORT
+    /* Stock K10 Pro configures the accessory and RF outputs with REG33 = 8000. */
+    BK4819_WriteRegister(BK4819_REG_3F, 0);
+    BK4819_WriteRegister(BK4819_REG_33, 0x8000);
+#else
     gBK4819_GpioOutState = 0x9000;
-
     BK4819_WriteRegister(BK4819_REG_33, 0x9000);
     BK4819_WriteRegister(BK4819_REG_3F, 0);
+#endif
 }
 
 static uint16_t BK4819_ReadU16(void)
@@ -251,14 +272,22 @@ static uint16_t BK4819_ReadU16(void)
     Value = 0;
     for (i = 0; i < 16; i++)
     {
+#ifdef K10PRO_PORT
+        SCL_Set();
+        SHORT_DELAY();
+        Value = (Value << 1) | SDA_ReadInput();
+#else
         Value <<= 1;
         Value |= SDA_ReadInput();
         SCL_Set();
         SHORT_DELAY();
+#endif
         SCL_Reset();
         SHORT_DELAY();
     }
+#ifndef K10PRO_PORT
     SDA_SetDir(true);
+#endif
 
     return Value;
 }
@@ -287,6 +316,9 @@ uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register)
 
     SCL_Set();
     SDA_Set();
+#ifdef K10PRO_PORT
+    SDA_SetDir(true);
+#endif
 
     if (Register == BK4819_REG_30)
         reg_30_cache = Value;
@@ -301,6 +333,16 @@ void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
 #ifdef K10PRO_PORT
     if (!gBK4819Present)
         return;
+
+    if (Register == BK4819_REG_30) {
+        Data &= ~(BK4819_REG_30_MASK_ENABLE_PA_GAIN | BK4819_REG_30_MASK_ENABLE_MIC_ADC |
+                  BK4819_REG_30_MASK_ENABLE_TX_DSP);
+    } else if (Register == BK4819_REG_36) {
+        Data &= 0x007fu;  /* PA bias and PA control enable. */
+    } else if (Register == BK4819_REG_33) {
+        Data &= ~K10_PA_ENABLE;
+        gBK4819_GpioOutState = Data;
+    }
 #endif
 
     if (Register == BK4819_REG_30)
@@ -481,24 +523,35 @@ int16_t BK4819_GetRSSI_dBm(void)
     return (rssi / 2) - 160;// - BK4819_GetRxGain_dB();
 }
 
-void BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet)
+static uint16_t BK4819_GpioMask(BK4819_GPIO_PIN_t Pin)
 {
 #ifdef K10PRO_PORT
-    if (Pin == BK4819_GPIO1_PIN29_PA_ENABLE)
-        bSet = false;
+    /* The K1/K5 LED masks select the Bluetooth and GNSS supply outputs on K10. */
+    if (Pin == BK4819_GPIO5_PIN1_RED || Pin == BK4819_GPIO1_PIN29_PA_ENABLE)
+        return 0;
+    if (Pin == BK4819_GPIO6_PIN2_GREEN)
+        return K10_RX_INDICATOR;
 #endif
+    return 0x40u >> Pin;
+}
 
-    if (bSet)
-        gBK4819_GpioOutState |=  (0x40u >> Pin);
-    else
-        gBK4819_GpioOutState &= ~(0x40u >> Pin);
+void BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet)
+{
+    const uint16_t mask = BK4819_GpioMask(Pin);
+    const uint16_t value = bSet ? gBK4819_GpioOutState | mask : gBK4819_GpioOutState & ~mask;
 
-    BK4819_WriteRegister(BK4819_REG_33, gBK4819_GpioOutState);
+#ifdef K10PRO_PORT
+    if (value != gBK4819_GpioOutState)
+        BK4819_WriteRegister(BK4819_REG_33, value);
+#else
+    gBK4819_GpioOutState = value;
+    BK4819_WriteRegister(BK4819_REG_33, value);
+#endif
 }
 
 bool BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin)
 {
-    return (gBK4819_GpioOutState & (0x40u >> Pin)) != 0;
+    return (gBK4819_GpioOutState & BK4819_GpioMask(Pin)) != 0;
 }
 
 void BK4819_SetCDCSSCodeWord(uint32_t CodeWord)
@@ -953,6 +1006,14 @@ void BK4819_RX_TurnOn(void)
 
 void BK4819_PickRXFilterPathBasedOnFrequency(uint32_t Frequency)
 {
+#ifdef K10PRO_PORT
+    uint16_t selection = 0;
+    if (Frequency != UINT32_MAX)
+        selection = Frequency < 28000000u ? K10_VHF_FILTER : K10_UHF_FILTER;
+    const uint16_t value = (gBK4819_GpioOutState & ~(K10_VHF_FILTER | K10_UHF_FILTER)) | selection;
+    if (value != gBK4819_GpioOutState)
+        BK4819_WriteRegister(BK4819_REG_33, value);
+#else
     if (Frequency < 28000000)
     {   // VHF
         BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, true);
@@ -969,6 +1030,7 @@ void BK4819_PickRXFilterPathBasedOnFrequency(uint32_t Frequency)
         BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
         BK4819_ToggleGpioOut(BK4819_GPIO3_PIN31_UHF_LNA, true);
     }
+#endif
 }
 
 void BK4819_DisableScramble(void)
@@ -1643,11 +1705,15 @@ uint8_t BK4819_GetAfTxRx(void)
 }
 
 void BK4819_SetRxAudioGain(void) {
+#ifdef K10PRO_PORT
+    BK4819_WriteRegister(BK4819_REG_48, 0x3000u | ((uint16_t)gEeprom.VOLUME_GAIN << 4) | gEeprom.DAC_GAIN);
+#else
     BK4819_WriteRegister(BK4819_REG_48,
         (11u << 12)                |     // ??? .. 0 ~ 15, doesn't seem to make any difference
         ( 0u << 10)                |     // AF Rx Gain-1
         (gEeprom.VOLUME_GAIN << 4) |     // AF Rx Gain-2
         (gEeprom.DAC_GAIN    << 0));     // AF DAC Gain (after Gain-1 and Gain-2)
+#endif
 }
 
 bool BK4819_GetFrequencyScanResult(uint32_t *pFrequency)

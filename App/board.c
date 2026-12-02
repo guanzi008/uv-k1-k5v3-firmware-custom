@@ -101,6 +101,7 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pull = LL_GPIO_PULL_NO;
     InitStruct.Pin = LL_GPIO_PIN_3 | LL_GPIO_PIN_6 | LL_GPIO_PIN_15;
     LL_GPIO_Init(GPIOA, &InitStruct);
+    LL_GPIO_SetPinPull(GPIOA, LL_GPIO_PIN_6, LL_GPIO_PULL_UP);
 
     InitStruct.Pin = LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOB, &InitStruct);
