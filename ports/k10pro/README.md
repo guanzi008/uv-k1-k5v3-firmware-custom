@@ -252,7 +252,8 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   one position beacon using the stock identity, symbol, path, location
   source and optional transmit preset. The PA rules are shared with PTT.
   TIM16 produces the 1200-baud NRZI tone sequence. EXIT, PTT, programming
-  access and an eight-second deadline end an interrupted beacon.
+  access and an eight-second deadline end an interrupted beacon. A valid
+  stock period and guard interval schedule beacons on the idle main screen.
 - `K10ProFt8` adds `FT8Rx` and `FT8Win`. Use USB on the current receive
   frequency and a 75 Hz adjustable audio window. The codec starts at a
   GNSS UTC 15-second boundary and displays up to two distinct CRC-checked
@@ -282,8 +283,8 @@ stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
-The whole product still has open work. This includes APRS messaging, persistent
-APRS history and scheduled beacons,
+The whole product still has open work. This includes APRS messaging and persistent
+APRS history,
 protected CPS operations and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

@@ -400,10 +400,10 @@ void K10_TX_StartPtt(void)
         RADIO_SetVfoState(status);
 }
 
-bool K10_TX_SendBeacon(void)
+static bool send_beacon(uint32_t now, bool automatic)
 {
     if (K10_TX_Active() || !ptt.ready || GPIO_IsPttPressed() || !controls_available() ||
-        K10_RX_CarrierPresent() || !K10_APRS_PrepareBeacon())
+        K10_RX_CarrierPresent() || !K10_APRS_PrepareBeacon(now, automatic))
         return false;
     const VfoState_t status = start(TX_APRS, NULL);
     if (status == VFO_STATE_NORMAL)
@@ -411,6 +411,11 @@ bool K10_TX_SendBeacon(void)
     K10_APRS_StopBeacon();
     RADIO_SetVfoState(status);
     return false;
+}
+
+bool K10_TX_SendBeacon(void)
+{
+    return send_beacon(SCHEDULER_GetTick10ms(), false);
 }
 
 bool K10_TX_PacketActive(void)
@@ -555,16 +560,20 @@ void K10_TX_Tick10ms(void)
         return;
     }
 #ifdef ENABLE_VOX
-    if (!K10_TX_VoxListening())
-        return;
-    if (!ptt.ready || GPIO_IsPttPressed() || !controls_available() || K10_RX_CarrierPresent()) {
-        vox.blocked = true;
-    } else if (now - vox.rise >= VOX_MIN_TICKS) {
-        const VfoState_t status = start(TX_VOX, NULL);
-        if (status != VFO_STATE_NORMAL) {
+    if (K10_TX_VoxListening()) {
+        if (!ptt.ready || GPIO_IsPttPressed() || !controls_available() || K10_RX_CarrierPresent()) {
             vox.blocked = true;
-            RADIO_SetVfoState(status);
+        } else if (now - vox.rise >= VOX_MIN_TICKS) {
+            const VfoState_t status = start(TX_VOX, NULL);
+            if (status != VFO_STATE_NORMAL) {
+                vox.blocked = true;
+                RADIO_SetVfoState(status);
+            }
         }
+        return;
     }
 #endif
+    if (ptt.ready && !GPIO_IsPttPressed() && gRxVfo == gTxVfo && !K10_RX_CarrierPresent() &&
+        controls_available() && K10_APRS_BeaconDue(now))
+        send_beacon(now, true);
 }

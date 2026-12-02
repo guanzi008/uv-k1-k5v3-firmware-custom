@@ -17,7 +17,7 @@ struct aprs_config {
     struct aprs_position fixed;
     uint16_t delay_ms;
     uint8_t source_ssid, destination_ssid, position_source;
-    bool mice, monitor;
+    bool mice, monitor, auto_valid;
     char symbol[2], source[7], destination[7], path[49], comment[49];
 };
 

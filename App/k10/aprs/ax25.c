@@ -51,6 +51,9 @@ bool aprs_load_config(struct aprs_config *c)
     c->source_ssid = raw[14] <= 15 ? raw[14] : 0;
     c->destination_ssid = raw[15] <= 15 ? raw[15] : 0;
     c->position_source = raw[5] <= 2 ? raw[5] : 1;
+    c->auto_valid = raw[5] <= 2 && raw[3] <= 60 && raw[0x24] <= 1 &&
+                    (raw[5] != 1 || ((raw[0x20] == 'N' || raw[0x20] == 'S') &&
+                                      (raw[0x21] == 'E' || raw[0x21] == 'W')));
     c->mice = raw[0x24] == 1;
     c->monitor = raw[8] != 0;
     c->delay_ms = raw[12] | ((unsigned)raw[13] << 8);

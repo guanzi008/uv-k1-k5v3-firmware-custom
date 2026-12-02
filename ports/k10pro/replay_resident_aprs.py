@@ -247,6 +247,34 @@ def verify_tx(elf):
     app.restored()
     print(f"Resident APRS TX: {len(expected)} AX.25/NRZI timer bits, presets, position sources and interruption passed")
 
+    nor = beacon_nor()
+    struct.pack_into("<H", nor, 0x1e022, 1)
+    nor[0x1e003] = 3
+    app = Beacon(elf, nor)
+    app.tick(100)
+    app.no_pa()
+    app.tick()
+    assert app.pa_enabled
+    app.ptt(True)
+    app.call("APP_Update")
+    app.restored()
+    app.ptt(False)
+    app.request()
+    assert not app.pa_enabled
+    app.tick(299)
+    assert not app.pa_enabled
+    app.tick()
+    assert app.pa_enabled
+    app.ptt(True)
+    app.call("APP_Update")
+    app.restored()
+
+    nor[0x1e024] = 2
+    app = Beacon(elf, nor)
+    app.tick(220)
+    app.no_pa()
+    print("Resident APRS beacon schedule: interval, shared guard time and invalid automatic settings passed")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

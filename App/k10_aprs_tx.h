@@ -5,7 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-bool K10_APRS_PrepareBeacon(void);
+bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic);
+bool K10_APRS_BeaconDue(uint32_t now);
 void K10_APRS_BeginBeacon(uint32_t now);
 bool K10_APRS_PollBeacon(uint32_t now);
 void K10_APRS_StopBeacon(void);

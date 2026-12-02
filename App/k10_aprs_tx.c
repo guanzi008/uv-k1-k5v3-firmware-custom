@@ -20,6 +20,12 @@ static uint32_t ramp_at;
 static bool speaker, was_clocked, companion_valid;
 static struct aprs_position companion;
 static struct {
+    uint32_t loaded_at, last_attempt, last_sent;
+    uint16_t period;
+    uint8_t gap;
+    bool loaded, sent;
+} schedule;
+static struct {
     uint32_t cr1, cr2, psc, arr, dier, priority;
 } timer;
 
@@ -54,12 +60,45 @@ static bool prepare_clock(void)
     return true;
 }
 
-bool K10_APRS_PrepareBeacon(void)
+static void load_schedule(uint32_t now)
+{
+    if (schedule.loaded && now - schedule.loaded_at < 100u)
+        return;
+    uint16_t period;
+    uint8_t gap;
+    PY25Q16_ReadBuffer(0x1e022u, &period, sizeof(period));
+    PY25Q16_ReadBuffer(0x1e003u, &gap, 1);
+    if (period > 7200)
+        period = 0;
+    if (!schedule.loaded || schedule.period != period)
+        schedule.last_attempt = now;
+    schedule.period = period;
+    schedule.gap = gap <= 60 ? gap : 0;
+    schedule.loaded = true;
+    schedule.loaded_at = now;
+}
+
+static bool gap_elapsed(uint32_t now)
+{
+    return !schedule.sent || now - schedule.last_sent >= 100u * schedule.gap;
+}
+
+bool K10_APRS_BeaconDue(uint32_t now)
+{
+    load_schedule(now);
+    if (!schedule.period || now - schedule.last_attempt < 100u * schedule.period || !gap_elapsed(now))
+        return false;
+    schedule.last_attempt = now;
+    return true;
+}
+
+bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic)
 {
     if (stage != IDLE)
         return false;
+    load_schedule(now);
     struct aprs_config config;
-    if (!aprs_load_config(&config))
+    if (!gap_elapsed(now) || !aprs_load_config(&config) || (automatic && !config.auto_valid))
         return false;
     struct aprs_position position = config.fixed;
     if (config.position_source == 0 && !K10_GNSS_AprsPosition(&position))
@@ -92,6 +131,8 @@ void K10_APRS_BeginBeacon(uint32_t now)
     BK4819_WriteRegister(BK4819_REG_47, 0x6342);
     BK4819_K10TxModulator(true);
     ramp_at = now;
+    schedule.sent = true;
+    schedule.last_sent = now;
     stage = RAMP;
 }
 
