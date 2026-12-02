@@ -49,8 +49,13 @@ class Transceiver(Receiver):
 
     def check_rf_write(self, reg, value):
         if reg == 0x30 and value == 0xc1fe:
-            assert self.registers[0x36] == 0 and not self.pa_enabled
             assert not self.registers[0x33] & 0x40
+            if self.pa_enabled:
+                assert self.registers[0x30] == 0xc3fa and self.registers[0x36] & 0x80
+            else:
+                assert self.registers[0x36] == 0
+        elif reg == 0x30 and value == 0xc3fa:
+            assert self.pa_enabled and self.registers[0x36] & 0x80 and self.registers[0x50] == 0xbb18
         elif reg == 0x33 and value & PA:
             assert not value & 0x40 and self.registers[0x30] == 0xc1fe and self.registers[0x36] == 0
         elif reg == 0x36 and value & 0xff80:
@@ -181,7 +186,7 @@ def test_interlocks(elf):
     assert app.function == RECEIVE and app.gate
 
     for address, value in [(INLINE_BANDS + 8 + VHF, 0), (CAL, 0xff), (BAND_POLICY, 0xff),
-                           (BAND_POLICY + 1, 8), (BAND_POLICY + 2, 0xff), (0x20118, 0), (0x14, 1),
+                           (BAND_POLICY + 1, 8), (BAND_POLICY + 2, 0xff), (0x20118, 0),
                            (0x0b, 0xff)]:
         nor = tx_fixture()
         if address == 0x20118:
@@ -333,6 +338,139 @@ def test_vox(elf):
     assert app.pa_enabled and app.registers[0x3f] != 0x30
 
 
+def set_signaling_times(nor):
+    struct.pack_into("<8H", nor, 0x13068, 30, 30, 30, 30, 30, 30, 30, 0)
+    struct.pack_into("<H", nor, 0x13042, 30)
+
+
+def register_words(app, start, register):
+    return [value for reg, value in app.rf_writes[start:] if reg == register]
+
+
+def test_transmit_signals(elf):
+    nor = tx_fixture()
+    nor[0x14] = 3
+    nor[0x13019:0x1301c] = b"\1\1\1"
+    nor[0x1302b] = 1
+    nor[0x13088:0x1308c] = b"1#5\0"
+    nor[0x130a8:0x130ab] = b"AB\0"
+    set_signaling_times(nor)
+    app = Transceiver(elf, nor)
+    app.press()
+    assert app.pa_enabled and app.gate
+    start = len(app.rf_writes)
+    app.tick(5)
+    assert not register_words(app, start, 0x71)
+    app.tick(19)
+    assert register_words(app, start, 0x71) == [7196, 9715, 7950]
+    assert register_words(app, start, 0x72) == [12482, 15249, 13793]
+    assert app.pa_enabled and not app.gate and app.registers[0x30] == 0xc1fe
+
+    app.key = 1
+    start = len(app.rf_writes)
+    app.tick(7)
+    assert not register_words(app, start, 0x71)
+    app.tick()
+    assert app.registers[0x30] == 0xc3fa and app.registers[0x71] == 7196
+    assert app.registers[0x72] == 12482 and app.gate
+    app.key = 19
+    app.tick(3)
+    assert app.registers[0x30] == 0xc1fe and not app.gate
+
+    app.ptt(False)
+    app.call("APP_Update")
+    assert app.pa_enabled
+    start = len(app.rf_writes)
+    app.tick(90)
+    assert register_words(app, start, 0x71) == [0x142a, 0x1c3b, 7196, 7950]
+    assert 0x046f in register_words(app, start, 0x07)
+    app.receive_restored()
+
+    nor = tx_fixture()
+    nor[0x13019] = 2
+    nor[0x1301d] = 1
+    app = Transceiver(elf, nor)
+    app.press()
+    app.tick(30)
+    assert app.registers[0x71] == 0x3c7e
+    app.tick(28)
+    assert 0x3269 in register_words(app, 0, 0x71)
+    assert app.registers[0x50] == 0x3b18 and not app.gate
+    app.ptt(False)
+    app.call("APP_Update")
+    start = len(app.rf_writes)
+    app.tick(30)
+    assert register_words(app, start, 0x5f) == [0xf1a2, 0x7446, 0x61a4, 0x7071, 0x4e8a, 0xe044, 0xea84]
+    app.receive_restored()
+
+    nor = tx_fixture()
+    nor[0x14], nor[0x3c] = 1, 1
+    nor[0x13052] = 0
+    nor[0x13098:0x1309d] = b"1112\0"
+    set_signaling_times(nor)
+    app = Transceiver(elf, nor)
+    app.press()
+    start = len(app.rf_writes)
+    app.tick(45)
+    three_tones = [round(hz * 10.32444) for hz in (741, 459, 741, 882)]
+    assert register_words(app, start, 0x71) == three_tones
+    assert not register_words(app, start, 0x72)
+    app.ptt(False)
+    app.tick()
+    app.receive_restored()
+
+    nor = tx_fixture()
+    nor[0x0b] = 2
+    struct.pack_into("<I", nor, 0x2c, 0o23)
+    nor[0x13019:0x1301c] = b"\0\1\1"
+    app = Transceiver(elf, nor)
+    app.press()
+    app.ptt(False)
+    app.call("APP_Update")
+    assert app.registers[0x52] == 0x828f and app.registers[0x51] == 0x8040
+    app.ptt(True)
+    app.call("APP_Update")
+    app.receive_restored()
+
+
+def test_auto_reply(elf):
+    def receive_call(app, number, five):
+        alphabet = "0123456789ABCDE" if five else "0123456789ABCD*#"
+        app.tick(5)
+        app.event(OPEN)
+        for letter in number + ("" if five else "*") + "456":
+            app.registers[0x0b] = alphabet.index(letter) << 8
+            app.event(0x800)
+        app.tick()
+        assert app.gate and not app.pa_enabled
+
+    for five, direct, connected in ((False, True, False), (True, True, False),
+                                    (False, False, False), (False, True, True)):
+        nor = tx_fixture()
+        nor[0x13], nor[0x3c] = 1, five
+        nor[0x1302c], nor[0x13040], nor[0x13052] = 2, ord("*"), 0
+        nor[0x13064:0x13066] = b"\x05\x05"
+        set_signaling_times(nor)
+        app = Transceiver(elf, nor)
+        receive_call(app, "123" if direct else "1A3", five)
+        before = len(app.rf_writes)
+        if connected:
+            app.set_value("cdc_acm_k10_open", 1)
+        app.event(CLOSE)
+        if not direct or connected:
+            app.no_pa()
+            continue
+        assert app.function == TX and app.pa_enabled and app.registers[0x50] == 0xbb18
+        app.tick(100)
+        app.receive_restored()
+        expected = [7196] * 3 + [9715] + [7196] * 5
+        if five:
+            expected = [round(hz * 10.32444) for hz in (741, 882, 1023, 2151, 459, 2151, 459, 2151)]
+        assert register_words(app, before, 0x71) == expected
+        pointer = app.call("K10_SIGNAL_Text")
+        assert bytes(app.cpu.mem_read(pointer, 4)) == b"456\0"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
@@ -342,4 +480,7 @@ if __name__ == "__main__":
     test_interlocks(args.elf)
     test_calibration(args.elf, args.nor)
     test_vox(args.elf)
+    test_transmit_signals(args.elf)
+    test_auto_reply(args.elf)
     print("Resident ARM TX: PTT and VOX, calibrated RF, interlock faults, timeout and receive restoration passed")
+    print("Resident ARM signaling TX: DTMF and five-tone IDs, held-key dialing, call/Roger/tail and selective-call reply passed")

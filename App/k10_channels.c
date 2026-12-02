@@ -364,6 +364,7 @@ bool K10_CHANNEL_Read(uint16_t channel, unsigned side, ChannelScanDisplayInfo_t 
 #ifdef K10PRO_TX
     const unsigned level = raw[0x10] <= K10_CHANNEL_MaxPower() ? raw[0x10] : 1;
     info->outputPower = K10_CHANNEL_PowerSetting(level);
+    info->dtmfPttIdTxMode = raw[0x14] <= PTT_ID_BOTH ? raw[0x14] : PTT_ID_OFF;
 #else
     info->outputPower = OUTPUT_POWER_LOW1;
 #endif
@@ -401,6 +402,7 @@ bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo)
     record[0x3c] = (vfo->StockSignaling & K10_SIGNAL_FIVE) != 0;
 #ifdef K10PRO_TX
     record[0x10] = K10_CHANNEL_PowerLevel(vfo->OUTPUT_POWER);
+    record[0x14] = vfo->DTMF_PTT_ID_TX_MODE <= PTT_ID_BOTH ? vfo->DTMF_PTT_ID_TX_MODE : PTT_ID_OFF;
 #endif
     record[0x12] = vfo->FrequencyReverse;
     record[0x15] = vfo->Modulation <= MODULATION_CW ? vfo->Modulation : MODULATION_FM;

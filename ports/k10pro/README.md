@@ -188,10 +188,11 @@ inhibit transmission.
 The driver reads back the PLL frequency word before enabling the PA. It
 programs the selected PA tier from the three calibration points, supports
 wide and narrow FM, split/reversed channels, and stock CTCSS and DCS, and
-mutes the microphone for CW. Raw PTT release removes PA bias before the
-next tune. Timeout, invalid register readback, low battery and loss of the
-control interlock also remove bias and restore the receiver. VOX uses the
-stock BK4829 thresholds with 200 ms qualification and a one-second hold.
+mutes the microphone for CW. Raw PTT release ends voice immediately and
+either removes PA bias or starts a configured, time-limited ending
+sequence. Timeout, invalid register readback, low battery and loss of the
+control interlock remove bias and restore the receiver. VOX uses the stock
+BK4829 thresholds with 200 ms qualification and a one-second hold.
 RF power, modulation and physical timing require bench measurements.
 [Stock voice and VOX](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/普通语音PTT.md)
 
@@ -208,6 +209,14 @@ channel also requires a matching destination and any configured CTCSS or
 DCS. Normal memory scanning uses its usual tone and dwell rules. A
 configured local ring follows the stock half-second interval and yields
 to receive audio and the keypad. [Stock selective calling](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/接收选呼.md)
+
+In `K10ProTx`, `PTT ID` selects beginning, ending or both IDs. The firmware
+reads the appropriate DTMF or five-tone code and duration fields. Holding
+keys while transmitting sends individual symbols. The configured call
+tone, tone or FSK Roger and CTCSS/DCS tail run in the 10 ms scheduler. With
+automatic reply configured, a matched direct call can send one reply
+after a valid carrier-close event. Replies use the same TX interlocks,
+and a PTT press or keypad input ends a reply. [Stock decode response](https://github.com/guanzi008/uv-k10pro-firmware/blob/3c71c1b/v7/docs/信令解码响应.md)
 
 ## Accessory and programming menus
 
@@ -250,8 +259,7 @@ stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 
-The whole product still has open work. This includes TX signaling,
-end tones, automatic call reply, APRS and FT8/Doppler applications,
+The whole product still has open work. This includes APRS and FT8/Doppler applications,
 full CPS configuration writes and F4HWN extension storage, full Chinese
 menus, and hardware validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent

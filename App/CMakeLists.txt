@@ -13,7 +13,7 @@ if(K10PRO_PORT)
 endif()
 
 if(K10PRO_TX)
-    target_sources(App INTERFACE k10_tx.c)
+    target_sources(App INTERFACE k10_tx.c k10_tx_signals.c)
 endif()
 
 target_sources(App INTERFACE

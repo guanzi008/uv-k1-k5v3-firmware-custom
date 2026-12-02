@@ -79,10 +79,11 @@ struct BK4819_K10TxProfile {
     uint32_t frequency;
     uint16_t pa;
     uint8_t mic_gain;
-    bool narrow, cw;
+    bool narrow, mic_muted;
 };
 bool     BK4819_K10TxStart(const struct BK4819_K10TxProfile *profile, bool (*interlock)(void));
 bool     BK4819_K10TxReady(const struct BK4819_K10TxProfile *profile);
+void     BK4819_K10TxModulator(bool tones);
 void     BK4819_K10TxStop(void);
 #endif
 uint16_t BK4819_ReadRegister(BK4819_REGISTER_t Register);

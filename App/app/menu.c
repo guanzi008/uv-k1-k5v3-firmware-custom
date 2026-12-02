@@ -466,6 +466,10 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
 
         case MENU_PTT_ID:
+#ifdef K10PRO_TX
+            *pMax = PTT_ID_BOTH;
+            break;
+#endif
             //*pMin = 0;
             *pMax = ARRAY_SIZE(gSubMenu_PTT_ID) - 1;
             break;

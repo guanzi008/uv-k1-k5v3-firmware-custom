@@ -4,10 +4,12 @@
 #include <string.h>
 
 #include "app/chFrScanner.h"
+#include "app/dtmf.h"
 #include "app/scanner.h"
 #include "audio.h"
 #include "board.h"
 #include "driver/gpio.h"
+#include "driver/keyboard.h"
 #include "driver/py25q16.h"
 #include "functions.h"
 #include "k10_audio.h"
@@ -15,6 +17,8 @@
 #include "k10_broadcast.h"
 #include "k10_channels.h"
 #include "k10_rx.h"
+#include "k10_signaling.h"
+#include "k10_tx_signals.h"
 #include "misc.h"
 #include "scheduler.h"
 #include "ui/ui.h"
@@ -29,9 +33,11 @@ enum {
     VOX_FALL = 0x20,
     VOX_MIN_TICKS = 20,
     VOX_HANG_TICKS = 100,
+    TX_END_LIMIT_TICKS = 3000,
+    TX_REPLY_LIMIT_TICKS = 2100,
 };
 
-enum source { TX_NONE, TX_PTT, TX_VOX };
+enum source { TX_NONE, TX_PTT, TX_VOX, TX_REPLY, TX_REPLY_WAIT, TX_END };
 
 static struct {
     bool raw, ready, pressed, used;
@@ -41,8 +47,9 @@ static struct {
 static struct {
     struct BK4819_K10TxProfile rf;
     enum source owner;
+    bool reply;
     uint16_t low_battery, high_battery;
-    uint32_t start, duration, next_battery;
+    uint32_t start, duration, next_battery, ending_at;
 } tx;
 
 #ifdef ENABLE_VOX
@@ -235,18 +242,19 @@ bool K10_TX_VoxListening(void)
 }
 #endif
 
-static VfoState_t start(enum source owner)
+static VfoState_t start(enum source owner, const char *dial)
 {
     if (K10_TX_Active() || !controls_available() || !K10_RX_Ready())
         return VFO_STATE_TX_DISABLE;
 
     const VFO_Info_t *vfo = gTxVfo;
     const bool cw = vfo->Modulation == MODULATION_CW;
+    const bool reply = owner == TX_REPLY;
     if (vfo->Modulation != MODULATION_FM && (!cw || owner != TX_PTT))
         return VFO_STATE_TX_DISABLE;
     const bool carrier = K10_RX_CarrierPresent();
     if ((vfo->BUSY_CHANNEL_LOCK && (carrier || gRxVfo != vfo)) ||
-        (carrier && (owner == TX_VOX || gRxVfo != vfo)))
+        (carrier && (owner != TX_PTT || gRxVfo != vfo)))
         return VFO_STATE_BUSY;
 
     uint8_t raw[K10_CHANNEL_RECORD_BYTES];
@@ -257,7 +265,10 @@ static VfoState_t start(enum source owner)
     if (IS_MR_CHANNEL(vfo->CHANNEL_SAVE) && stored_frequency != vfo->freq_config_RX.Frequency)
         return VFO_STATE_TX_DISABLE;
 
-    struct BK4819_K10TxProfile rf = {.narrow = vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW, .cw = cw};
+    struct BK4819_K10TxProfile rf = {
+        .narrow = vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW,
+        .mic_muted = cw || reply,
+    };
     uint32_t lower, upper;
     if (!output_frequency(vfo, &rf.frequency) || TX_freq_check(rf.frequency) ||
         !K10_CHANNEL_TxLimits(rf.frequency, &lower, &upper))
@@ -271,8 +282,7 @@ static VfoState_t start(enum source owner)
     const uint8_t tone_slot = vfo->FrequencyReverse ? 0x0a : 0x0b;
     uint32_t stored_tone;
     memcpy(&stored_tone, raw + (vfo->FrequencyReverse ? 0x28 : 0x2c), sizeof(stored_tone));
-    if (!cw && ((raw[tone_slot] && !K10_CHANNEL_StockTone(raw[tone_slot], stored_tone)) ||
-                (raw[0x14] && raw[0x14] <= 3)))
+    if (!cw && raw[tone_slot] && !K10_CHANNEL_StockTone(raw[tone_slot], stored_tone))
         return VFO_STATE_TX_DISABLE;
 
     uint16_t battery[6];
@@ -292,6 +302,8 @@ static VfoState_t start(enum source owner)
     if (rf.mic_gain > 31)
         rf.mic_gain = 15;
     tx.duration = 6000u * (setting[2] <= 10 ? setting[2] : 1);
+    if (reply && (!tx.duration || tx.duration > TX_REPLY_LIMIT_TICKS))
+        tx.duration = TX_REPLY_LIMIT_TICKS;
     uint8_t scrambler = 0;
     if (!cw && raw[0x0f] && raw[0x0f] <= 10) {
         uint8_t policy;
@@ -299,7 +311,10 @@ static VfoState_t start(enum source owner)
         if (policy)
             scrambler = raw[0x0f];
     }
+    K10_TXSignals_Prepare((vfo->StockSignaling & K10_SIGNAL_FIVE) != 0, vfo->DTMF_PTT_ID_TX_MODE, scrambler,
+                         cw, tone, rf.frequency != vfo->pRX->Frequency, owner == TX_PTT, reply, dial);
 
+    tx.reply = reply;
     tx.owner = owner;
     if (!still_requested()) {
         tx.owner = TX_NONE;
@@ -311,11 +326,6 @@ static VfoState_t start(enum source owner)
     if (!BK4819_K10TxStart(&rf, still_requested))
         goto restore;
     set_tone(tone);
-    if (scrambler) {
-        BK4819_WriteRegister(BK4819_REG_31, BK4819_ReadRegister(BK4819_REG_31) | 2u);
-        BK4819_WriteRegister(BK4819_REG_71, 0x68dcu + 1032u * (scrambler - 1u));
-        BK4819_WriteRegister(BK4819_REG_2B, BK4819_ReadRegister(BK4819_REG_2B) | 1u);
-    }
 
 #ifdef ENABLE_VOX
     if (owner == TX_VOX) {
@@ -331,6 +341,7 @@ static VfoState_t start(enum source owner)
     tx.rf = rf;
     tx.start = SCHEDULER_GetTick10ms();
     tx.next_battery = tx.start + BATTERY_RECHECK_TICKS;
+    K10_TXSignals_Begin(tx.start);
     gTxTimerCountdown_500ms = tx.duration / 50u;
     gTxTimeoutReached = false;
     gCurrentVfo = gTxVfo;
@@ -342,6 +353,7 @@ static VfoState_t start(enum source owner)
 restore:
     K10_TX_Shutdown();
     RADIO_SetupRegisters(true);
+    K10_SIGNAL_KeepCall(false);
     return VFO_STATE_TX_DISABLE;
 }
 
@@ -350,7 +362,9 @@ void K10_TX_StartPtt(void)
     if (!ptt.pressed || ptt.used)
         return;
     ptt.used = true;
-    const VfoState_t status = start(TX_PTT);
+    const char *dial = gDTMF_ReplyState == DTMF_REPLY_ANI ? gDTMF_String : NULL;
+    gDTMF_ReplyState = DTMF_REPLY_NONE;
+    const VfoState_t status = start(TX_PTT, dial);
     if (status != VFO_STATE_NORMAL)
         RADIO_SetVfoState(status);
 }
@@ -365,6 +379,7 @@ void K10_TX_Shutdown(void)
     if (!K10_TX_Active())
         return;
     BK4819_K10TxStop();
+    K10_TXSignals_Stop();
     tx.owner = TX_NONE;
     gTxTimerCountdown_500ms = 0;
     gTxTimeoutReached = false;
@@ -379,8 +394,19 @@ static void finish(VfoState_t status)
     K10_TX_Shutdown();
     RADIO_SelectVfos();
     RADIO_SetupRegisters(true);
+    K10_SIGNAL_KeepCall(false);
     RADIO_SetVfoState(status);
     gUpdateStatus = true;
+}
+
+static void end_transmission(uint32_t now)
+{
+    if (!K10_TXSignals_End(now)) {
+        finish(VFO_STATE_NORMAL);
+        return;
+    }
+    tx.ending_at = now;
+    tx.owner = TX_END;
 }
 
 void K10_TX_Stop(void)
@@ -393,10 +419,17 @@ void K10_TX_Service(void)
 {
     if (!K10_TX_Active())
         return;
-    if (!still_requested())
-        finish(controls_available() ? VFO_STATE_NORMAL : VFO_STATE_TX_DISABLE);
-    else if (tx.duration && SCHEDULER_GetTick10ms() - tx.start >= tx.duration)
+    const uint32_t now = SCHEDULER_GetTick10ms();
+    if (!controls_available()) {
+        finish(VFO_STATE_TX_DISABLE);
+    } else if ((tx.duration && now - tx.start >= tx.duration) ||
+               (tx.owner == TX_END && now - tx.ending_at >= TX_END_LIMIT_TICKS)) {
         finish(VFO_STATE_TIMEOUT);
+    } else if (tx.owner == TX_PTT && !GPIO_IsPttPressed()) {
+        end_transmission(now);
+    } else if (tx.owner != TX_PTT && GPIO_IsPttPressed()) {
+        finish(VFO_STATE_NORMAL);
+    }
 }
 
 void K10_TX_Tick10ms(void)
@@ -415,6 +448,21 @@ void K10_TX_Tick10ms(void)
             }
             tx.next_battery = now + BATTERY_RECHECK_TICKS;
         }
+        if (!K10_TXSignals_Poll(now, tx.owner == TX_PTT)) {
+            finish(VFO_STATE_NORMAL);
+            return;
+        }
+        if (tx.reply && KEYBOARD_Poll() != KEY_INVALID) {
+            K10_SIGNAL_DismissRing();
+            finish(VFO_STATE_NORMAL);
+            return;
+        }
+        if (tx.owner == TX_REPLY && K10_TXSignals_Voice()) {
+            tx.owner = TX_REPLY_WAIT;
+            tx.ending_at = now;
+        } else if (tx.owner == TX_REPLY_WAIT && now - tx.ending_at >= 20u) {
+            end_transmission(now);
+        }
 #ifdef ENABLE_VOX
         if (tx.owner == TX_VOX) {
             const uint16_t status = BK4819_ReadRegister(BK4819_REG_0C);
@@ -431,12 +479,24 @@ void K10_TX_Tick10ms(void)
                 }
                 K10_TX_VoxEvents(events);
             }
-            if (vox.open && now - vox.rise >= VOX_MIN_TICKS)
+            if (!K10_TXSignals_Voice() || (vox.open && now - vox.rise >= VOX_MIN_TICKS))
                 vox.last_voice = now;
             if (!vox.open && now - vox.last_voice >= VOX_HANG_TICKS)
-                finish(VFO_STATE_NORMAL);
+                end_transmission(now);
         }
 #endif
+        return;
+    }
+    char reply[15];
+    if (K10_SIGNAL_TakeReply(reply) && ptt.ready && !GPIO_IsPttPressed() && gRxVfo == gTxVfo &&
+        !K10_RX_CarrierPresent()
+#ifdef ENABLE_VOX
+        && !K10_TX_VoxListening()
+#endif
+    ) {
+        K10_SIGNAL_KeepCall(true);
+        if (start(TX_REPLY, reply) != VFO_STATE_NORMAL)
+            K10_SIGNAL_KeepCall(false);
         return;
     }
 #ifdef ENABLE_VOX
@@ -445,7 +505,7 @@ void K10_TX_Tick10ms(void)
     if (!ptt.ready || GPIO_IsPttPressed() || !controls_available() || K10_RX_CarrierPresent()) {
         vox.blocked = true;
     } else if (now - vox.rise >= VOX_MIN_TICKS) {
-        const VfoState_t status = start(TX_VOX);
+        const VfoState_t status = start(TX_VOX, NULL);
         if (status != VFO_STATE_NORMAL) {
             vox.blocked = true;
             RADIO_SetVfoState(status);

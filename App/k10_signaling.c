@@ -50,7 +50,13 @@ static struct {
     char digits[SYMBOL_CAPACITY + 1], caller[9];
     uint8_t length, hold, response, ring;
     uint32_t digit_at, closed_at;
+#ifdef K10PRO_TX
+    bool reply_pending, reply_ready;
+#endif
 } signal;
+#ifdef K10PRO_TX
+static bool keep_call;
+#endif
 
 static uint8_t five_coefficient(uint16_t hz)
 {
@@ -71,7 +77,7 @@ static bool special(char c, bool five)
     return (c >= 'A' && c <= (five ? 'E' : 'D')) || (!five && (c == '*' || c == '#'));
 }
 
-static const uint16_t *five_frequencies(uint16_t custom[15])
+const uint16_t *K10_SIGNAL_FiveFrequencies(uint16_t custom[15])
 {
     uint8_t profile;
     PY25Q16_ReadBuffer(0x13052u, &profile, 1);
@@ -89,6 +95,15 @@ static const uint16_t *five_frequencies(uint16_t custom[15])
 
 void K10_SIGNAL_Stop(void)
 {
+#ifdef K10PRO_TX
+    if (keep_call) {
+        signal.mode = K10_SIGNAL_OFF;
+        signal.length = signal.last = 0;
+        signal.digits[0] = 0;
+        signal.changed = signal.reply_pending = signal.reply_ready = false;
+        return;
+    }
+#endif
     if (signal.digits[0] || signal.caller[0])
         gUpdateDisplay = true;
     memset(&signal, 0, sizeof(signal));
@@ -129,7 +144,7 @@ uint16_t K10_SIGNAL_Configure(const VFO_Info_t *vfo)
 
     if (five) {
         uint16_t custom[15];
-        const uint16_t *frequency = five_frequencies(custom);
+        const uint16_t *frequency = K10_SIGNAL_FiveFrequencies(custom);
         for (unsigned i = 0; i < 15; ++i)
             BK4819_WriteRegister(BK4819_REG_09, (i << 12) | five_coefficient(frequency[i]));
         BK4819_WriteRegister(BK4819_REG_21, 0x06fd);
@@ -211,6 +226,9 @@ static void match_call(void)
 
     signal.matched = true;
     signal.ring = signal.response & 1u ? 20 : 0;
+#ifdef K10PRO_TX
+    signal.reply_pending = (signal.response & 2u) && !memcmp(selected, signal.local, 3);
+#endif
     identify_caller(five, selected + needed - 3u);
     gUpdateDisplay = true;
 }
@@ -269,3 +287,28 @@ const char *K10_SIGNAL_Prefix(void)
         return "CALL ";
     return signal.mode == K10_SIGNAL_5TONE ? "5T " : "DTMF ";
 }
+
+#ifdef K10PRO_TX
+void K10_SIGNAL_CarrierClosed(void)
+{
+    signal.reply_ready = signal.reply_pending;
+}
+
+bool K10_SIGNAL_TakeReply(char text[15])
+{
+    if (!signal.reply_ready)
+        return false;
+    signal.reply_pending = signal.reply_ready = false;
+    memcpy(text, signal.local, 3);
+    unsigned end = 3;
+    if (signal.mode == K10_SIGNAL_DTMF && signal.delimiter)
+        text[end++] = signal.delimiter;
+    memcpy(text + end, "AAAAA", 6);
+    return true;
+}
+
+void K10_SIGNAL_KeepCall(bool keep)
+{
+    keep_call = keep;
+}
+#endif

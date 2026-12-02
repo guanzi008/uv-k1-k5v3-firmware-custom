@@ -370,6 +370,10 @@ static void receive_events(uint16_t status, uint16_t events, bool listening)
     if (events & CARRIER_OPEN)
         rx.carrier = true;
     if ((events & CARRIER_CLOSE) && !(status & CARRIER_ACTIVE)) {
+#ifdef K10PRO_TX
+        if (rx.carrier)
+            K10_SIGNAL_CarrierClosed();
+#endif
         close_carrier();
     } else if (rx.tone_match) {
         rx.tone_ticks = 0;

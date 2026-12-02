@@ -14,5 +14,11 @@ void K10_SIGNAL_Ring500ms(void);
 void K10_SIGNAL_DismissRing(void);
 const char *K10_SIGNAL_Text(void);
 const char *K10_SIGNAL_Prefix(void);
+const uint16_t *K10_SIGNAL_FiveFrequencies(uint16_t custom[15]);
+#ifdef K10PRO_TX
+void K10_SIGNAL_CarrierClosed(void);
+bool K10_SIGNAL_TakeReply(char text[15]);
+void K10_SIGNAL_KeepCall(bool keep);
+#endif
 
 #endif

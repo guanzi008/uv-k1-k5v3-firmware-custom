@@ -52,7 +52,8 @@ class Receiver(Resident):
         for name in ("SYSTEM_DelayMs", "BACKLIGHT_Update", "GUI_DisplayScreen", "UI_DisplayStatus",
                      "UART_IsCommandAvailable"):
             self.ignore(name)
-        self.ignore("KEYBOARD_Poll", 19)  # KEY_INVALID.
+        self.key = 19  # KEY_INVALID.
+        self.ignore("KEYBOARD_Poll", lambda: self.key)
         self.call("BK4819_Init")
         self.defaults()
         self.call("RADIO_ConfigureChannel", 0, RELOAD)
@@ -66,7 +67,7 @@ class Receiver(Resident):
         address = self.symbols[name][0] & ~1
 
         def stub(cpu, _address, _size, _context):
-            cpu.reg_write(UC_ARM_REG_R0, result)
+            cpu.reg_write(UC_ARM_REG_R0, result() if callable(result) else result)
             cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
         self.cpu.hook_add(UC_HOOK_CODE, stub, begin=address, end=address)

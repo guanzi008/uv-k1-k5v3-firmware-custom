@@ -416,10 +416,23 @@ bool BK4819_K10TxReady(const struct BK4819_K10TxProfile *profile)
 {
     return BK4819_ReadRegister(BK4819_REG_33) == gBK4819_GpioOutState &&
            (gBK4819_GpioOutState & K10_PA_ENABLE) &&
-           BK4819_ReadRegister(BK4819_REG_30) == 0xc1fe &&
+           (reg_30_cache == 0xc1fe || reg_30_cache == 0xc3fa) &&
+           BK4819_ReadRegister(BK4819_REG_30) == reg_30_cache &&
            BK4819_ReadRegister(BK4819_REG_36) == profile->pa &&
            BK4819_ReadRegister(BK4819_REG_38) == (uint16_t)profile->frequency &&
            BK4819_ReadRegister(BK4819_REG_39) == profile->frequency >> 16;
+}
+
+void BK4819_K10TxModulator(bool tones)
+{
+    if (!gBK4819Present || !(gBK4819_GpioOutState & K10_PA_ENABLE) ||
+        (reg_30_cache != 0xc1fe && reg_30_cache != 0xc3fa))
+        return;
+    const uint16_t value = tones ? 0xc3fa : 0xc1fe;
+    if (value != reg_30_cache) {
+        send_register(BK4819_REG_30, value);
+        reg_30_cache = value;
+    }
 }
 
 bool BK4819_K10TxStart(const struct BK4819_K10TxProfile *profile, bool (*interlock)(void))
@@ -436,7 +449,7 @@ bool BK4819_K10TxStart(const struct BK4819_K10TxProfile *profile, bool (*interlo
         goto fail;
     BK4819_WriteRegister(BK4819_REG_47, 0x6042);
     BK4819_WriteRegister(BK4819_REG_7E, 0x303e);
-    BK4819_WriteRegister(BK4819_REG_50, profile->cw ? 0xbb18 : 0x3b18);
+    BK4819_WriteRegister(BK4819_REG_50, profile->mic_muted ? 0xbb18 : 0x3b18);
     BK4819_WriteRegister(BK4819_REG_36, 0);
     BK4819_WriteRegister(BK4819_REG_52, 0x028f);
     BK4819_WriteRegister(BK4819_REG_37, 0x9d1f);
