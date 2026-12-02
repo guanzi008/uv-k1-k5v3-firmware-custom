@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Build and replay the resident K10 Pro firmware in a disposable directory."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+PORT = Path(__file__).resolve().parent
+ROOT = PORT.parents[1]
+ARCHIVE = ROOT.parents[1]
+RESEARCH = ROOT.parent / "uv-k10pro-firmware"
+STOCK = ARCHIVE / "display-8.01.49/v6-full-fonts/source/inputs/K10PRO_CHI_v8.01.49_publish.bin"
+BACKUP = ARCHIVE / "uv-k10pro-backup-r54vddNR/外置NOR"
+NOR = BACKUP / "NOR-UART-4MiB-2026-12-01/NOR-0x000000-0x3FFFFF.bin"
+USB_NOR = BACKUP / "NOR-USB-0x000000-0x1FEFFF-2026-11-28.bin"
+V6_FONT = ARCHIVE / "display-8.01.49/v6-full-fonts/K10PRO_CHI_8.01.49_full_fonts.zip"
+
+
+def existing(path):
+    return path if path.is_file() else None
+
+
+def run(args):
+    checks = {}
+    inputs = {"stock": bool(args.stock), "nor": bool(args.nor), "v7_reference": args.reference}
+
+    def run_step(name, command, *, cwd=ROOT):
+        result = subprocess.run([str(item) for item in command], cwd=cwd, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        if result.returncode:
+            checks[name] = {"status": "failed", "exit": result.returncode}
+            print(f"{name}: failed", file=sys.stderr, flush=True)
+            print("\n".join(result.stdout.splitlines()[-25:]), file=sys.stderr)
+            return False
+        checks[name] = {"status": "passed"}
+        for region, value in re.findall(r"(?m)^\s*(RAM|FLASH):\s*(\d+) B\s", result.stdout):
+            checks[name][region] = int(value)
+        print(f"{name}: passed", flush=True)
+        return True
+
+    def replay(script, stage, *values):
+        executable = stage / "f4hwn.k10pro.elf"
+        command = [sys.executable, "-B", PORT / f"replay_resident{script}.py", executable, *values]
+        return run_step(f"arm_{script.lstrip('_') or 'startup'}", command)
+
+    with tempfile.TemporaryDirectory(prefix="k10pro-mainline-", dir="/tmp") as work:
+        out = Path(work)
+        target, replay_build, legacy = (out / sub for sub in ("k10", "replay", "fusion"))
+        target_ready = run_step("configure_k10", ["cmake", "--preset", "K10Pro", "-B", target])
+        target_ready = target_ready and run_step("build_k10", ["cmake", "--build", target, "-j", args.jobs])
+        replay_ready = run_step("configure_replay", ["cmake", "--preset", "K10Pro", "-DENABLE_LTO=OFF", "-B", replay_build])
+        replay_ready = replay_ready and run_step("build_replay", ["cmake", "--build", replay_build, "-j", args.jobs])
+        if run_step("configure_fusion", ["cmake", "--preset", "Fusion", "-DK10PRO_ALLOW_LEGACY_BUILD=ON", "-B", legacy]):
+            run_step("build_fusion", ["cmake", "--build", legacy, "-j", args.jobs])
+
+        nor_arg = ["--nor", args.nor] if args.nor else []
+        stock_arg = ["--stock", args.stock, "--research", args.research] if args.stock else []
+        run_step("host_and_p1", ["make", "-C", PORT, "test", "verify", f"BUILD={out / 'p1'}", "KEYPAD=1", "RF_PROBE=1",
+                                 f"PYTHON={sys.executable}", *([f"NOR={args.nor}"] if args.nor else [])])
+        if target_ready:
+            run_step("image", [sys.executable, "-B", PORT / "research/tools/verify_image.py", target / "f4hwn.k10pro.bin"])
+            adc_arg = ["--adc-elf", replay_build / "f4hwn.k10pro.elf"] if replay_ready else []
+            replay("", target, *adc_arg)
+            replay("_scan", target, *nor_arg)
+        if replay_ready:
+            replay("_rx", replay_build, *stock_arg, *(nor_arg if args.stock else []))
+            replay("_gnss", replay_build)
+            replay("_font", replay_build)
+            replay("_cps", replay_build)
+            replay("_bluetooth", replay_build)
+            replay("_memory", replay_build)
+            replay("_broadcast", replay_build, *nor_arg)
+            replay("_audio", replay_build)
+
+        if args.reference:
+            for frontend, bk1080 in (("si4732", 0), ("bk1080", 1)):
+                command = ["make", "-C", args.research / "v7", "-j", args.jobs, "test", "verify", "compare-stock",
+                           f"BUILD={out / frontend}", f"BK1080={bk1080}", f"PYTHON={sys.executable}",
+                           f"STOCK={args.stock}", f"NOR={args.reference_nor}"]
+                if args.v6_fonts:
+                    command.append(f"V6_FONTS={args.v6_fonts}")
+                run_step(f"v7_stock_{frontend}", command)
+
+    data = {"inputs": inputs, "checks": checks}
+    if args.report:
+        args.report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    totals = sum(case["status"] == "passed" for case in checks.values())
+    print(f"{totals}/{len(checks)} verification steps passed")
+    return totals != len(checks)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stock", type=Path, default=existing(STOCK))
+    parser.add_argument("--nor", type=Path, default=existing(NOR))
+    parser.add_argument("--research", type=Path, default=RESEARCH)
+    parser.add_argument("--reference", action="store_true", help="Also run the v7 stock suite for both broadcast frontends")
+    parser.add_argument("--reference-nor", type=Path, default=existing(USB_NOR))
+    parser.add_argument("--v6-fonts", type=Path, default=existing(V6_FONT))
+    parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--report", type=Path)
+    options = parser.parse_args()
+    for field in ("stock", "nor", "research", "reference_nor", "v6_fonts", "report"):
+        value = getattr(options, field)
+        if value is not None:
+            setattr(options, field, value.resolve())
+    if options.jobs < 1:
+        parser.error("--jobs must be positive")
+    if options.reference and not (options.stock and options.reference_nor):
+        parser.error("--reference requires --stock and --reference-nor")
+    sys.exit(run(options))

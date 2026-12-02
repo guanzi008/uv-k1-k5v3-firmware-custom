@@ -1,0 +1,93 @@
+{
+  "date": "2026-12-02",
+  "firmware": "F4HWN K10Pro",
+  "tested_source": "e6da5270",
+  "toolchain": "Arm GNU 14.2.Rel1",
+  "stock_application_sha256": "5f548e8be22ae5547e542a571dc3acfb164f77772abc9222db34072bcdec42d3",
+  "nor_sha256": "ec64ba4d721d9cb14a0fbc5185ca587a15c833d4fe4d89fb00a49fa77fe90dfd",
+  "f4hwn": {
+    "inputs": {
+      "stock": true,
+      "nor": true,
+      "v7_reference": false
+    },
+    "checks": {
+      "configure_k10": {
+        "status": "passed"
+      },
+      "build_k10": {
+        "status": "passed",
+        "RAM": 8000,
+        "FLASH": 98116
+      },
+      "configure_replay": {
+        "status": "passed"
+      },
+      "build_replay": {
+        "status": "passed",
+        "RAM": 8064,
+        "FLASH": 102428
+      },
+      "configure_fusion": {
+        "status": "passed"
+      },
+      "build_fusion": {
+        "status": "passed",
+        "RAM": 12528,
+        "FLASH": 107340
+      },
+      "host_and_p1": {
+        "status": "passed"
+      },
+      "image": {
+        "status": "passed"
+      },
+      "arm_startup": {
+        "status": "passed"
+      },
+      "arm_scan": {
+        "status": "passed"
+      },
+      "arm_rx": {
+        "status": "passed"
+      },
+      "arm_gnss": {
+        "status": "passed"
+      },
+      "arm_font": {
+        "status": "passed"
+      },
+      "arm_cps": {
+        "status": "passed"
+      },
+      "arm_bluetooth": {
+        "status": "passed"
+      },
+      "arm_memory": {
+        "status": "passed"
+      },
+      "arm_broadcast": {
+        "status": "passed"
+      },
+      "arm_audio": {
+        "status": "passed"
+      }
+    }
+  },
+  "vectors": {
+    "squelch": 192,
+    "receive_profiles": 9,
+    "cw_pitch": 9,
+    "nor_full_or_torn_faults": 148,
+    "si4732_original_ssb_packets": 1979,
+    "gnss_first_gsv_command_bytes": 28
+  },
+  "v7_reference": {
+    "source": "3c71c1b",
+    "target": "test verify compare-stock",
+    "si4732": "passed",
+    "bk1080": "passed",
+    "scope": "Independent stock instruction and v7 hardware models"
+  },
+  "environment": "Host and ARM simulation"
+}

@@ -1,8 +1,9 @@
 # UV-K10 Pro / K8 — F4HWN firmware port
 
-**Development snapshot. Do not flash.** The resident channel reader and BK4829
-receive path have passed offline replay. RF reception, the loudspeaker path,
-USB/CPS and recovery still require validation on a radio.
+**Development snapshot. Do not flash.** This branch has a resident simulation
+suite for the radio, panel and data paths listed below. RF, analog audio,
+USB enumeration, BLE pairing and power-loss recovery still require hardware
+measurements.
 
 ## Mainline
 
@@ -30,16 +31,16 @@ and physical tests are recorded here.
 | RGB backlight | PB6/TIM1_CH3, PA15/TIM2_CH1, PB5/TIM3_CH2 | PWM code present; colour/current budget unverified |
 | Matrix keypad and PTT | Rows PF8/PB4/PB3/PA14, columns PB15..PB12/PA8, PTT PC13 | Resident scan path present; core and dedicated keys mapped, hardware unverified |
 | Power switch | PB7 held-on/off sense, OFF requests reset through the boot contract | Code present; cold-start test pending |
-| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS, writes disabled | The independent P1 diagnostic also checks JEDEC ID |
-| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Resident read-only path replayed |
+| External NOR 25Q32 | SPI2 PA0/PA1/PA2 with PA3 CS; JEDEC-gated channel transactions | Verified in the NOR model with full and interrupted mutations |
+| Channel/VFO storage | 999 x 64 B records, VFO at `0x10000`, attributes at `0x11000`, bookmarks at `0x15000` | Startup side, VFO readback and channel save/rename/delete replayed |
 | Scan lists | 32 groups at `0x16000`, 48 member slots and two priorities per group | F4HWN panel selection and scan order replayed |
-| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles and NOR squelch calibration | RX and PA6 replayed. TX hardware controls are inhibited |
+| Main RF BK4829 | PF5 SCK, PF6 bidirectional SDA, PF9 CS; stock receive profiles, tones, tail mute and NOR calibration | RX, local DAC alerts and PA6 replayed. Voice TX remains pending |
 | FM tuner BK1080 | PB8/PB9 software I2C, address `0x80`, ID `0x1080`; stock init/frequency sequence and BK4829 REG33 path | Code present; bus and analogue path unverified |
-| Si4732 | PB8/PB9 software I2C, address `0x11`; driver retained but not started | Coexistence with BK1080 unresolved |
-| Audio ADC / LM4898 | PB0/ADC_IN8 battery conversion, PB1/ADC_IN9 analog input, PA6 audio gate | ADC pins and PA6 switching replayed. Audio DMA and amplifier wiring pending |
-| GNSS ATGM336H-5N31 | Stock USART1 NMEA and first-GSV configuration replayed | F4HWN driver and board checks pending |
-| USB / PHY6235SC | PY32 native USB CDC. Stock Bluetooth module uses USART3, PB10/PB11 AF4, 115200, DMA1 channel 6 | F4HWN CPS and physical module wiring pending |
-| Chinese resources / full font | Existing F4HWN asset machinery and the owner's stock Chinese resource evidence | No K10 Chinese UI integration yet |
+| Si4732 | Shared PB8/PB9 bus, address `0x11`. FM, LW/MW/SW AM, LSB/USB and BFO available from F4HWN menus | Tuning and all 1,979 stock patch packets replayed. Antenna/audio routing and presets pending |
+| Audio ADC / LM4898 | PB0/ADC_IN8 battery, PB1/ADC_IN9 sampled at 8 kHz on TIM15/DMA1, PA6 audio gate | DMA halves, overrun and PB0 restore replayed. Physical audio and decoders pending |
+| GNSS ATGM336H-5N31 | GPS menu and background USART1 NMEA, with first-GSV command | UART ownership, fix, expiry and pin restore replayed |
+| USB / PHY6235SC | Native CDC and USART3 PB10/PB11 AF4, 115200, DMA1 channel 6; K8 public table reads and channel writes | Both transports replayed. Pairing, full CPS writes and protected workflows pending |
+| Chinese resources | F4HWN renders channel and list names from the stock or v6 GB2312 atlas | Tall/compact layout and erased glyphs replayed. Full menu localization pending |
 
 **CS6150XC does not exist as a separate device.** It was a misread silkscreen
 marking beside the BK4829. Do not add a CS6150XC driver, GPIO map or reverse
@@ -49,8 +50,9 @@ engineering work item.
 
 - TX is forcibly disabled. BK4829 receive tuning and calibration use K10
   profiles reviewed against the stock instructions.
-- The external NOR is read-only. Do not run the legacy F4HWN initializer,
-  channel writer, flash allocator, overlay updater or settings writer on K10.
+- K10 channel writes use a bounded journal and explicit K8/panel operations.
+  The legacy F4HWN initializer, generic writer and overlay allocator remain
+  outside this path.
 - `0xA000` is not a safe settings area on K10; it overlaps stock channel data.
 - The emitted ELF/BIN is a development image, not an official CPS/update
   container, and has no validated recovery path from this branch.
@@ -84,7 +86,7 @@ distributed.
 | NOR | 25Q16, 2 MiB | 25Q32, 4 MiB owner report; SPI2 PA0/1/2 + PA3 CS, exact JEDEC check |
 | ADC | PA4 overlay audio | PB1/ADC_IN9 AFSK; PB0 battery; analog routing unresolved |
 | UART | PA9/10 AF1 | USART1 same; USART3 PB10/11 AF4 115200 |
-| USB | PID FFFF | CDC 36B7:0001; protocol not yet implemented |
+| USB | PID FFFF | CDC 36B7:0001, native K8 handshake, public reads and channel writes |
 
 The upstream board initializes PC13 as flashlight output; K10 PC13 is PTT input. Upstream settings at 0xA000 overlap K10 ordinary channels. Upstream overlay slots 0x102000 onward are not proven free. Do not run the legacy initializer, flash allocator, updater or overlay loader on K10.
 
@@ -108,14 +110,14 @@ F4HWN restores the current CH/VFO and mode bookmarks for both sides, reads
 stock records in 10 Hz units, and uses the independent attribute table to
 skip deleted slots. Invalid frequency records are skipped in memory mode.
 An unreadable VFO gets a band default. The reader maps all 13 stock step sizes
-and the CTCSS/DCS values available in F4HWN. The resident ASCII font displays
-each GB2312 character as a question mark. Stored SSB and CW both use the
-existing USB display mode until K10 demodulation is supported.
+and stock CTCSS/DCS values. The F4HWN panel uses the stock or v6 GB2312
+atlas for names. SSB and CW have separate labels, and CW applies the stock
+receive pitch offset.
 
-Channel changes and calibration fallbacks stay in RAM. The stock VFO area
-overlaps legacy F4HWN calibration addresses, so K10 skips those reads and
-keeps TX locked. The startup side and forced-memory settings remain to be
-imported.
+VFO edits and calibration fallbacks stay in RAM. Startup restores the
+active side and observes forced-memory mode from the stock fields. The
+stock VFO area overlaps legacy F4HWN calibration addresses, so K10 uses its
+own receive calibration.
 
 Memory validity and VFO selection also apply the stock receive-enable flags
 when `0x19008` enables custom bands. The loader uses the selected group if
@@ -168,9 +170,54 @@ The F4HWN receive state machine controls PA6 when the carrier and applicable
 CTCSS or DCS are qualified. The same rule applies before scanner dwell
 opens audio. Retuning closes PA6 and drains old events. An empty event
 latch retries after 180 ms in the scheduler, and simplex tone loss keeps
-the audio gate open for up to 100 ticks. The K10 receiver currently uses
-the F4HWN CTCSS and DCS tables. Custom stock tones, direct DCS codewords,
-tail muting and local alerts remain follow-up work. [Stock squelch](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通接收静噪.md) · [Stock RX tones](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/接收亚音.md)
+the audio gate open for up to 100 ticks. Custom CTCSS and raw 23/24-bit DCS
+are retained from the record. With tail mute enabled, a matching tail event
+closes PA6 for 400 ms. Local keypad tones use the validated DAC pattern and
+yield to a carrier or PTT. [Stock squelch](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/普通接收静噪.md) · [Stock RX tones](https://github.com/guanzi008/uv-k10pro-firmware/blob/0ab1d08/v7/docs/接收亚音.md)
+
+## Accessory and programming menus
+
+- `GPS` selects the USART1 receiver. The menu shows coordinates, fix
+  dimension, speed and course. The driver scans three baud rates until a
+  valid NMEA sentence and expires old fixes after three seconds.
+- `BT` controls the PHY6235SC interface and shows the module version and
+  link state. USB and BLE retain independent K8 sessions. Their public
+  reads cover channel and VFO records, bookmarks, scan lists and known
+  settings tables. Their writes cover ordinary channel records and logical
+  deletion.
+- `ChSave`, `ChName` and `ChDele` update the ordinary channel table
+  through the same writer. A journal at `0xC4000–0xC7FFF` holds a complete
+  replacement image for each affected sector. First use requires an
+  identified writable NOR and empty journal sectors. Both available stock
+  snapshots were checked for that empty range.
+- `BcMode`, `BcFreq` and `BcBFO` select the Si4732 mode, frequency
+  and sideband offset. The SSB loader checks the original NOR resource CRC
+  before loading 1,979 chunks. Leaving the menu restores BK4829 reception.
+- `RxADC` shows the PB1 PCM peak. The 96-sample DMA blocks are captured
+  at 8 kHz. Capture releases the ADC and timer on exit or overrun.
+
+The NMEA parser and Si4732 command implementation reuse project code from
+`uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
+their MIT notices.
+
+## Unified verification and remaining work
+
+```sh
+python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
+```
+
+The runner builds K10Pro with and without LTO, builds K1/K5 Fusion and
+runs the diagnostic host checks and the linked ARM replays. It finds the
+stock container and NOR snapshots in the project archive by default. The
+reference flag adds the independent stock/v7 suites for the Si4732 and
+BK1080 builds. Each build is removed when the suite finishes.
+
+The whole product still has open work. This includes conventional TX,
+VOX, DTMF/5-tone and APRS, the CW decoder and FT8/Doppler applications,
+full CPS configuration writes and F4HWN extension storage, full Chinese
+menus, and hardware validation of the USB, RF and analog paths. The test
+record covers the implemented F4HWN entry points and the independent
+reference builds. [Run result](verification/mainline-2026-12-02.json)
 
 ## F4HWN mainline build and tests
 
@@ -200,9 +247,8 @@ K10Pro ELF passed CH999 selection, erased-record rejection, scan wrap,
 A/B startup bookmarks, RAM tuning and fallback after erased or failed
 reads. ADC replay confirmed PB0 and PB1 analog modes, preserved PB2 LCD
 chip select and selected channel 8 for battery conversion. On 2026-12-02,
-Arm GNU 14.2.Rel1 reported 72,180 B flash and 6,304 B RAM. The application
-passed the structural image check at `0x08002000`, and the K1/K5 Fusion
-preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
+Arm GNU 14.2.Rel1 passed the structural image check at `0x08002000`, and
+the K1/K5 Fusion preset built with `-DK10PRO_ALLOW_LEGACY_BUILD=ON`.
 
 Pass `--nor /path/to/snapshot.bin` to add the archived 4 MiB snapshot to
 the synthetic scan cases. The 2026-12-01 snapshot has one populated group
