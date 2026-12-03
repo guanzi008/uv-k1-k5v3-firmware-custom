@@ -230,6 +230,12 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   VFOs, bookmarks, scan lists, public general settings, broadcast tables,
   contacts, APRS settings and preset messages. Each changed block preserves
   reserved bytes and commits through the NOR journal before its acknowledge.
+  Android K8 also uses subfields inside the stock general and APRS tables.
+  The handler returns bytes from the original addresses and checks reserved
+  bytes and frequency words on writes. A matching band byte from Android
+  keeps the upper half of the existing channel attribute. The differential
+  replay uses the owner’s NOR snapshot and the public K8 table from
+  QUANSHENG 1.1.0-68.
 - `ChSave`, `ChName` and `ChDele` update the ordinary channel table
   through the same writer. A journal at `0xC4000–0xC7FFF` holds a complete
   replacement image for each affected sector. Backup recovery uses the
@@ -252,6 +258,11 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   before loading 1,979 chunks. Leaving the menu restores BK4829 reception.
 - `RxADC` shows the PB1 PCM peak. The 96-sample DMA blocks are captured
   at 8 kHz. Capture releases the ADC and timer on exit or overrun.
+- On the main screen press F, then 5 for spectrum on the presets that include it.
+  The sweep wakes the BK4829, uses the selected channel's step and bandwidth,
+  and restores the previous receiver on EXIT. Spectrum display options live
+  in RAM on K10 Pro. The old K1/K5 setting address lies inside the stock K10
+  channel table.
 - `CWDec` decodes Morse at the current receive frequency using the stock
   CW pitch offset. Set the decoding speed with `CWWPM` from 8 to 35 WPM.
   The panel displays the recent text. Exit, PTT or an audio fault restores
@@ -306,6 +317,10 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   elevation and calculated offset. The BK4829 tracks above the horizon
   at 10 Hz resolution with current elements and a fresh fix. Otherwise
   it uses the nominal downlink, and leaving the tool restores the VFO.
+  For a radio with a blank profile, use the project’s
+  `radio-features/tools/build_v6_doppler.py --profile-only` with a
+  readback of that radio and a current TLE. The exported resource keeps
+  all original bytes outside the 148-byte KDP1 slot.
 
 The NMEA parser and Si4732 command implementation reuse project code from
 `uv-k10pro-firmware` at `3c71c1b`. The imported source directories carry
@@ -321,6 +336,9 @@ The runner builds K10Pro, K10ProTx, K10ProAprs, K10ProFt8, K10ProFt8Tx and
 K10ProSat with and without LTO. It also builds K1/K5 Fusion and runs the diagnostic host checks
 and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
+optional `--apk` adds the official Android K8 table and native CRC replay.
+The F+5 replay runs from the archived NOR with the receiver awake and asleep.
+The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 The symbol-level TX, FT8 and satellite replays disable spectrum to meet

@@ -1048,7 +1048,8 @@ void UI_DisplayMenu(void)
 #ifdef K10PRO_PORT
 #ifdef K10PRO_DOPPLER
         case MENU_K10_SAT: {
-            UI_PrintStringSmallNormal(K10_Sat_Status(), menu_item_x1, menu_item_x2, 0);
+            UI_PrintStringSmallNormal(gIsInSubMenu ? gSubMenu_OFF_ON[gSubMenuSelection != 0] :
+                                      K10_Sat_Status(), menu_item_x1, menu_item_x2, 0);
             const struct doppler_look *look = K10_Sat_Look();
             if (look) {
                 sprintf(String, "方%d 仰%d", (int)look->azimuth_deg, (int)look->elevation_deg);
@@ -1062,7 +1063,8 @@ void UI_DisplayMenu(void)
 #endif
 #ifdef K10PRO_FT8
         case MENU_K10_FT8: {
-            UI_PrintStringSmallNormal(K10_FT8_Status(), menu_item_x1, menu_item_x2, 0);
+            UI_PrintStringSmallNormal(gIsInSubMenu ? gSubMenu_OFF_ON[gSubMenuSelection != 0] :
+                                      K10_FT8_Status(), menu_item_x1, menu_item_x2, 0);
             const unsigned columns = (menu_item_x2 - menu_item_x1) / (FONT_SMALL_WIDTH + 1u);
             unsigned page = 2;
             for (unsigned i = 0; i < 2 && page < 6; ++i) {
@@ -1156,6 +1158,9 @@ void UI_DisplayMenu(void)
             goto copy_menu_choice;
         case MENU_K10_CW: {
             const char *error = K10_CW_Status();
+            if (gIsInSubMenu)
+                UI_PrintStringSmallNormal(gSubMenu_OFF_ON[gSubMenuSelection != 0],
+                                          menu_item_x1, menu_item_x2, 0);
             if (K10_CW_Active()) {
                 sprintf(String, "%u Hz %u WPM", K10_CW_Pitch(), K10_CW_Wpm());
                 UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 1);
@@ -1169,7 +1174,7 @@ void UI_DisplayMenu(void)
                     String[size] = 0;
                     UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 3 + line);
                 }
-            } else {
+            } else if (!gIsInSubMenu) {
                 UI_PrintString(gSubMenuSelection ? "开" : "关", menu_item_x1, menu_item_x2, 0, 8);
                 if (error)
                     UI_PrintStringSmallNormal(error, menu_item_x1, menu_item_x2, 3);

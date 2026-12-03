@@ -42,7 +42,7 @@ def run(args):
     checks = {}
     chinese_ui = bool(args.factory_font and args.v6_fonts)
     inputs = {"stock": bool(args.stock), "nor": bool(args.nor), "v7_reference": args.reference,
-              "chinese_ui": chinese_ui}
+              "chinese_ui": chinese_ui, "android_apk": bool(args.apk)}
     revisions = {"firmware": revision(ROOT), "research": revision(args.research)}
     hashes = {
         "stock_firmware": digest(args.stock),
@@ -51,6 +51,7 @@ def run(args):
         "reference_nor": digest(args.reference_nor) if args.reference else None,
         "factory_font": digest(args.factory_font) if chinese_ui else None,
         "v6_font": digest(args.v6_fonts) if chinese_ui or args.reference else None,
+        "android_apk": digest(args.apk),
     }
 
     def run_step(name, command, *, cwd=ROOT):
@@ -74,6 +75,10 @@ def run(args):
             fm_cases = re.search(r"(\d+) FM start frequencies, tuner commands, and BK4829 audio mute matched", result.stdout)
             if fm_cases:
                 checks[name]["stock_fm_start_cases"] = int(fm_cases[1])
+        if name == "arm_bluetooth":
+            phone = re.search(r"(\d+) exact NOR reads, (\d+) write/readback pairs", result.stdout)
+            if phone:
+                checks[name].update(android_stock_nor_reads=int(phone[1]), android_write_readbacks=int(phone[2]))
         if name in ("arm_tx", "arm_ft8_tx"):
             ptt_cases = re.search(r"(\d+) PTT cases matched for FM/CW", result.stdout)
             if ptt_cases:
@@ -172,7 +177,10 @@ def run(args):
             replay("_gnss", replay_build)
             replay("_font", replay_build)
             replay("_cps", replay_build)
-            replay("_bluetooth", replay_build)
+            replay("_bluetooth", replay_build, *stock_arg, *nor_arg,
+                   *(["--apk", args.apk] if args.apk else []))
+            if args.nor:
+                replay("_spectrum", replay_build, args.nor)
             replay("_memory", replay_build)
             replay("_broadcast", replay_build, *nor_arg, *(["--stock", args.stock] if args.stock else []),
                    "--research", args.research)
@@ -245,10 +253,11 @@ if __name__ == "__main__":
     parser.add_argument("--reference-nor", type=Path, default=existing(USB_NOR))
     parser.add_argument("--factory-font", type=Path, default=existing(FACTORY_FONT))
     parser.add_argument("--v6-fonts", type=Path, default=existing(V6_FONT))
+    parser.add_argument("--apk", type=Path, help="Official Android 1.1.0-68 APK for the K8 table and native CRC")
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--report", type=Path)
     options = parser.parse_args()
-    for field in ("stock", "nor", "research", "reference_nor", "factory_font", "v6_fonts", "report"):
+    for field in ("stock", "nor", "research", "reference_nor", "factory_font", "v6_fonts", "apk", "report"):
         value = getattr(options, field)
         if value is not None:
             setattr(options, field, value.resolve())
@@ -256,4 +265,6 @@ if __name__ == "__main__":
         parser.error("--jobs must be positive")
     if options.reference and not (options.stock and options.reference_nor):
         parser.error("--reference requires --stock and --reference-nor")
+    if options.apk and not (options.stock and options.nor):
+        parser.error("--apk requires --stock and --nor")
     sys.exit(run(options))

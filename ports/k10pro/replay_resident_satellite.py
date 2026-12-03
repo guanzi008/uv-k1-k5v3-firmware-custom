@@ -26,14 +26,17 @@ def status(app):
     return bytes(app.cpu.mem_read(pointer, 24)).split(b"\0", 1)[0].decode("gb2312")
 
 
-def prepare(elf, *, bad_checksum=False, position=POSITION):
+def prepare(elf, *, bad_checksum=False, position=POSITION, resource=None, blank=False):
     app = Decoder(elf)
     app.nor.extend(b"\xff" * (0xc0000 - len(app.nor)))
-    app.nor[PROFILE:PROFILE + 148] = b"KDP1" + struct.pack("<I", 43500000) + tle(LINE1) + tle(LINE2)
+    if resource is not None:
+        app.nor[0x50000:0xc0000] = resource
+    elif not blank:
+        app.nor[PROFILE:PROFILE + 148] = b"KDP1" + struct.pack("<I", 43500000) + tle(LINE1) + tle(LINE2)
     if bad_checksum:
         app.nor[PROFILE + 8 + 68] = ord("X")
     app.menu(1, "卫星")
-    if bad_checksum:
+    if bad_checksum or blank:
         return app
     assert app.call("K10_Sat_Active") and app.call("K10_GNSS_Enabled")
     assert app.frequency == 43500000 and status(app) == "等待定位"
@@ -48,8 +51,8 @@ def advance(app, count):
     app.call("APP_Update")
 
 
-def verify(elf):
-    app = prepare(elf)
+def verify(elf, resource=None):
+    app = prepare(elf, resource=resource)
     assert app.frequency == 43500436 and status(app) == "跟踪中", (app.frequency, status(app))
     pointer = app.call("K10_Sat_Look")
     azimuth, elevation, distance, velocity, age, receive, offset = struct.unpack(
@@ -76,13 +79,19 @@ def verify(elf):
     app.menu(0, "卫星")
     app.restored()
 
-    app = prepare(elf, bad_checksum=True)
-    assert status(app) == "检查星历" and not app.call("K10_GNSS_Enabled")
-    app.restored()
+    for blank in (False, True):
+        app = prepare(elf, bad_checksum=not blank, blank=blank)
+        assert status(app) == "检查星历" and not app.call("K10_GNSS_Enabled")
+        app.restored()
     print("Resident Doppler: checksum, 435.00000 to 435.00436 MHz, sky geometry, stale fixes and recovery passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
-    verify(parser.parse_args().elf)
+    parser.add_argument("--profile-resource", type=Path)
+    args = parser.parse_args()
+    resource = args.profile_resource.read_bytes() if args.profile_resource else None
+    if resource is not None:
+        assert len(resource) == 0x70000
+    verify(args.elf, resource)

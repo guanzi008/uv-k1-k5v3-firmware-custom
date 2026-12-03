@@ -156,6 +156,16 @@ def verify(elf, factory, v6_zip, preview_path):
         panel.set_value("gAskForConfirmation", 0)
         panel.set_value("gIsInSubMenu", 0)
 
+        for tool in ("电码译", "收FT8", "卫星"):
+            if tool in titles:
+                draw(tool)
+                panel.call("MENU_ProcessKeys", KEY_MENU, 1, 0)
+                panel.call("MENU_ProcessKeys", 11, 1, 0)  # KEY_UP
+                assert panel.value("gIsInSubMenu") and panel.value("gSubMenuSelection") == 1
+                panel.call("UI_DisplayMenu")
+                match("开", 0, tall=False)
+                panel.set_value("gIsInSubMenu", 0)
+
         draw("信道名", 0)
         match(CHANNEL_NAME, 2)
         draw("扫描组", MIX)
