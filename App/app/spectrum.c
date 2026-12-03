@@ -30,6 +30,10 @@
 #include "fw_assets.h"
 #include "ui/helper.h"
 #include "ui/main.h"
+#ifdef K10PRO_PORT
+#include "functions.h"
+#include "k10_rx.h"
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
 #include "k5viewer.h"
@@ -213,6 +217,19 @@ uint16_t statuslineUpdateTimer = 0;
 #ifdef ENABLE_FEAT_F4HWN_SPECTRUM
 static void LoadSettings()
 {
+#ifdef K10PRO_PORT
+    /* 0xA148 belongs to a K10 Pro memory channel. Use the active stock
+     * record's step and bandwidth and keep the display settings in RAM. */
+    settings.scanStepIndex = S_STEP_25_0kHz;
+    for (unsigned i = 0; i < ARRAY_SIZE(scanStepValues); ++i) {
+        if (scanStepValues[i] == gTxVfo->StepFrequency) {
+            settings.scanStepIndex = i;
+            break;
+        }
+    }
+    settings.listenBw = gTxVfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW ?
+                        BK4819_FILTER_BW_NARROW : BK4819_FILTER_BW_WIDE;
+#else
     uint8_t Data[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     PY25Q16_ReadBuffer(0x00A148, Data, sizeof(Data));
 
@@ -243,10 +260,12 @@ static void LoadSettings()
     settings.rssiTriggerLevel = (Data[3] == 0xFF) ? RSSI_MAX_VALUE : Data[3];
 
     // Data[4] ~ Data[7] are free (for the moment...)
+#endif
 }
 
 static void SaveSettings()
 {
+#ifndef K10PRO_PORT
     uint8_t Data[8] = {0};
     PY25Q16_ReadBuffer(0x00A148, Data, sizeof(Data));
 
@@ -263,6 +282,7 @@ static void SaveSettings()
     Data[3] = (settings.rssiTriggerLevel == RSSI_MAX_VALUE) ? 0xFF : (uint8_t)settings.rssiTriggerLevel;
 
     PY25Q16_WriteBuffer(0x00A148, Data, sizeof(Data), false);
+#endif
 }
 #endif
 
@@ -449,6 +469,10 @@ static uint32_t NormalizeScanFrequency(uint32_t f)
 static void SetF(uint32_t f)
 {
     f = NormalizeScanFrequency(f);
+#ifdef K10PRO_PORT
+    if (RX_freq_check(f))
+        return;
+#endif
     fMeasure = f;
 
     BK4819_SetFrequency(fMeasure);
@@ -582,7 +606,11 @@ uint32_t GetFEnd()
 
 static void TuneToPeak()
 {
+#ifdef K10PRO_PORT
+    scanInfo.f = peak.f ? peak.f : fMeasure;
+#else
     scanInfo.f = peak.f;
+#endif
     scanInfo.rssi = peak.rssi;
     scanInfo.i = peak.i;
     SetF(scanInfo.f);
@@ -590,8 +618,17 @@ static void TuneToPeak()
 
 static void DeInitSpectrum()
 {
+#ifdef K10PRO_PORT
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+    audioState = false;
+#else
     SetF(initialFreq);
+#endif
     RestoreRegisters();
+#ifdef K10PRO_PORT
+    RADIO_SetupRegisters(true);
+#endif
     isInitialized = false;
 }
 
@@ -2001,7 +2038,11 @@ static void RenderSpectrum()
     DrawTicks();
     DrawArrow(arrowX);
     DrawSpectrumCurve(topY);
+#ifdef K10PRO_PORT
+    DrawF(peak.f ? peak.f : fMeasure);
+#else
     DrawF(peak.f);
+#endif
     DrawNums();
     DrawRssiTriggerLevel(topY);
 }
@@ -2191,6 +2232,10 @@ static bool HandleUserInput()
 
 static void Scan()
 {
+#ifdef K10PRO_PORT
+    if (RX_freq_check(NormalizeScanFrequency(scanInfo.f)))
+        return;
+#endif
     uint8_t slot = GetHistorySlot(scanInfo.i);
 
     if (rssiHistory[slot] != RSSI_MAX_VALUE
@@ -2501,6 +2546,8 @@ static void Tick()
     if (!preventKeypress)
     {
         HandleUserInput();
+        if (!isInitialized)
+            return;
     }
     if (newScanStart)
     {
@@ -2551,6 +2598,20 @@ static void Tick()
 
 void APP_RunSpectrum()
 {
+#ifdef K10PRO_PORT
+    const uint32_t frequency = gTxVfo->pRX->Frequency;
+    if (gCurrentFunction == FUNCTION_TRANSMIT || RX_freq_check(frequency))
+        return;
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = audioState = false;
+    K10_RX_Configure(gTxVfo);
+    if (!K10_RX_IsTuned()) {
+        RADIO_SetupRegisters(true);
+        return;
+    }
+    SetState(SPECTRUM);
+    fMeasure = frequency;
+#endif
     settings.backlightState = gEeprom.BACKLIGHT_TIME == 0 ? false : true;
 
     // TX here coz it always? set to active VFO
@@ -2573,8 +2634,13 @@ void APP_RunSpectrum()
     }
     else {
 #endif
+#ifdef K10PRO_PORT
+        const uint32_t half = GetBW() / 2;
+        currentFreq = initialFreq = IsCenterMode() || frequency <= half ? frequency : frequency - half;
+#else
         currentFreq = initialFreq = gTxVfo->pRX->Frequency -
                                     ((GetStepsCount() / 2) * GetScanStep());
+#endif
         #ifdef ENABLE_FEAT_F4HWN_RESUME_STATE
             gEeprom.CURRENT_STATE = 4;
         #endif
@@ -2585,6 +2651,9 @@ void APP_RunSpectrum()
     #endif
 
     BackupRegisters();
+#ifdef K10PRO_PORT
+    BK4819_WriteRegister(BK4819_REG_3F, 0);
+#endif
 
     isListening = true; // to turn off RX later
     newScanStart = true;
