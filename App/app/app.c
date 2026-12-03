@@ -1610,6 +1610,7 @@ void APP_Update(void)
     }
 #endif
 
+#ifndef K10PRO_PORT
 #ifdef ENABLE_FEAT_F4HWN
     if (gCurrentFunction == FUNCTION_TRANSMIT && (gTxTimeoutReachedAlert || SerialConfigInProgress()))
     {
@@ -1701,6 +1702,7 @@ void APP_Update(void)
 
         GUI_DisplayScreen();
     }
+#endif
 
     if (gReducedService)
         return;
@@ -2233,6 +2235,7 @@ void APP_TimeSlice10ms(void)
         gVoxPauseCountdown--;
 #endif
 
+#ifndef K10PRO_PORT
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
         // repeater tail tone elimination
         if (gRTTECountdown_10ms > 0) {
@@ -2245,6 +2248,7 @@ void APP_TimeSlice10ms(void)
             }
         }
     }
+#endif
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFmRadioMode && gFM_RestoreCountdown_10ms > 0) {
@@ -2658,7 +2662,7 @@ void APP_TimeSlice500ms(void)
 #endif
 }
 
-#ifdef ENABLE_TX1750
+#if defined(ENABLE_TX1750) && !defined(K10PRO_PORT)
 static void TX1750_Off(void)
 {
     AUDIO_AudioPathOff();
@@ -2969,6 +2973,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         goto Skip;
     }
 
+#ifndef K10PRO_PORT
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
 #ifdef ENABLE_TX1750
         if (!gTx1750Active)
@@ -3039,7 +3044,9 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         }
 #endif
     }
-    else if (
+    else
+#endif
+    if (
 #ifdef ENABLE_FEAT_F4HWN_BEAM
             gBeamActive ||
 #endif
