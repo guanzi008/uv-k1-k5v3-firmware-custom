@@ -262,7 +262,7 @@ void ACTION_Scan(bool bRestart)
 
     RADIO_SelectVfos();
 
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
     if (IS_NOAA_CHANNEL(gRxVfo->CHANNEL_SAVE)) {
         return;
     }

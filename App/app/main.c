@@ -45,6 +45,9 @@
 #include "dtmf.h"
 #include "frequencies.h"
 #include "misc.h"
+#ifdef K10PRO_PORT
+#include "k10_channels.h"
+#endif
 #ifdef K10PRO_TX
 #include "k10_tx.h"
 #endif
@@ -671,7 +674,7 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             return;
 
         }
-        #ifdef ENABLE_NOAA
+        #if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
             else
             if (IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE))
             {   // user is entering NOAA channel
@@ -688,12 +691,16 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
                 uint8_t Channel = (gInputBox[0] * 10) + gInputBox[1];
                 if (Channel >= 1 && Channel <= ARRAY_SIZE(NoaaFrequencyTable)) {
+#ifdef K10PRO_PORT
+                    K10_CHANNEL_SetWeatherSelection(Vfo, NOAA_CHANNEL_FIRST + Channel - 1u);
+#else
                     Channel                   += NOAA_CHANNEL_FIRST;
                     #ifdef ENABLE_VOICE
                         gAnotherVoiceID        = (VOICE_ID_t)Key;
                     #endif
                     gEeprom.NoaaChannel[Vfo]   = Channel;
                     gEeprom.ScreenChannel[Vfo] = Channel;
+#endif
                     gRequestSaveVFO            = true;
                     gVfoConfigureMode          = VFO_CONFIGURE_RELOAD;
                     return;
@@ -948,7 +955,7 @@ static void MAIN_Key_STAR(bool bKeyPressed, bool bKeyHeld)
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
             && gEeprom.DUAL_WATCH != DUAL_WATCH_FULL
 #endif
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
             && !IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE)
 #endif
 #ifdef ENABLE_SCAN_RANGES
@@ -971,7 +978,7 @@ static void MAIN_Key_STAR(bool bKeyPressed, bool bKeyHeld)
     {   // with the F-key
         gWasFKeyPressed = false;
 
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
         if (IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE)) {
             gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
             return;
@@ -1014,6 +1021,12 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 #endif
 
     uint16_t Channel = gEeprom.ScreenChannel[gEeprom.TX_VFO];
+#ifdef K10PRO_PORT
+    if (IS_NOAA_CHANNEL(Channel) && !bKeyPressed) {
+        SETTINGS_SaveVfoIndices();
+        return;
+    }
+#endif
 
     if (gInputBoxIndex > 0) {
         gInputBoxIndex = 0;
@@ -1043,7 +1056,7 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
         if (displayVfo != NULL)
             Channel = displayVfo->CHANNEL_SAVE;
 #endif
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
         if (!IS_NOAA_CHANNEL(Channel))
 #endif
         {
@@ -1083,11 +1096,17 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 #endif
             }
         }
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
         else {
             Channel = NOAA_CHANNEL_FIRST + NUMBER_AddWithWraparound(gEeprom.ScreenChannel[gEeprom.TX_VFO] - NOAA_CHANNEL_FIRST, Direction, 0, 9);
+#ifdef K10PRO_PORT
+            K10_CHANNEL_SetWeatherSelection(gEeprom.TX_VFO, Channel);
+            gVfoConfigureMode = VFO_CONFIGURE_RELOAD;
+            return;
+#else
             gEeprom.NoaaChannel[gEeprom.TX_VFO] = Channel;
             gEeprom.ScreenChannel[gEeprom.TX_VFO] = Channel;
+#endif
         }
 #endif
 
@@ -1159,6 +1178,20 @@ void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             MAIN_Key_K10_Direct(KEY_2, bKeyPressed, bKeyHeld);
             break;
         case KEY_VFO_MR:
+#ifdef K10PRO_PORT
+            if (gWasFKeyPressed) {
+                if (!bKeyPressed && !bKeyHeld) {
+                    HideFKeyIcon();
+                    if (gScanStateDir == SCAN_OFF && !gInputBoxIndex && K10_CHANNEL_ToggleWeather(gEeprom.TX_VFO)) {
+                        gRequestSaveVFO = true;
+                        gVfoConfigureMode = VFO_CONFIGURE_RELOAD;
+                    } else {
+                        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                    }
+                }
+                break;
+            }
+#endif
             MAIN_Key_K10_Direct(KEY_3, bKeyPressed, bKeyHeld);
             break;
         case KEY_BAND:

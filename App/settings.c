@@ -1145,6 +1145,10 @@ void SETTINGS_SaveFM(void)
 
 void SETTINGS_SaveVfoIndices(void)
 {
+#ifdef K10PRO_PORT
+    if (!K10_CHANNEL_SaveWeatherBookmarks(&gEeprom))
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
     gVfoStateChanged = true;
     gVfoSaveCountdown_10ms = 2;
 }

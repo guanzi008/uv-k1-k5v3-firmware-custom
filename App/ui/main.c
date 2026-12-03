@@ -1840,7 +1840,16 @@ void UI_DisplayMain(void)
             }
             */
         }
-#ifdef ENABLE_NOAA
+#ifdef K10PRO_PORT
+        else if (IS_NOAA_CHANNEL(displayChannel))
+        {
+            if (gInputBoxIndex && gEeprom.TX_VFO == vfo_num)
+                sprintf(String, "WX%c-", '0' + gInputBox[0]);
+            else
+                sprintf(String, "WX%02u", 1u + displayChannel - NOAA_CHANNEL_FIRST);
+            UI_PrintStringSmallNormal(String, 2, 0, line + 1);
+        }
+#elif defined(ENABLE_NOAA)
         else
         {
             if (gInputBoxIndex == 0 || gEeprom.TX_VFO != vfo_num)
@@ -2088,7 +2097,7 @@ void UI_DisplayMain(void)
 
                 // show the channel symbols
                 const ChannelAttributes_t* att = MR_GetChannelAttributes(displayChannel);
-                if (att->compander)
+                if (att && att->compander)
 #ifdef ENABLE_BIG_FREQ
                     FW_ASSETS_COPY(p_line0 + 120, BITMAP_compand);
 #else

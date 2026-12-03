@@ -30,6 +30,7 @@ static uint8_t attribute_block[64];
 static uint16_t attribute_start = UINT16_MAX;
 static uint8_t enabled_bands = ALL_BANDS;
 static uint8_t scan_excluded[(MR_CHANNELS_MAX + 7u) / 8u];
+static uint8_t weather_from_vfo, weather_pending;
 static const STEP_Setting_t steps[] = {
     STEP_1kHz, STEP_1_5kHz, STEP_2kHz, STEP_2_5kHz, STEP_5kHz, STEP_6_25kHz,
     STEP_8_33kHz, STEP_9kHz, STEP_10kHz, STEP_12_5kHz, STEP_15kHz, STEP_20kHz, STEP_25kHz,
@@ -195,7 +196,7 @@ void K10_CHANNEL_ReadAttributes(uint16_t channel, ChannelAttributes_t *attribute
 
 void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings)
 {
-    uint8_t bookmarks[12], general[13], force_memory;
+    uint8_t bookmarks[16], general[13], force_memory;
     PY25Q16_ReadBuffer(BOOKMARKS_BASE, bookmarks, sizeof(bookmarks));
     PY25Q16_ReadBuffer(0x13000u, general, sizeof(general));
     PY25Q16_ReadBuffer(0x1900au, &force_memory, 1);
@@ -208,6 +209,8 @@ void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings)
         uint16_t current = read_le16(data);
         const uint16_t vfo = read_le16(data + 4);
         const uint16_t memory = read_le16(data + 8);
+        const uint16_t weather = read_le16(data + 12);
+        settings->NoaaChannel[side] = IS_NOAA_CHANNEL(weather) ? weather : NOAA_CHANNEL_FIRST;
         if (memory_only)
             current = memory < MR_CHANNELS_MAX ? memory : MR_CHANNEL_FIRST;
         if (IS_FREQ_CHANNEL(vfo))
@@ -216,8 +219,62 @@ void K10_CHANNEL_RestoreBookmarks(EEPROM_Config_t *settings)
             settings->MrChannel[side] = memory;
         if (IS_FREQ_CHANNEL(current))
             settings->FreqChannel[side] = current;
-        settings->ScreenChannel[side] = current < MR_CHANNELS_MAX ? current : settings->FreqChannel[side];
+        settings->ScreenChannel[side] = current < MR_CHANNELS_MAX || IS_NOAA_CHANNEL(current)
+                                       ? current : settings->FreqChannel[side];
     }
+}
+
+void K10_CHANNEL_SetWeatherSelection(unsigned side, uint16_t channel)
+{
+    gEeprom.ScreenChannel[side] = channel;
+    if (IS_NOAA_CHANNEL(channel))
+        gEeprom.NoaaChannel[side] = channel;
+    else if (IS_MR_CHANNEL(channel))
+        gEeprom.MrChannel[side] = channel;
+    weather_pending |= 1u << side;
+}
+
+bool K10_CHANNEL_ToggleWeather(unsigned side)
+{
+    uint8_t force_memory;
+    PY25Q16_ReadBuffer(0x1900au, &force_memory, 1);
+    if (force_memory == 1)
+        return false;
+    const uint16_t current = gEeprom.ScreenChannel[side];
+    const unsigned bit = 1u << side;
+    if (!IS_NOAA_CHANNEL(current)) {
+        weather_from_vfo &= ~bit;
+        if (IS_FREQ_CHANNEL(current))
+            weather_from_vfo |= bit;
+        K10_CHANNEL_SetWeatherSelection(side, gEeprom.NoaaChannel[side]);
+    } else {
+        uint16_t channel = gEeprom.FreqChannel[side];
+        if (!(weather_from_vfo & bit)) {
+            const uint16_t memory = RADIO_FindNextChannel(gEeprom.MrChannel[side], RADIO_CHANNEL_UP, false, side);
+            if (IS_MR_CHANNEL(memory))
+                channel = memory;
+        }
+        K10_CHANNEL_SetWeatherSelection(side, channel);
+    }
+    return true;
+}
+
+bool K10_CHANNEL_SaveWeatherBookmarks(const EEPROM_Config_t *settings)
+{
+    if (!weather_pending)
+        return true;
+    uint16_t bookmarks[8];
+    PY25Q16_ReadBuffer(BOOKMARKS_BASE, (uint8_t *)bookmarks, sizeof bookmarks);
+    for (unsigned side = 0; side < 2; ++side) {
+        if (!(weather_pending & (1u << side)))
+            continue;
+        const uint16_t current = settings->ScreenChannel[side];
+        bookmarks[side] = current;
+        const unsigned slot = IS_NOAA_CHANNEL(current) ? 6u : IS_FREQ_CHANNEL(current) ? 2u : 4u;
+        bookmarks[side + slot] = current;
+    }
+    weather_pending = 0;
+    return K10_MEMORY_WriteConfig(BOOKMARKS_BASE, (const uint8_t *)bookmarks, sizeof bookmarks);
 }
 
 static uint32_t decode_frequency(const uint8_t *data)

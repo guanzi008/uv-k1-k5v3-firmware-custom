@@ -375,10 +375,14 @@ void RADIO_ConfigureChannel(const unsigned int VFO, const unsigned int configure
 #endif
 
     if (IS_VALID_CHANNEL(channel)) {
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
         if (IS_NOAA_CHANNEL(channel))
         {
             RADIO_InitInfo(pVfo, gEeprom.ScreenChannel[VFO], NoaaFrequencyTable[channel - NOAA_CHANNEL_FIRST]);
+#ifdef K10PRO_PORT
+            pVfo->STEP_SETTING = STEP_25kHz;
+            pVfo->StepFrequency = gStepFrequencyTable[STEP_25kHz];
+#endif
 
             if (gEeprom.CROSS_BAND_RX_TX == CROSS_BAND_OFF)
                 return;

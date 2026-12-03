@@ -53,7 +53,7 @@ void COMMON_SwitchVFOs()
 
 void COMMON_SwitchVFOMode()
 {
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
     if (gEeprom.VFO_OPEN && !IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE))
 #else
     if (gEeprom.VFO_OPEN)

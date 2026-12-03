@@ -81,7 +81,7 @@ typedef enum {
 
 extern const uint16_t gStepFrequencyTable[];
 
-#ifdef ENABLE_NOAA
+#if defined(ENABLE_NOAA) || defined(K10PRO_PORT)
     extern const uint32_t NoaaFrequencyTable[10];
 #endif
 

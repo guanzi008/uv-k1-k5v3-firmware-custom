@@ -299,6 +299,9 @@ typedef struct {
     uint8_t               S0_LEVEL;
     uint8_t               S9_LEVEL;
 #endif
+#if defined(K10PRO_PORT) && !defined(ENABLE_NOAA)
+    uint16_t              NoaaChannel[2];
+#endif
 } EEPROM_Config_t;
 
 extern EEPROM_Config_t gEeprom;

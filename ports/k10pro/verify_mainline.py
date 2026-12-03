@@ -205,6 +205,8 @@ def run(args):
                     }
         if tx_replay_ready:
             replay("_tx", tx_replay, *nor_arg, *stock_arg)
+            if args.stock:
+                replay("_weather", tx_replay, *stock_arg, "--research", args.research)
             if args.nor:
                 run_step("arm_si4732_cw_tx", [sys.executable, "-B", PORT / "replay_resident_si4732_decoders.py",
                                               tx_replay / "f4hwn.k10pro.elf", args.nor])
