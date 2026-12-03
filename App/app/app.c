@@ -2669,6 +2669,14 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         K10_CW_Stop();
         return;
     }
+#if defined(K10PRO_FT8) && defined(K10PRO_TX)
+    if (Key == KEY_PTT && bKeyPressed && gScreenToDisplay == DISPLAY_MENU &&
+        UI_MENU_GetCurrentMenuId() == MENU_K10_FT8) {
+        K10_FT8_Stop();
+        GUI_SelectNextDisplay(DISPLAY_MAIN);
+        return;
+    }
+#endif
     if (Key == KEY_PTT && bKeyPressed && K10_Broadcast_Active()) {
         K10_Broadcast_Stop();
 #ifdef K10PRO_TX

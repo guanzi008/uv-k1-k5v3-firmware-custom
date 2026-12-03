@@ -4,8 +4,10 @@
 
 import argparse
 from collections import deque
+import hashlib
 from pathlib import Path
 import struct
+import sys
 
 from unicorn import UC_HOOK_MEM_WRITE
 
@@ -472,10 +474,52 @@ def test_auto_reply(elf):
         assert bytes(app.cpu.mem_read(pointer, 4)) == b"456\0"
 
 
+def compare_stock_ptt(elf, stock, research):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from compare_stock import STOCK_HASH
+    from fwtool import unpack_firmware
+    from replay_voice_tx import FactoryTx, codeplug
+
+    raw = unpack_firmware(stock.read_bytes()).raw
+    assert hashlib.sha256(raw).hexdigest() == STOCK_HASH
+    position = 22 * 64
+    for scenario in ("fm", "cw", "frequency_lock", "low_battery", "busy_lock"):
+        nor = codeplug()
+        battery = 1500 if scenario == "low_battery" else 2100
+        if scenario == "cw":
+            nor[position + 21] = 3
+        elif scenario == "frequency_lock":
+            nor[0x1c018 + 5] = 0
+        elif scenario == "busy_lock":
+            nor[position + 17] = 1
+        reference = FactoryTx(raw, nor, [battery] * 4)
+        app = Transceiver(elf, nor)
+        app.default_adc = battery
+        if scenario == "busy_lock":
+            reference.poll(OPEN)
+            app.event(OPEN)
+        expected = reference.press()
+        assert expected == (scenario in ("fm", "cw")), scenario
+        app.press()
+        assert app.pa_enabled == expected, scenario
+        if not expected:
+            app.no_pa()
+            continue
+        for register in (0x38, 0x39, 0x43, 0x36, 0x50):
+            assert app.registers[register] == reference.radio[register], (scenario, hex(register))
+        reference.release()
+        app.ptt(False)
+        app.tick(50)
+        assert not app.pa_enabled and not (reference.radio[0x33] & PA), scenario
+    print("Stock CHI 8.01.49 and F4HWN: 5 PTT cases matched for FM/CW, band, battery and busy lock")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--nor", type=Path)
+    parser.add_argument("--stock", type=Path)
+    parser.add_argument("--research", type=Path)
     args = parser.parse_args()
     test_voice(args.elf)
     test_interlocks(args.elf)
@@ -483,5 +527,7 @@ if __name__ == "__main__":
     test_vox(args.elf)
     test_transmit_signals(args.elf)
     test_auto_reply(args.elf)
+    if args.stock and args.research:
+        compare_stock_ptt(args.elf, args.stock, args.research)
     print("Resident ARM TX: PTT and VOX, calibrated RF, interlock faults, timeout and receive restoration passed")
     print("Resident ARM signaling TX: DTMF and five-tone IDs, held-key dialing, call/Roger/tail and selective-call reply passed")

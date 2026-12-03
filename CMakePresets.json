@@ -237,6 +237,15 @@
             }
         },
         {
+            "name": "K10ProFt8Tx",
+            "inherits": "K10ProFt8",
+            "cacheVariables": {
+                "K10PRO_TX": true,
+                "ENABLE_SPECTRUM": false,
+                "EDITION_STRING": "K10 FT8 TX"
+            }
+        },
+        {
             "name": "K10ProSat",
             "inherits": "K10Pro",
             "cacheVariables": {
@@ -273,6 +282,10 @@
         {
             "name": "K10ProFt8",
             "configurePreset": "K10ProFt8"
+        },
+        {
+            "name": "K10ProFt8Tx",
+            "configurePreset": "K10ProFt8Tx"
         },
         {
             "name": "K10ProSat",

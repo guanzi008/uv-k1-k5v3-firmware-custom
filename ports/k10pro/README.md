@@ -293,6 +293,13 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   messages. The function restores the previous receiver and GPS ownership
   on exit. The symbol-level replay disables spectrum to fit a non-LTO
   image and decodes the archived 1234 Hz sample from the v7 repository.
+- `K10ProFt8Tx` combines FT8 decoding with the calibrated FM and CW
+  transmit path. Pressing PTT on the FT8 page cancels decoding and
+  returns to the main screen. Releasing and pressing again transmits
+  using the ordinary active channel. An active decoder owns the receiver
+  and the transmit service waits for its release. This preset uses the
+  flash budget of the spectrum tool, which is available in the other FT8
+  preset. An FT8 digital transmitter is an open feature.
 - `K10ProSat` adds `SatRx`. It reads the v6 `KDP1` profile at
   `0x0BFF00` with a 10 Hz downlink frequency and two checked TLE lines.
   GNSS location and UTC feed SGP4 propagation. The panel shows azimuth,
@@ -310,14 +317,18 @@ their MIT notices.
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json
 ```
 
-The runner builds K10Pro, K10ProTx, K10ProAprs, K10ProFt8 and K10ProSat with and
-without LTO. It also builds K1/K5 Fusion and runs the diagnostic host checks
+The runner builds K10Pro, K10ProTx, K10ProAprs, K10ProFt8, K10ProFt8Tx and
+K10ProSat with and without LTO. It also builds K1/K5 Fusion and runs the diagnostic host checks
 and the linked ARM replays. It finds the
 stock container and NOR snapshots in the project archive by default. The
 reference flag adds the independent stock/v7 suites for the Si4732 and
 BK1080 builds. Each build is removed when the suite finishes.
 The symbol-level TX, FT8 and satellite replays disable spectrum to meet
-the flash limit with LTO disabled.
+the flash limit with LTO disabled. The symbol-level FT8/PTT build also
+omits the BK1080 shortcut and sleep timer to fit. The release build
+includes both. Direct replays compare the stock Chinese 8.01.49
+instructions with F4HWN on paired FM and CW transmissions, an invalid
+band, low battery and busy lock.
 
 The earlier archived run passed 40 resident, diagnostic and build steps. The
 independent stock comparison passed for both broadcast frontends on the
@@ -343,7 +354,7 @@ existing storage. The archived factory font dump starts at `0x50000`.
 The replay overlays the v6 font bank on a second copy and checks the
 resulting LCD pixels, including adjacent titles, submenu choices, save
 confirmation, the scan group editor and the low-battery prompt. The
-mainline suite runs this for all five LTO images when both font inputs
+mainline suite runs this for all six LTO images when both font inputs
 are available. It also checks the release-keys prompt in the non-LTO
 build.
 

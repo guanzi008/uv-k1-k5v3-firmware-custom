@@ -8,9 +8,11 @@ import struct
 
 from unicorn import UC_HOOK_CODE
 
-from replay_resident_audio import DMA
+from replay_resident_audio import DMA, TIMER
 from replay_resident_cw import Decoder
+from replay_resident_gnss import GPS, RCC_APB2
 from replay_resident_rx import GPIOC, IDR
+from replay_resident_tx import TX, Transceiver, compare_stock_ptt, test_voice, tx_fixture
 
 
 class Ft8(Decoder):
@@ -85,9 +87,54 @@ def verify(elf, pcm):
     print("Resident FT8: GNSS UTC slot, GJ0KYZ RK9AX MO05, DMA overrun and PTT restoration passed")
 
 
+def verify_ptt(elf, nor_path):
+    class Ft8Transceiver(Transceiver):
+        menu = GPS.menu
+        feed = GPS.feed
+        write32 = Transceiver.write_word
+
+    test_voice(elf)
+    for capture in (False, True):
+        app = Ft8Transceiver(elf, tx_fixture(nor_path=nor_path))
+        app.cpu.mem_map(0xe000e000, 0x1000)
+        app.set_value("SystemCoreClock", 48000000)
+        app.ignore("SYSTICK_DelayUs")
+        app.write_word(RCC_APB2, 1 << 9)  # ADC1 clock from board initialization.
+        app.write_word(TIMER + 0x2c, 77)
+        app.set_value("gScreenToDisplay", 1)
+        app.menu(1, "收FT8")
+        assert app.call("K10_FT8_Active")
+        if capture:
+            app.feed("GPRMC,123530.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
+        assert bool(app.call("K10_Audio_Active")) == capture
+        app.tick(5)
+        app.ptt(True)
+        app.tick(12)
+        app.no_pa()
+        assert not app.call("K10_FT8_Active") and not app.call("K10_Audio_Active")
+        assert not app.call("K10_GNSS_Enabled") and app.value("gScreenToDisplay") == 0
+        app.receive_restored()
+
+        app.ptt(False)
+        app.press()
+        assert app.function == TX and app.pa_enabled and app.frequency == 14552500
+        app.ptt(False)
+        app.tick()
+        app.receive_restored()
+    print("Resident FT8 and PTT: FM/CW, waiting/capture cancellation, release/repress and receive restoration passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("pcm", type=Path)
+    parser.add_argument("--tx", action="store_true")
+    parser.add_argument("--nor", type=Path)
+    parser.add_argument("--stock", type=Path)
+    parser.add_argument("--research", type=Path)
     args = parser.parse_args()
     verify(args.elf, args.pcm)
+    if args.tx:
+        verify_ptt(args.elf, args.nor)
+        if args.stock and args.research:
+            compare_stock_ptt(args.elf, args.stock, args.research)

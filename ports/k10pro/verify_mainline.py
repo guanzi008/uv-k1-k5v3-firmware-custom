@@ -64,12 +64,20 @@ def run(args):
         checks[name] = {"status": "passed"}
         for region, value in re.findall(r"(?m)^\s*(RAM|FLASH):\s*(\d+) B\s", result.stdout):
             checks[name][region] = int(value)
-        if name == "arm_ft8":
+        if name in ("arm_ft8", "arm_ft8_tx"):
             stack = re.search(r"stack high-water (\d+) B, (\d+) B margin", result.stdout)
             instructions = re.search(r"(\d+) Thumb instructions", result.stdout)
             if stack and instructions:
                 checks[name].update(stack_bytes=int(stack[1]), stack_margin_bytes=int(stack[2]),
                                     representative_dma_instructions=int(instructions[1]))
+        if name == "arm_broadcast":
+            fm_cases = re.search(r"(\d+) FM start frequencies, tuner commands, and BK4829 audio mute matched", result.stdout)
+            if fm_cases:
+                checks[name]["stock_fm_start_cases"] = int(fm_cases[1])
+        if name in ("arm_tx", "arm_ft8_tx"):
+            ptt_cases = re.search(r"(\d+) PTT cases matched for FM/CW", result.stdout)
+            if ptt_cases:
+                checks[name]["stock_ptt_cases"] = int(ptt_cases[1])
         if name == "host_and_p1":
             cuts = re.search(r"(\d+) channel and (\d+) configuration full/torn", result.stdout)
             if cuts:
@@ -131,6 +139,14 @@ def run(args):
                                                            "-DENABLE_LTO=OFF", "-DENABLE_SPECTRUM=OFF",
                                                            "-B", ft8_replay])
         ft8_replay_ready = ft8_replay_ready and run_step("build_ft8_replay", ["cmake", "--build", ft8_replay, "-j", args.jobs])
+        ft8_tx, ft8_tx_replay = out / "ft8-tx", out / "ft8-tx-replay"
+        ft8_tx_ready = run_step("configure_ft8_tx", ["cmake", "--preset", "K10ProFt8Tx", "-B", ft8_tx])
+        ft8_tx_ready = ft8_tx_ready and run_step("build_ft8_tx", ["cmake", "--build", ft8_tx, "-j", args.jobs])
+        ft8_tx_replay_ready = run_step("configure_ft8_tx_replay", ["cmake", "--preset", "K10ProFt8Tx",
+                                                                 "-DENABLE_LTO=OFF", "-DENABLE_FMRADIO=OFF",
+                                                                 "-DENABLE_FEAT_F4HWN_SLEEP=OFF", "-B", ft8_tx_replay])
+        ft8_tx_replay_ready = ft8_tx_replay_ready and run_step("build_ft8_tx_replay",
+                                                              ["cmake", "--build", ft8_tx_replay, "-j", args.jobs])
         sat_build, sat_replay = out / "sat", out / "sat-replay"
         sat_ready = run_step("configure_sat", ["cmake", "--preset", "K10ProSat", "-B", sat_build])
         sat_ready = sat_ready and run_step("build_sat", ["cmake", "--build", sat_build, "-j", args.jobs])
@@ -158,14 +174,15 @@ def run(args):
             replay("_cps", replay_build)
             replay("_bluetooth", replay_build)
             replay("_memory", replay_build)
-            replay("_broadcast", replay_build, *nor_arg, "--research", args.research)
+            replay("_broadcast", replay_build, *nor_arg, *(["--stock", args.stock] if args.stock else []),
+                   "--research", args.research)
             replay("_audio", replay_build)
             replay("_cw", replay_build)
             replay("_aprs", replay_build)
         if tx_ready:
             image("image_tx", tx_build)
         if tx_replay_ready:
-            replay("_tx", tx_replay, *nor_arg)
+            replay("_tx", tx_replay, *nor_arg, *stock_arg)
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
                                      tx_replay / "f4hwn.k10pro.elf", "--tx"])
         if aprs_ready:
@@ -180,6 +197,12 @@ def run(args):
         if ft8_replay_ready:
             run_step("arm_ft8", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
                                  ft8_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm"])
+        if ft8_tx_ready:
+            image("image_ft8_tx", ft8_tx)
+        if ft8_tx_replay_ready:
+            run_step("arm_ft8_tx", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
+                                    ft8_tx_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm",
+                                    "--tx", *nor_arg, *stock_arg])
         if sat_ready:
             image("image_sat", sat_build)
         if sat_replay_ready:
@@ -188,6 +211,7 @@ def run(args):
         if chinese_ui:
             for suffix, stage, ready in (("k10", target, target_ready), ("tx", tx_build, tx_ready),
                                          ("aprs", aprs_build, aprs_ready),
+                                         ("ft8_tx", ft8_tx, ft8_tx_ready),
                                          ("ft8", ft8_build, ft8_ready), ("sat", sat_build, sat_ready),
                                          ("startup", replay_build, replay_ready)):
                 if ready:

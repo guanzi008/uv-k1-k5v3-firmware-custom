@@ -17,6 +17,9 @@
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_channels.h"
+#ifdef K10PRO_FT8
+#include "k10_ft8.h"
+#endif
 #include "k10_memory.h"
 #include "k10_rx.h"
 #include "k10_signaling.h"
@@ -103,6 +106,9 @@ static bool controls_available(uint8_t menu)
     const bool audio_busy = K10_Audio_Active();
 #endif
     if (gReducedService || BOARD_PowerSenseResetPending() || SerialConfigInProgress() ||
+#ifdef K10PRO_FT8
+        K10_FT8_Active() ||
+#endif
         gMonitor || (gScreenToDisplay != DISPLAY_MAIN && !in_packet_menu) || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || audio_busy ||
         K10_Broadcast_Active() || K10_Bluetooth_State() == K10_BT_LINKED || K10_Bluetooth_HasInput())
