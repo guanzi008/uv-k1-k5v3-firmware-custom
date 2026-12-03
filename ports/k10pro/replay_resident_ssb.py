@@ -68,6 +68,12 @@ class TunerBus:
         self.commands = []
         self.uploads = []
         self.frequency = 0
+        self.stc = False
+        self.interrupt_queries = 0
+        self.tune_readbacks = 0
+        self.elapsed_us = 0
+        self.refclk_us = 0
+        self.refclk_settle_us = 0
         self.status_pending = False
         self.faults = 0
         for offset in (SET, CLEAR):
@@ -85,13 +91,34 @@ class TunerBus:
             self.status_pending = True
         elif packet[0] in (0x20, 0x40):
             self.frequency = int.from_bytes(packet[2:4], "big")
+            self.stc = False
+            self.interrupt_queries = 0
+            self.refclk_settle_us = self.elapsed_us - self.refclk_us
+        elif packet == b"\x14":
+            assert self.frequency and not self.radio.gate
+            self.interrupt_queries += 1
+            self.stc = self.interrupt_queries >= 3 and self.fault != "tune-timeout"
+        elif packet in (b"\x22\x01", b"\x42\x01"):
+            assert self.stc and not self.radio.gate
+            self.tune_readbacks += 1
+            self.stc = False
+        elif packet.startswith(b"\x12\x00\x02\x01"):
+            self.refclk_us = self.elapsed_us
         elif packet == b"\x11":
             self.status_pending = False
+            self.stc = False
+
+    def delay(self):
+        self.elapsed_us += self.radio.cpu.reg_read(UC_ARM_REG_R0)
+        return 0
 
     def acknowledge(self):
         if len(self.frame) == 1:
             assert self.frame[0] in (0x22, 0x23), self.frame.hex()
             if self.frame[0] == 0x23:
+                if self.fault == "tune-nack" and self.commands and self.commands[-1][0] == 0x40:
+                    self.faults += 1
+                    return False
                 if self.status_pending and self.fault == "status-nack" and not self.faults:
                     self.faults += 1
                     return False
@@ -103,7 +130,7 @@ class TunerBus:
         return True
 
     def read_status(self):
-        status = b"\x81"
+        status = bytes((0x80 | self.stc,))
         if self.status_pending:
             if self.fault == "busy":
                 self.faults += 1
@@ -116,8 +143,11 @@ class TunerBus:
             command = self.commands[-1][0]
             if command == 0x10:
                 return b"\x80\x20" + bytes(7)
+            if command == 0x40 and self.fault == "tune-rejected":
+                return b"\xc0"
             if command in (0x22, 0x42):
-                return status + b"\0" + self.frequency.to_bytes(2, "big") + bytes(4)
+                frequency = self.frequency ^ (self.fault == "wrong-frequency")
+                return status + b"\0" + frequency.to_bytes(2, "big") + bytes(4)
         return status
 
     def output(self, _cpu, _event, address, _size, value, _context):
@@ -164,7 +194,7 @@ class Radio(GPS):
         self.nor[0x13020] = 1
         self.spi = PatchNor(self, fault == "short-read")
         self.bus = TunerBus(self, fault)
-        self.ignore("SYSTICK_DelayUs")
+        self.ignore("SYSTICK_DelayUs", self.bus.delay)
         self.ignore("ST7565_BlitFullScreen")
         self.call("BOARD_GPIO_Init")
         assert self.read32(GPIOB + 4) & (SCL | SDA) == SCL | SDA
@@ -199,7 +229,7 @@ class Radio(GPS):
         return bytes(self.cpu.mem_read(status, size) + self.cpu.mem_read(frame, frame_size))
 
 
-def verify(elf, nor, stock, research, old, output):
+def verify(elf, nor, stock, research, old, old_tune, output):
     sys.path.insert(0, str(research / "v7/tools"))
     from fwtool import unpack_firmware
     from replay_broadcast import Original, STOCK_HASH
@@ -207,7 +237,9 @@ def verify(elf, nor, stock, research, old, output):
     raw = unpack_firmware(stock.read_bytes()).raw
     assert sha256(raw).hexdigest() == STOCK_HASH
     reference = Original(raw, nor)
-    stock_frames = [packet for packet in reference.start_mode(2, 150) if packet[0] in (0x15, 0x16)]
+    commands = reference.start_mode(2, 150)
+    stock_frames = [packet for packet in commands if packet[0] in (0x15, 0x16)]
+    stock_tune = next(packet for packet in commands if packet[0] == 0x40)
     patch = nor[PATCH:PATCH + SIZE]
     assert len(stock_frames) == 1979 and b"".join(stock_frames) == patch
 
@@ -217,6 +249,15 @@ def verify(elf, nor, stock, research, old, output):
             radio.finish_upload()
             assert not radio.gate and "补丁加载失败" in radio.visible_text("UI_DisplayFM")
         print("Previous build reproduced the loading failure with intact NOR and a fault during transfer")
+        return
+    if old_tune:
+        radio = Radio(elf, nor)
+        radio.finish_upload()
+        assert radio.bus.uploads == [patch] and stock_tune in radio.bus.commands
+        assert not radio.bus.interrupt_queries and not radio.bus.tune_readbacks and not radio.gate
+        assert "调谐失败" in radio.visible_text("UI_DisplayFM")
+        print("Previous build: all 1979 frames accepted and stock 150 kHz LSB tune sent, "
+              "then timed out because no GET_INT_STATUS (0x14) was sent")
         return
 
     frames = []
@@ -239,17 +280,36 @@ def verify(elf, nor, stock, research, old, output):
             assert len(radio.bus.uploads) == (1 if fault == "rejected" else 2)
         else:
             assert radio.gate and radio.bus.frequency == 150
+            assert radio.bus.interrupt_queries == 3 and radio.bus.tune_readbacks == 1
+            assert radio.bus.refclk_settle_us >= 10000 and stock_tune in radio.bus.commands
             assert radio.bus.uploads[-1] == patch
             assert len(radio.bus.uploads) == (2 if fault == "write-nack" else 1)
             if fault == "status-nack":
                 assert radio.bus.faults == 1
-        if fault in (None, "rejected"):
+        if fault is None:
             frames.append(radio.capture())
 
-    radio = Radio(elf, nor, group=3)
-    assert radio.gate and radio.bus.frequency == 11660 and not radio.bus.uploads
+    for group, frequency in ((2, 1125), (3, 11660)):
+        radio = Radio(elf, nor, group=group)
+        assert radio.gate and radio.bus.frequency == frequency and not radio.bus.uploads
+        assert radio.bus.interrupt_queries == 3 and radio.bus.tune_readbacks == 1
+        assert radio.bus.refclk_settle_us >= 10000
     frames.append(radio.capture())
     verify_text(radio, "短波", 0, 4, 127, 13, 0, center=False)
+
+    for fault, status, queries, reads in (
+        ("tune-timeout", "调谐超时", 1000, 0),
+        ("wrong-frequency", "频率回读不符", 3, 1),
+        ("tune-rejected", "芯片拒绝调谐", 0, 0),
+        ("tune-nack", "调谐无应答", 0, 0),
+    ):
+        radio = Radio(elf, nor, fault)
+        radio.finish_upload()
+        assert radio.bus.uploads == [patch] and not radio.gate
+        assert radio.bus.interrupt_queries == queries and radio.bus.tune_readbacks == reads
+        assert status in radio.visible_text("UI_DisplayFM")
+        if fault == "wrong-frequency":
+            frames.append(radio.capture())
 
     corrupt = bytearray(nor)
     corrupt[PATCH + 4] ^= 1
@@ -261,6 +321,8 @@ def verify(elf, nor, stock, research, old, output):
         preview(output, frames)
     print("SSB: 1979 stock frames through SPI2/DMA and PB8/PB9, transient read/write recovery, "
           "bounded retries, CTS timeout, chip rejection, CRC, ordinary AM, and large LCD glyphs passed")
+    print("Tune: GET_INT_STATUS before verified readback, stock 150 kHz LSB and 1125/11660 kHz AM, "
+          "and mute held on timeout, wrong frequency, NACK or tuner ERR")
 
 
 if __name__ == "__main__":
@@ -269,7 +331,10 @@ if __name__ == "__main__":
     parser.add_argument("--nor", type=Path, required=True)
     parser.add_argument("--stock", type=Path, required=True)
     parser.add_argument("--research", type=Path, required=True)
-    parser.add_argument("--expect-old-rejection", action="store_true")
+    baseline = parser.add_mutually_exclusive_group()
+    baseline.add_argument("--expect-old-rejection", action="store_true")
+    baseline.add_argument("--expect-old-tune-failure", action="store_true")
     parser.add_argument("--preview", type=Path)
     args = parser.parse_args()
-    verify(args.elf, args.nor.read_bytes(), args.stock, args.research, args.expect_old_rejection, args.preview)
+    verify(args.elf, args.nor.read_bytes(), args.stock, args.research,
+           args.expect_old_rejection, args.expect_old_tune_failure, args.preview)

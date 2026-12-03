@@ -39,7 +39,7 @@ static bool read_packet(uint8_t *data, size_t length)
     return ok || fail(SI4732_NACK);
 }
 
-static enum si4732_error poll_status(uint8_t mask)
+static enum si4732_error poll_cts(void)
 {
     unsigned missed = 0;
     for (uint32_t attempts = 0; attempts < COMMAND_WAIT_MS; ++attempts) {
@@ -50,8 +50,7 @@ static enum si4732_error poll_status(uint8_t mask)
             if ((status & CTS) != 0u) {
                 if ((status & COMMAND_ERR) != 0u)
                     return SI4732_COMMAND_ERROR;
-                if ((status & mask) == mask)
-                    return SI4732_OK;
+                return SI4732_OK;
             }
         } else if (++missed == STATUS_READ_ATTEMPTS) {
             return SI4732_NACK;
@@ -62,13 +61,11 @@ static enum si4732_error poll_status(uint8_t mask)
     return SI4732_TIMEOUT;
 }
 
-static bool wait_status(uint8_t mask)
+static bool wait_cts(void)
 {
-    const enum si4732_error error = poll_status(mask);
+    const enum si4732_error error = poll_cts();
     return error == SI4732_OK || fail(error);
 }
-
-#define wait_cts() wait_status(CTS)
 
 static bool send_command(const uint8_t *command, size_t length)
 {
@@ -144,19 +141,32 @@ bool si4732_init(void)
     return si4732_get_revision(&revision);
 }
 
+static bool refresh_interrupt_status(void)
+{
+    /* AN332: the STC bit is updated by GET_INT_STATUS, even in polling mode. */
+    const uint8_t command = 0x14u;
+    return send_command(&command, 1u);
+}
+
 static bool wait_for_frequency(uint8_t status_command, uint16_t frequency)
 {
-    const uint8_t tune_status[] = {status_command, 0x01u}; /* acknowledge STC */
-    uint8_t response[8];
-    /* AN332 的状态字同时报告 CTS 与 STC，无需重复发 GET_INT_STATUS。 */
-    if (!wait_status(CTS | STC) || !send_command(tune_status, sizeof tune_status) ||
-        !read_response(response, sizeof response))
-        return false;
-    uint16_t actual = (uint16_t)((uint16_t)response[2] << 8) | response[3];
-    if (actual != frequency)
-        return fail(SI4732_TUNE_MISMATCH);
-    last_error = SI4732_OK;
-    return true;
+    for (unsigned attempts = 0; attempts < COMMAND_WAIT_MS; ++attempts) {
+        if (!refresh_interrupt_status())
+            return false;
+        if (last_status & STC) {
+            const uint8_t tune_status[] = {status_command, 0x01u}; /* acknowledge STC */
+            uint8_t response[8];
+            if (!send_command(tune_status, sizeof tune_status) || !read_response(response, sizeof response))
+                return false;
+            const uint16_t actual = ((uint16_t)response[2] << 8) | response[3];
+            if (actual != frequency)
+                return fail(SI4732_TUNE_MISMATCH);
+            last_error = SI4732_OK;
+            return true;
+        }
+        SYSTICK_DelayUs(1000u);
+    }
+    return fail(SI4732_TIMEOUT);
 }
 
 static bool fm_tune(uint16_t frequency_10khz, bool fast)
@@ -183,6 +193,15 @@ static bool set_property(uint16_t id, uint16_t value)
     return send_command(request, sizeof request);
 }
 
+static bool set_reference_clock(uint16_t reference_hz)
+{
+    if (!set_property(0x0201, reference_hz))
+        return false;
+    /* Original 8.01.49 waits 10 ms between REFCLK_FREQ and the first tune. */
+    SYSTICK_DelayUs(10000u);
+    return true;
+}
+
 bool si4732_fm_seek(uint16_t low, uint16_t high, uint16_t step, bool upward)
 {
     /* 0x080117EC 与 0x0801A478：FM 步进、下限、上限、无回绕的搜台。 */
@@ -199,10 +218,10 @@ bool si4732_fm_seek_cancel(void)
 
 int si4732_fm_seek_poll(uint16_t *frequency)
 {
-    uint8_t status, response[8];
-    if (!read_packet(&status, 1) || (status & COMMAND_ERR))
+    uint8_t response[8];
+    if (!refresh_interrupt_status())
         return -1;
-    if (!(status & STC))
+    if (!(last_status & STC))
         return 0;
     const uint8_t command[] = {0x22, 1}; /* INTACK */
     if (!send_command(command, sizeof command) || !read_response(response, sizeof response))
@@ -218,7 +237,7 @@ bool si4732_fm_setup(uint16_t reference_hz)
     /* 中文版 0x0801A398 的 FM 音量、RDS 属性与 REFCLK，按原厂顺序写入。 */
     return set_property(0x4000, 63) && set_property(0x1500, 1) &&
            set_property(0x1501, 12) && set_property(0x1502, 0xaa01) &&
-           set_property(0x0201, reference_hz);
+           set_reference_clock(reference_hz);
 }
 
 bool si4732_start_am(bool patched)
@@ -243,7 +262,7 @@ enum si4732_error si4732_patch_line(const uint8_t data[8])
     if (!patch_mode || !data || (data[0] != 0x15 && data[0] != 0x16))
         return SI4732_INVALID_ARGUMENT;
     /* POWER_UP 和上一帧均已确认 CTS。每帧发出后确认再继续。 */
-    return write_packet(data, 8u) ? poll_status(CTS) : SI4732_NACK;
+    return write_packet(data, 8u) ? poll_cts() : SI4732_NACK;
 }
 
 bool si4732_am_filter(void)
@@ -261,7 +280,7 @@ bool si4732_am_setup(bool ssb, uint16_t reference_hz)
     const uint8_t agc[] = {0x48, 1, 0};
     return set_property(0x4000, 63) &&
            (ssb || (send_command(agc, sizeof agc) && si4732_am_filter())) &&
-           set_property(0x0201, reference_hz);
+           set_reference_clock(reference_hz);
 }
 
 bool si4732_am_tune(enum si4732_demod mode, uint16_t khz)

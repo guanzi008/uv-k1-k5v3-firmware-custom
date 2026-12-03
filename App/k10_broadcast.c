@@ -159,10 +159,21 @@ void K10_Broadcast_Stop(void)
         RADIO_SetupRegisters(true);
 }
 
+static const char *si4732_tune_error(void)
+{
+    switch (si4732_last_error()) {
+    case SI4732_NACK: return "调谐无应答";
+    case SI4732_TIMEOUT: return "调谐超时";
+    case SI4732_COMMAND_ERROR: return "芯片拒绝调谐";
+    case SI4732_TUNE_MISMATCH: return "频率回读不符";
+    default: return "调谐失败";
+    }
+}
+
 static bool tune(unsigned next)
 {
     mute();
-    bool ok;
+    const char *reason = NULL;
 #ifdef ENABLE_FMRADIO
     if (selected == K10_BC_BK1080) {
         next -= next % 10u;
@@ -170,15 +181,20 @@ static bool tune(unsigned next)
             BK1080_SetFrequency(next / 10u, 1);
         else
             BK1080_Init(next / 10u, 1);
-        ok = BK1080_K10Active();
+        if (!BK1080_K10Active())
+            reason = "调谐失败";
     } else
 #endif
     {
-        ok = selected == K10_BC_FM ? si4732_fm_listen_tune(next)
-                                   : si4732_am_tune(bands[selected].demodulator, next);
+        const bool tuned = selected == K10_BC_FM ? si4732_fm_listen_tune(next)
+                                                : si4732_am_tune(bands[selected].demodulator, next);
+        if (!tuned)
+            reason = si4732_tune_error();
+        else if (sideband(selected) && (!si4732_am_filter() || !si4732_bfo(bfo)))
+            reason = "边带设置失败";
     }
-    if (!ok || (sideband(selected) && (!si4732_am_filter() || !si4732_bfo(bfo)))) {
-        failure("调谐失败");
+    if (reason) {
+        failure(reason);
         return false;
     }
     frequency = next;

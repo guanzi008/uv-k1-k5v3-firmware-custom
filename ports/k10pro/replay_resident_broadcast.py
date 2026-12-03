@@ -29,6 +29,7 @@ class Broadcast(GPS):
         self.broadcast_frequency = 0
         self.connected = True
         self.bad_frequency = False
+        self.si_stc = False
         self.bk_id = 0x1080
         self.bk_connected = True
         self.bk_address = False
@@ -102,6 +103,14 @@ class Broadcast(GPS):
         self.last = packet[0]
         if self.last in (0x20, 0x40):
             self.broadcast_frequency = int.from_bytes(packet[2:4], "big")
+            self.si_stc = False
+        elif packet == b"\x14":
+            self.si_stc = True
+        elif packet in (b"\x22\x01", b"\x42\x01"):
+            assert self.si_stc and not self.gate
+            self.si_stc = False
+        elif packet == b"\x11":
+            self.si_stc = False
         self.ret(cpu, 0)
 
     def read_packet(self, cpu, *_):
@@ -122,12 +131,12 @@ class Broadcast(GPS):
             self.bk_read = None
             response = struct.pack(">H", value)
         elif length == 1:
-            response = b"\x81"
+            response = bytes((0x80 | self.si_stc,))
         elif self.last == 0x10:
             response = b"\x80\x20" + bytes(7)
         else:
             assert self.last in (0x22, 0x42) and length == 8
-            response = b"\x81\0" + struct.pack(">H", self.broadcast_frequency ^ self.bad_frequency) + bytes(4)
+            response = b"\x80\0" + struct.pack(">H", self.broadcast_frequency ^ self.bad_frequency) + bytes(4)
         assert len(response) == length
         cpu.mem_write(address, response)
         self.ret(cpu, length)
@@ -166,6 +175,9 @@ def verify(elf, snapshot):
     app.bad_frequency = True
     app.menu(6300, "广播频")
     assert not app.gate and app.frequency == base and not app.call("K10_Broadcast_Active")
+    status = app.call("K10_Broadcast_Status")
+    expected = "频率回读不符".encode("gb2312") + b"\0"
+    assert bytes(app.cpu.mem_read(status, len(expected))) == expected
     app.bad_frequency = False
 
     before = len(app.packets)
