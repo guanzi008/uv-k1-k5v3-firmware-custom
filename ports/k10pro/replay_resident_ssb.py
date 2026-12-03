@@ -150,6 +150,10 @@ class TunerBus:
                 return status + b"\0" + frequency.to_bytes(2, "big") + bytes(4)
         return status
 
+    def finish_frame(self):
+        if self.frame and self.frame[0] == 0x22 and self.ack:
+            self.command(bytes(self.frame[1:]))
+
     def output(self, _cpu, _event, address, _size, value, _context):
         old = self.lines
         self.lines = (old | value) if address == GPIOB + SET else (old & ~value)
@@ -159,15 +163,15 @@ class TunerBus:
                 self.ack = True
                 self.response = b""
             else:
-                if self.frame and self.frame[0] == 0x22 and self.ack:
-                    self.command(bytes(self.frame[1:]))
+                self.finish_frame()
                 self.frame = None
         elif self.frame is not None and self.lines & SCL and not old & SCL:
             number, bit = divmod(self.edge, 9)
             self.sda = bool(self.lines & SDA)
-            if self.frame and self.frame[0] == 0x23:
-                if bit < 8 and 0 < number <= len(self.response):
-                    self.sda = bool(self.response[number - 1] & (0x80 >> bit))
+            if self.response:
+                index = number - len(self.frame)
+                if bit < 8 and 0 <= index < len(self.response):
+                    self.sda = bool(self.response[index] & (0x80 >> bit))
             elif bit < 8:
                 self.byte = (self.byte << 1) | self.sda
             else:
@@ -187,13 +191,15 @@ class TunerBus:
 
 
 class Radio(GPS):
-    def __init__(self, elf, snapshot, fault=None, *, group=1):
+    tuner_model = TunerBus
+
+    def __init__(self, elf, snapshot, fault=None, *, group=1, open_radio=True):
         super().__init__(elf)
         self.nor[:] = snapshot
         self.nor[0x12000] = group
         self.nor[0x13020] = 1
         self.spi = PatchNor(self, fault == "short-read")
-        self.bus = TunerBus(self, fault)
+        self.bus = self.tuner_model(self, fault)
         self.ignore("SYSTICK_DelayUs", self.bus.delay)
         self.ignore("ST7565_BlitFullScreen")
         self.call("BOARD_GPIO_Init")
@@ -203,9 +209,10 @@ class Radio(GPS):
         self.call("RADIO_ConfigureChannel", 1, 2)
         self.select(0)
         self.set_value("gScreenToDisplay", 0)
-        self.call("ACTION_FM")
-        self.call("GUI_SelectNextDisplay", self.value("gRequestDisplayScreen"))
-        assert self.call("FM_K10Group") == group
+        if open_radio:
+            self.call("ACTION_FM")
+            self.call("GUI_SelectNextDisplay", self.value("gRequestDisplayScreen"))
+            assert self.call("FM_K10Group") == group
 
     def read_buffer(self, cpu, *args):
         offset = cpu.reg_read(UC_ARM_REG_R0)

@@ -83,6 +83,9 @@ def run(args):
             patch = re.search(r"(\d+) stock frames through SPI2/DMA and PB8/PB9", result.stdout)
             if patch:
                 checks[name]["stock_patch_frames"] = int(patch[1])
+        if name == "arm_radio_cycles":
+            for section, payload in re.findall(r"(?m)^(\w+): (\{.*\})$", result.stdout):
+                checks[name][section] = json.loads(payload)
         if name in ("arm_tx", "arm_ft8_tx"):
             ptt_cases = re.search(r"(\d+) PTT cases matched for FM/CW", result.stdout)
             if ptt_cases:
@@ -248,6 +251,7 @@ def run(args):
             image("image_ft8_tx", ft8_tx)
         if ft8_band_ready:
             replay("_band_gpio", ft8_band, *nor_arg)
+            replay("_radio_cycles", ft8_band, *nor_arg, "--jobs", args.jobs)
             if args.stock:
                 replay("_ssb", ft8_band, *nor_arg, *stock_arg)
         if ft8_tx_replay_ready:
