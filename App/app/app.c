@@ -1489,10 +1489,13 @@ void APP_Update(void)
     BOARD_PowerSenseService();
 #ifdef K10PRO_TX
     K10_TX_Service();
-    if (K10_TX_Active())
+    if (K10_TX_Active()) {
+        BACKLIGHT_K10SetActivity(K10_LIGHT_TX);
         return;
+    }
 #endif
 #ifdef K10PRO_PORT
+    BACKLIGHT_K10SetActivity(gCurrentFunction == FUNCTION_RECEIVE ? K10_LIGHT_RX : K10_LIGHT_IDLE);
     if (K10_GNSS_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_GPS)
         gUpdateDisplay = true;
     if (K10_Bluetooth_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_BT)

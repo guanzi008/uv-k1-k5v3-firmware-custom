@@ -74,6 +74,7 @@ void SETTINGS_LoadK10RadioSettings(void)
 {
     uint8_t general[0x27];
     PY25Q16_ReadBuffer(0x13000u, general, sizeof general);
+    gSetting_backlight_on_tx_rx = general[0x21] ? BACKLIGHT_ON_TR_TXRX : BACKLIGHT_ON_TR_OFF;
     BACKLIGHT_ApplyK10Settings(general[0x0d], general + 0x24);
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
     gEeprom.VOX_SWITCH = general[5] == 1;
@@ -162,7 +163,6 @@ static void SETTINGS_LoadK10Defaults(void)
     gSetting_350EN                 = true;
     gSetting_F_LOCK                = F_LOCK_DEF;
     gSetting_ScrambleEnable        = false;
-    gSetting_backlight_on_tx_rx    = BACKLIGHT_ON_TR_OFF;
     gSetting_live_DTMF_decoder     = false;
     gSetting_battery_text          = 2;
 #ifdef ENABLE_AUDIO_BAR

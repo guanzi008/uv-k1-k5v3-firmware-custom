@@ -434,8 +434,19 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
 #endif
 
-        case MENU_COMPAND:
+#ifdef K10PRO_PORT
+        case MENU_K10_BL_RED:
+        case MENU_K10_BL_GREEN:
+        case MENU_K10_BL_BLUE:
+            *pMax = 100;
+            break;
         case MENU_ABR_ON_TX_RX:
+            *pMax = 1;
+            break;
+#else
+        case MENU_ABR_ON_TX_RX:
+#endif
+        case MENU_COMPAND:
             //*pMin = 0;
             *pMax = ARRAY_SIZE(gSubMenu_RX_TX) - 1;
             break;
@@ -937,9 +948,26 @@ void MENU_AcceptSetting(void)
             gEeprom.BACKLIGHT_MIN = MIN(gSubMenuSelection - 1, gEeprom.BACKLIGHT_MIN);
             break;
 
+#ifdef K10PRO_PORT
+        case MENU_K10_BL_RED:
+        case MENU_K10_BL_GREEN:
+        case MENU_K10_BL_BLUE:
+        case MENU_ABR_ON_TX_RX:
+        {
+            const uint32_t address = menu_id == MENU_ABR_ON_TX_RX ? 0x13021u :
+                                     0x13024u + menu_id - MENU_K10_BL_RED;
+            const uint8_t value = gSubMenuSelection;
+            if (K10_MEMORY_WriteConfig(address, &value, 1))
+                SETTINGS_LoadK10RadioSettings();
+            else
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            break;
+        }
+#else
         case MENU_ABR_ON_TX_RX:
             gSetting_backlight_on_tx_rx = gSubMenuSelection;
             break;
+#endif
 
         case MENU_TDR:
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
@@ -1450,9 +1478,20 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = gEeprom.BACKLIGHT_MAX;
             break;
 
+#ifdef K10PRO_PORT
+        case MENU_K10_BL_RED:
+        case MENU_K10_BL_GREEN:
+        case MENU_K10_BL_BLUE:
+            gSubMenuSelection = BACKLIGHT_K10Color(menu_id - MENU_K10_BL_RED);
+            break;
+        case MENU_ABR_ON_TX_RX:
+            gSubMenuSelection = gSetting_backlight_on_tx_rx != BACKLIGHT_ON_TR_OFF;
+            break;
+#else
         case MENU_ABR_ON_TX_RX:
             gSubMenuSelection = gSetting_backlight_on_tx_rx;
             break;
+#endif
 
         case MENU_TDR:
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH

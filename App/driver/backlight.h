@@ -42,7 +42,11 @@ uint8_t BACKLIGHT_GetBrightness(void);
 void BACKLIGHT_ForceOff(void);
 
 #ifdef K10PRO_PORT
+enum K10_BacklightActivity { K10_LIGHT_IDLE, K10_LIGHT_RX, K10_LIGHT_TX };
+
 void BACKLIGHT_ApplyK10Settings(uint8_t mode, const uint8_t rgb[3]);
+unsigned BACKLIGHT_K10Color(unsigned channel);
+void BACKLIGHT_K10SetActivity(enum K10_BacklightActivity activity);
 
 /* 原厂 0–10 分别是常灭、1–5 秒、10–30 秒。 */
 static inline unsigned BACKLIGHT_K10Seconds(unsigned mode)

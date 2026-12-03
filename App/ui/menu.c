@@ -533,6 +533,9 @@ static const uint8_t CatPower[]   = {
 };
 static const uint8_t CatDisplay[] = {
     MENU_MDF, MENU_PONMSG, MENU_ABR, MENU_ABR_MIN, MENU_ABR_MAX,
+#ifdef K10PRO_PORT
+    MENU_K10_BL_RED, MENU_K10_BL_GREEN, MENU_K10_BL_BLUE,
+#endif
     MENU_ABR_ON_TX_RX, MENU_SET_CTR, MENU_SET_INV, MENU_SET_MET, MENU_SET_GUI,
     MENU_VOL,
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
@@ -1455,8 +1458,19 @@ void UI_DisplayMenu(void)
             strcpy(String, gModulationStr[gSubMenuSelection]);
             break;
 
-        case MENU_COMPAND:
+#ifdef K10PRO_PORT
+        case MENU_K10_BL_RED:
+        case MENU_K10_BL_GREEN:
+        case MENU_K10_BL_BLUE:
+            sprintf(String, "%u", (unsigned)gSubMenuSelection);
+            break;
         case MENU_ABR_ON_TX_RX:
+            MENU_SET_CHOICES(gSubMenu_OFF_ON);
+            goto copy_menu_choice;
+#else
+        case MENU_ABR_ON_TX_RX:
+#endif
+        case MENU_COMPAND:
             MENU_SET_CHOICES(gSubMenu_RX_TX);
             goto copy_menu_choice;
 

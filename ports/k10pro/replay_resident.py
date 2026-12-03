@@ -269,10 +269,39 @@ def verify_backlight(elf, nor):
     app.nor[0x13024:0x13027] = bytes((10, 31, 255))
     app.call("SETTINGS_LoadK10RadioSettings")
     assert latch and pwm() == (250, 775, 1250)
+
+    from replay_resident_cps import model_nor_writes
+    from replay_resident_gnss import GPS
+    model_nor_writes(app)
+    expected = bytearray(app.nor[0x13000:0x14000])
+    for label, level in (("红亮度", 12), ("绿亮度", 34), ("蓝亮度", 56)):
+        GPS.menu(app, level, label)
+    expected[0x24:0x27] = bytes((12, 34, 56))
+    assert app.nor[0x13000:0x14000] == expected and pwm() == (300, 850, 1400)
+
+    GPS.menu(app, 1, "收发灯")
+    expected[0x21] = 1
+    assert app.nor[0x13000:0x14000] == expected
+    app.call("BACKLIGHT_K10SetActivity", 1)
+    assert latch and pwm() == (0, 2500, 0)
+    app.call("BACKLIGHT_TurnOff")
+    assert latch and pwm() == (0, 2500, 0)
+    app.call("BACKLIGHT_K10SetActivity", 2)
+    assert latch and pwm() == (2500, 0, 0)
+    app.call("BACKLIGHT_K10SetActivity", 0)
+    assert not latch and pwm() == (0, 0, 0)
+    app.call("BACKLIGHT_TurnOn")
+    assert latch and pwm() == (300, 850, 1400)
+    app.call("BACKLIGHT_K10SetActivity", 1)
+    GPS.menu(app, 0, "收发灯")
+    expected[0x21] = 0
+    assert app.nor[0x13000:0x14000] == expected and pwm() == (300, 850, 1400)
     app.call("BACKLIGHT_ForceOff")
     assert not latch and pwm() == (0, 0, 0)
     print(f"Resident ARM backlight: stock {factory_mode}s, PA13 and RGB PWM {factory_pwm}; "
           "off, wake, seven timer settings and live RGB reload passed")
+    print("Resident ARM backlight menu: RGB and RX/TX switch stored in stock NOR; "
+          "green/red transitions, timeout ordering and normal colour restoration passed")
 
 
 def verify_battery(elf, nor):

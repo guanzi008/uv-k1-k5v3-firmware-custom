@@ -27,6 +27,8 @@
 
 #ifdef K10PRO_PORT
 static uint8_t k10_rgb[3];
+static enum K10_BacklightActivity k10_activity;
+static bool k10_pwm_ready;
 
 void BACKLIGHT_ApplyK10Settings(uint8_t mode, const uint8_t rgb[3])
 {
@@ -35,6 +37,13 @@ void BACKLIGHT_ApplyK10Settings(uint8_t mode, const uint8_t rgb[3])
         k10_rgb[i] = rgb[i] <= 100u ? rgb[i] : 50u;
     if (BACKLIGHT_IsOn())
         BACKLIGHT_TurnOn();
+    else if (k10_activity != K10_LIGHT_IDLE)
+        BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
+}
+
+unsigned BACKLIGHT_K10Color(unsigned channel)
+{
+    return k10_rgb[channel];
 }
 #endif
 
@@ -166,6 +175,7 @@ void BACKLIGHT_InitHardware()
     LL_TIM_EnableCounter(TIM1);
     LL_TIM_EnableCounter(TIM2);
     LL_TIM_EnableCounter(TIM3);
+    k10_pwm_ready = true;
     return;
 #endif
 
@@ -334,10 +344,19 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
     // printf("BL: %d\n", brigtness);
 
 #ifdef K10PRO_PORT
-    const uint32_t level = (uint32_t)brightness * 25u;
-    LL_TIM_OC_SetCompareCH3(TIM1, level * k10_rgb[0] / 255u);
-    LL_TIM_OC_SetCompareCH1(TIM2, level * k10_rgb[1] / 255u);
-    LL_TIM_OC_SetCompareCH2(TIM3, level * k10_rgb[2] / 255u);
+    if (!k10_pwm_ready)
+        return;
+    if (gSetting_backlight_on_tx_rx && k10_activity != K10_LIGHT_IDLE) {
+        LL_TIM_OC_SetCompareCH3(TIM1, k10_activity == K10_LIGHT_TX ? 2500u : 0u);
+        LL_TIM_OC_SetCompareCH1(TIM2, k10_activity == K10_LIGHT_RX ? 2500u : 0u);
+        LL_TIM_OC_SetCompareCH2(TIM3, 0);
+        brightness = 255;
+    } else {
+        const uint32_t level = (uint32_t)brightness * 25u;
+        LL_TIM_OC_SetCompareCH3(TIM1, level * k10_rgb[0] / 255u);
+        LL_TIM_OC_SetCompareCH1(TIM2, level * k10_rgb[1] / 255u);
+        LL_TIM_OC_SetCompareCH2(TIM3, level * k10_rgb[2] / 255u);
+    }
     if (brightness)
         LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_13);
     else
@@ -379,6 +398,20 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
         }
     }
 }
+
+#ifdef K10PRO_PORT
+void BACKLIGHT_K10SetActivity(enum K10_BacklightActivity activity)
+{
+    if (activity == k10_activity)
+        return;
+    k10_activity = activity;
+    if (activity == K10_LIGHT_RX ||
+        (activity == K10_LIGHT_IDLE && gSetting_backlight_on_tx_rx && backlightOn))
+        BACKLIGHT_TurnOn();
+    else if (gSetting_backlight_on_tx_rx)
+        BACKLIGHT_SetHardwareBrightness((uint8_t)currentBrightness);
+}
+#endif
 
 void BACKLIGHT_Update(void)
 {
@@ -430,6 +463,9 @@ uint8_t BACKLIGHT_GetBrightness(void)
 
 void BACKLIGHT_ForceOff(void)
 {
+#ifdef K10PRO_PORT
+    k10_activity = K10_LIGHT_IDLE;
+#endif
     currentIndex = 0;
     currentBrightness = 0;
     targetBrightness = 0;

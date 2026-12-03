@@ -196,6 +196,9 @@ enum
     MENU_K10_FT8,
     MENU_K10_FT8_BIN,
 #endif
+    MENU_K10_BL_RED,
+    MENU_K10_BL_GREEN,
+    MENU_K10_BL_BLUE,
 #endif
 };
 
