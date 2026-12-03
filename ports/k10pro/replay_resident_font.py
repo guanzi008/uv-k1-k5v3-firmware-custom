@@ -30,7 +30,11 @@ def verify(elf):
         return bytes(app.cpu.mem_read(frame + page * WIDTH + x, count))
 
     nor[ANCHOR:ANCHOR + 8] = FACTORY
+    ascii_a = 0x56600 + 14 * (ord("A") - 0x21)
+    large = bytes(range(1, 15))
+    nor[ascii_a:ascii_a + 14] = large
     assert app.call("K10_FONT_ChannelName", 0, 33, 0, 0, 1)
+    assert get(0, 33, 7) == large[:7] and get(1, 33, 7) == large[7:]
     assert get(0, 41, 3) == b"\x80\x04\x02"
     assert get(1, 41, 3) == b"\0\x04\0"
 

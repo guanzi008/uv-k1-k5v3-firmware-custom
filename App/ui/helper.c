@@ -15,6 +15,7 @@
  */
 
 #include <string.h>
+#include <stddef.h>
 
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
@@ -28,40 +29,76 @@
 #include "k10_font.h"
 #endif
 
-static const char gUiText[UI_TEXT_COUNT][UI_TEXT_SIZE] FW_ASSET = {
-    [UI_TEXT_VFO_NORMAL]           = "",
-    [UI_TEXT_VFO_BUSY]             = UI_LABEL("BUSY", "信道忙"),
-    [UI_TEXT_VFO_BAT_LOW]          = UI_LABEL("BAT LOW", "电量低"),
-    [UI_TEXT_VFO_TX_DISABLE]       = UI_LABEL("TX DISABLE", "禁止发射"),
-    [UI_TEXT_VFO_TIMEOUT]          = UI_LABEL("TIMEOUT", "发射超时"),
-    [UI_TEXT_VFO_VOLT_HIGH]        = UI_LABEL("VOLT HIGH", "电压过高"),
-    [UI_TEXT_LOW_BATTERY]          = UI_LABEL("LOW BATTERY", "电量不足"),
-    [UI_TEXT_SCAN_LIST]            = UI_LABEL("SCAN LIST ", "扫描组 "),
-    [UI_TEXT_TRIPLE_WATCH]         = UI_LABEL("TRIPLE WATCH", "三守候"),
-    [UI_TEXT_QUAD_WATCH]           = UI_LABEL("QUAD WATCH", "四守候"),
-    [UI_TEXT_UNLOCK_KEYBOARD]      = UI_LABEL("UNLOCK KEYBOARD", "长按#解锁"),
-    [UI_TEXT_SCANNER_SAVE_PROMPT]  = UI_LABEL("Save?", "保存？"),
-    [UI_TEXT_SCANNER_SAVE_PREFIX]  = UI_LABEL("Save:", "保存 "),
-    [UI_TEXT_SCANNER_SEARCH_FREQ]  = UI_LABEL("Search Freq", "搜索频率"),
-    [UI_TEXT_SCANNER_SEARCH_TONE]  = UI_LABEL("Search Tone", "搜索亚音"),
-    [UI_TEXT_SCANNER_COMPLETE]     = UI_LABEL("Scan Complete", "扫描完成"),
-    [UI_TEXT_SCANNER_FAILED]       = UI_LABEL("Scan Failed", "扫描失败"),
-    [UI_TEXT_SCANNER_FREQ_UNKNOWN] = UI_LABEL("Freq:---.-----", "频率 ---.-----"),
-    [UI_TEXT_SCANNER_TONE_UNKNOWN] = UI_LABEL("Tone:---", "亚音 ---"),
-    [UI_TEXT_SCANNER_TONE_NONE]    = UI_LABEL("Tone:None", "亚音 无"),
-    [UI_TEXT_APP_TITLE]            = UI_LABEL("F4HWN APPS", "扩展应用"),
-    [UI_TEXT_APP_ERROR]            = UI_LABEL("APP ERROR", "应用错误"),
-    [UI_TEXT_PRESS_ANY_KEY]        = UI_LABEL("Press any key", "请按任意键"),
-    [UI_TEXT_NO_APPS]              = UI_LABEL("NO APPS", "无应用"),
-    [UI_TEXT_BAD_SLOT]             = UI_LABEL("BAD SLOT", "槽位异常"),
-    [UI_TEXT_NO_APP]               = UI_LABEL("NO APP", "无应用"),
-    [UI_TEXT_UPDATE_APP]           = UI_LABEL("UPDATE APP", "升级应用"),
-    [UI_TEXT_UPDATE_FIRMWARE]      = UI_LABEL("UPDATE FIRMWARE", "升级固件"),
-    [UI_TEXT_REINSTALL_APP]        = UI_LABEL("REINSTALL APP", "重装应用"),
-    [UI_TEXT_AUTH]                 = UI_LABEL("AUTH", "校验"),
-    [UI_TEXT_NOT_SUPPORTED]        = UI_LABEL("NOT SUPPORTED", "不支持"),
-    [UI_TEXT_ERROR]                = UI_LABEL("ERROR", "错误"),
-};
+#if !defined(K10PRO_PORT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
+#define APPLICATION_TEXT_ENTRIES(X) \
+    X(UI_TEXT_APP_TITLE, UI_LABEL("F4HWN APPS", "扩展应用")) \
+    X(UI_TEXT_APP_ERROR, UI_LABEL("APP ERROR", "应用错误")) \
+    X(UI_TEXT_NO_APPS, UI_LABEL("NO APPS", "无应用")) \
+    X(UI_TEXT_BAD_SLOT, UI_LABEL("BAD SLOT", "槽位异常")) \
+    X(UI_TEXT_NO_APP, UI_LABEL("NO APP", "无应用")) \
+    X(UI_TEXT_UPDATE_APP, UI_LABEL("UPDATE APP", "升级应用")) \
+    X(UI_TEXT_UPDATE_FIRMWARE, UI_LABEL("UPDATE FIRMWARE", "升级固件")) \
+    X(UI_TEXT_REINSTALL_APP, UI_LABEL("REINSTALL APP", "重装应用")) \
+    X(UI_TEXT_AUTH, UI_LABEL("AUTH", "校验")) \
+    X(UI_TEXT_NOT_SUPPORTED, UI_LABEL("NOT SUPPORTED", "不支持")) \
+    X(UI_TEXT_ERROR, UI_LABEL("ERROR", "错误"))
+#else
+#define APPLICATION_TEXT_ENTRIES(X)
+#endif
+
+#if !defined(K10PRO_PORT) || defined(ENABLE_FEAT_F4HWN_FULL_WATCH)
+#define FULL_WATCH_TEXT_ENTRIES(X) \
+    X(UI_TEXT_TRIPLE_WATCH, UI_LABEL("TRIPLE WATCH", "三守候")) \
+    X(UI_TEXT_QUAD_WATCH, UI_LABEL("QUAD WATCH", "四守候"))
+#else
+#define FULL_WATCH_TEXT_ENTRIES(X)
+#endif
+
+#define UI_TEXT_ENTRIES(X) \
+    X(UI_TEXT_VFO_NORMAL, "") \
+    X(UI_TEXT_VFO_BUSY, UI_LABEL("BUSY", "信道忙")) \
+    X(UI_TEXT_VFO_BAT_LOW, UI_LABEL("BAT LOW", "电量低")) \
+    X(UI_TEXT_VFO_TX_DISABLE, UI_LABEL("TX DISABLE", "禁止发射")) \
+    X(UI_TEXT_VFO_TIMEOUT, UI_LABEL("TIMEOUT", "发射超时")) \
+    X(UI_TEXT_VFO_VOLT_HIGH, UI_LABEL("VOLT HIGH", "电压过高")) \
+    X(UI_TEXT_LOW_BATTERY, UI_LABEL("LOW BATTERY", "电量不足")) \
+    X(UI_TEXT_SCAN_LIST, UI_LABEL("SCAN LIST ", "扫描组 ")) \
+    FULL_WATCH_TEXT_ENTRIES(X) \
+    X(UI_TEXT_UNLOCK_KEYBOARD, UI_LABEL("UNLOCK KEYBOARD", "长按#解锁")) \
+    X(UI_TEXT_SCANNER_SAVE_PROMPT, UI_LABEL("Save?", "保存？")) \
+    X(UI_TEXT_SCANNER_SAVE_PREFIX, UI_LABEL("Save:", "保存 ")) \
+    X(UI_TEXT_SCANNER_SEARCH_FREQ, UI_LABEL("Search Freq", "搜索频率")) \
+    X(UI_TEXT_SCANNER_SEARCH_TONE, UI_LABEL("Search Tone", "搜索亚音")) \
+    X(UI_TEXT_SCANNER_COMPLETE, UI_LABEL("Scan Complete", "扫描完成")) \
+    X(UI_TEXT_SCANNER_FAILED, UI_LABEL("Scan Failed", "扫描失败")) \
+    X(UI_TEXT_SCANNER_FREQ_UNKNOWN, UI_LABEL("Freq:---.-----", "频率 ---.-----")) \
+    X(UI_TEXT_SCANNER_TONE_UNKNOWN, UI_LABEL("Tone:---", "亚音 ---")) \
+    X(UI_TEXT_SCANNER_TONE_NONE, UI_LABEL("Tone:None", "亚音 无")) \
+    X(UI_TEXT_PRESS_ANY_KEY, UI_LABEL("Press any key", "请按任意键")) \
+    APPLICATION_TEXT_ENTRIES(X)
+
+#if defined(K10PRO_PORT) && !defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+/* Keep strings adjacent and index their byte offsets on the K10. */
+#define UI_TEXT_MEMBER(id, value) char id[sizeof(value)];
+struct ui_text_bank { UI_TEXT_ENTRIES(UI_TEXT_MEMBER) };
+#undef UI_TEXT_MEMBER
+#define UI_TEXT_INIT(id, value) .id = value,
+static const struct ui_text_bank gUiText = { UI_TEXT_ENTRIES(UI_TEXT_INIT) };
+#undef UI_TEXT_INIT
+#define UI_TEXT_OFFSET(id, value) [id] = offsetof(struct ui_text_bank, id),
+static const uint8_t gUiTextOffsets[UI_TEXT_COUNT] = { UI_TEXT_ENTRIES(UI_TEXT_OFFSET) };
+#undef UI_TEXT_OFFSET
+#define UI_TEXT_CHECK(id, value) _Static_assert(offsetof(struct ui_text_bank, id) <= UINT8_MAX, "K10 UI text offset");
+UI_TEXT_ENTRIES(UI_TEXT_CHECK)
+#undef UI_TEXT_CHECK
+#else
+#define UI_TEXT_INIT(id, value) [id] = value,
+static const char gUiText[UI_TEXT_COUNT][UI_TEXT_SIZE] FW_ASSET = { UI_TEXT_ENTRIES(UI_TEXT_INIT) };
+#undef UI_TEXT_INIT
+#endif
+#undef UI_TEXT_ENTRIES
+#undef APPLICATION_TEXT_ENTRIES
+#undef FULL_WATCH_TEXT_ENTRIES
 
 void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
 {
@@ -74,7 +111,15 @@ void UI_LoadText(char *buffer, uint32_t size, UI_Text_t text)
         return;
     }
 
+#if defined(K10PRO_PORT) && !defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+    const char *message = (const char *)&gUiText + gUiTextOffsets[text];
+    uint32_t remaining = MIN(size, UI_TEXT_SIZE);
+    while (--remaining && *message)
+        *buffer++ = *message++;
+    *buffer = '\0';
+#else
     FW_ASSETS_ReadStr(buffer, gUiText[text], MIN(size, sizeof(gUiText[0])));
+#endif
 }
 
 
@@ -105,6 +150,10 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
 {
     const size_t Length = strlen(pString);
     const unsigned int char_spacing = FONT_SMALL_WIDTH + 1u;
+#if defined(K10PRO_PORT) && defined(ENABLE_SMALL_BOLD) && !defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+    const bool bold = font == FONT_SMALL_BOLD;
+    font = FONT_SMALL_NORMAL;
+#endif
     for (size_t i = 0; i < Length; i++) {
         const unsigned int index = pString[i] - ' ' - 1;
         if (pString[i] > ' ' && pString[i] < 127) {
@@ -114,11 +163,20 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
                            buffer + offset, FONT_SMALL_WIDTH);
 #else
             uint16_t bit = index * FONT_SMALL_WIDTH * 7u;
+#if defined(K10PRO_PORT) && defined(ENABLE_SMALL_BOLD)
+            uint8_t previous = 0;
+#endif
 
             for (uint8_t column = 0; column < FONT_SMALL_WIDTH; column++) {
                 const uint16_t byte = bit >> 3;
                 const uint16_t packed = font[byte] | ((uint16_t)font[byte + 1u] << 8);
-                buffer[offset + column] = (packed >> (bit & 7u)) & 0x7Fu;
+                const uint8_t pixels = (packed >> (bit & 7u)) & 0x7Fu;
+#if defined(K10PRO_PORT) && defined(ENABLE_SMALL_BOLD)
+                buffer[offset + column] = pixels | previous;
+                previous = bold ? pixels : 0;
+#else
+                buffer[offset + column] = pixels;
+#endif
                 bit += 7u;
             }
 #endif

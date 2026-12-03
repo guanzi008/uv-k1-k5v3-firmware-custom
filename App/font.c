@@ -15,9 +15,13 @@
  */
 
 #include <assert.h>
+#include <string.h>
 
 #include "font.h"
 #include "fw_assets.h"
+#ifdef K10PRO_PORT
+#include "driver/py25q16.h"
+#endif
 
 // removed last and middle column which was all 0x00
 // also the space char is not needed 
@@ -226,6 +230,34 @@ void FONT_DrawBigGlyph(uint8_t glyph, uint8_t *top, uint8_t *bottom)
     // The caller maps validated ASCII '!'..'~' to glyph 0..93.
     FW_ASSETS_Read(gFontBig[glyph], top, 7);
     FW_ASSETS_Read(gFontBig[glyph] + 7, bottom, 7);
+}
+#elif defined(K10PRO_PORT)
+void FONT_DrawBigGlyph(uint8_t glyph, uint8_t *top, uint8_t *bottom)
+{
+    uint8_t stock[14];
+    PY25Q16_ReadBuffer(0x56600u + 14u * glyph, stock, sizeof stock);
+    uint8_t valid = UINT8_MAX;
+    for (unsigned i = 0; i < sizeof stock; ++i)
+        valid &= stock[i];
+    if (valid != UINT8_MAX) {
+        memcpy(top, stock, 7);
+        memcpy(bottom, stock + 7, 7);
+        return;
+    }
+
+    // The resident compact alphabet keeps text readable with an erased font bank.
+    unsigned bit = glyph * FONT_SMALL_WIDTH * 7u;
+    for (unsigned column = 0; column < FONT_SMALL_WIDTH; ++column, bit += 7u) {
+        const unsigned byte = bit >> 3;
+        const unsigned packed = gFontSmallPacked[byte] | (unsigned)gFontSmallPacked[byte + 1u] << 8;
+        unsigned rows = (packed >> (bit & 7u)) & 127u;
+        unsigned pixels = 0;
+        for (unsigned row = 0; row < 7u; ++row, rows >>= 1)
+            pixels |= (rows & 1u ? 3u : 0u) << (2u * row);
+        top[column] = pixels;
+        bottom[column] = pixels >> 8;
+    }
+    top[6] = bottom[6] = 0;
 }
 #else
 
@@ -784,7 +816,7 @@ const uint8_t gFontSmallPacked[FONT_SMALL_PACKED_SIZE] =
     0x04, 0x04, 0x01, 0x00,
 };
 
-#ifdef ENABLE_SMALL_BOLD
+#if defined(ENABLE_SMALL_BOLD) && !defined(K10PRO_PORT)
 const uint8_t gFontSmallBoldPacked[FONT_SMALL_PACKED_SIZE] =
 {
     0x00, 0x80, 0xD7, 0x0B, 0x00, 0x18, 0x0C, 0x00, 0x83, 0x01, 0x40, 0xF1, 0x51, 0x7C,

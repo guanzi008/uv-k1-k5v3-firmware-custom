@@ -85,8 +85,13 @@ extern const uint8_t gFont3x5[96][3];
     extern const uint8_t gFontSmallPacked[FONT_SMALL_PACKED_SIZE];
     #define FONT_SMALL_NORMAL gFontSmallPacked
     #ifdef ENABLE_SMALL_BOLD
-        extern const uint8_t gFontSmallBoldPacked[FONT_SMALL_PACKED_SIZE];
-        #define FONT_SMALL_BOLD gFontSmallBoldPacked
+        #ifdef K10PRO_PORT
+            /* UI_PrintStringBuffer thickens the compact font when given this pointer. */
+            #define FONT_SMALL_BOLD (gFontSmallPacked + 1)
+        #else
+            extern const uint8_t gFontSmallBoldPacked[FONT_SMALL_PACKED_SIZE];
+            #define FONT_SMALL_BOLD gFontSmallBoldPacked
+        #endif
     #endif
     // Without the firmware assets there is a single text family.
     #define FONT_GetSmallFont(variant, bold) ((void)(variant), (bold) ? FONT_SMALL_BOLD : FONT_SMALL_NORMAL)

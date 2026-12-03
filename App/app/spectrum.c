@@ -1406,6 +1406,7 @@ static uint16_t InterpolateRssi(uint8_t bars, uint16_t pos256)
 
 // Half-step bridging helper: compute crestTop/crestBot for column x
 // from a topY-like array.
+#ifndef K10PRO_PORT
 static void CalcCrest(const uint8_t *yArr, uint8_t x,
                       uint8_t *crestTop, uint8_t *crestBot)
 {
@@ -1445,6 +1446,8 @@ Start:
 // Draw the spectrum curve (solid crest + checkerboard body) and the peak hold
 // dotted trace.  Both use the same half-step bridging so the peak hold crest
 // shape mirrors the live crest exactly, just rendered with a dotted pattern.
+#endif
+
 static void DrawSpectrumCurve(const uint8_t *topY)
 {
     // Pass 1: update peakHoldY[] from topY[] before rendering so that the
@@ -1474,11 +1477,19 @@ static void DrawSpectrumCurve(const uint8_t *topY)
         }
     }
 
-    // Pass 2: draw live curve (solid) then peak hold (dotted).
+    // Pass 2: draw the live signal and peak hold.
     for (uint8_t x = 0; x < 128; x++)
     {
         // --- Live spectrum crest + body ---
         uint8_t y0 = topY[x];
+#ifdef K10PRO_PORT
+        // The stock panel uses a column per point. Keep the existing decay and sweep controls.
+        for (uint8_t y = y0; y <= DrawingEndY; ++y)
+            PutPixel(x, y, true);
+        const uint8_t peak = peakHoldY[x];
+        if (peak < y0 && peak <= DrawingEndY)
+            PutPixel(x, peak, true);
+#else
         if (y0 != SPECTRUM_TOPY_SKIP && y0 <= DrawingEndY)
         {
             uint8_t crestTop, crestBot;
@@ -1493,7 +1504,6 @@ static void DrawSpectrumCurve(const uint8_t *topY)
                 if (((x + y) & 1) == 0)
                     PutPixel(x, y, true);
         }
-
         // --- Peak hold dotted crest ---
         uint8_t ph = peakHoldY[x];
         if (ph != PEAK_HOLD_INIT && ph <= DrawingEndY)
@@ -1506,6 +1516,7 @@ static void DrawSpectrumCurve(const uint8_t *topY)
                 if (((x + y) & 1) == 0)
                     PutPixel(x, y, true);
         }
+#endif
     }
 }
 
