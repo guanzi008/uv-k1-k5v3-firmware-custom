@@ -316,6 +316,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_GPS:
         case MENU_K10_BT:
         case MENU_K10_AUDIO:
+        case MENU_K10_WX_AUTO:
         case MENU_K10_CW:
         case MENU_K10_APRS:
         case MENU_K10_APRS_CH:
@@ -725,6 +726,16 @@ void MENU_AcceptSetting(void)
             else
                 K10_Audio_Stop();
             break;
+        case MENU_K10_WX_AUTO: {
+            const uint8_t enabled = gSubMenuSelection != 0;
+            if (K10_MEMORY_WriteConfig(0x13003u, &enabled, 1)) {
+                gEeprom.NOAA_AUTO_SCAN = enabled;
+                gFlagReconfigureVfos = true;
+            } else {
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            }
+            break;
+        }
         case MENU_K10_BC_MODE:
             K10_Broadcast_SetMode(gSubMenuSelection);
             break;
@@ -1312,6 +1323,9 @@ void MENU_ShowCurrentSetting(void)
             break;
         case MENU_K10_AUDIO:
             gSubMenuSelection = K10_Audio_Active();
+            break;
+        case MENU_K10_WX_AUTO:
+            gSubMenuSelection = gEeprom.NOAA_AUTO_SCAN;
             break;
         case MENU_K10_BC_MODE:
             gSubMenuSelection = K10_Broadcast_Mode();

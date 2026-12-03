@@ -7,6 +7,7 @@
 bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow);
 void K10_RX_RestoreAudio(void);
 void K10_RX_Configure(VFO_Info_t *vfo);
+void K10_RX_ConfigureFrequency(VFO_Info_t *vfo, uint32_t nominal);
 void K10_RX_Stop(void);
 bool K10_RX_IsTuned(void);
 unsigned K10_RX_CwPitch(void);

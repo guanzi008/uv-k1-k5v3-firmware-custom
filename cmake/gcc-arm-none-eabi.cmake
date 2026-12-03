@@ -31,6 +31,10 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -fdata-sections -ffunction-sections")
 
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3")
 set(CMAKE_C_FLAGS_RELEASE "-Os -g0")
+if(K10PRO_PORT)
+    # Prefer shared routines in the K10 Pro application window.
+    string(APPEND CMAKE_C_FLAGS_RELEASE " -fno-inline-small-functions")
+endif()
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g3")
 set(CMAKE_CXX_FLAGS_RELEASE "-Os -g0")
 

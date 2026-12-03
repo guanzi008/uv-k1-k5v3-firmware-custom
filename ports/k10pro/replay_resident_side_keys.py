@@ -97,6 +97,11 @@ def verify_accessories(elf, archive):
     app.feed("GPRMC,123519.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
     assert app.fix() is not None
     assert (app.read32(GPIO + 0x24) >> 8) & 0xff == 0x44 and app.read32(CHANNEL) & 1
+    if "gWakeUp" in app.symbols:
+        app.ignore("ST7565_FixInterfGlitch")
+        app.set_value("gWakeUp", 1)
+        app.call("APP_TimeSlice500ms")
+        assert app.call("K10_Bluetooth_State") and app.registers[0x33] & 2
     app.key_hold(SK2)
     app.write32(AHB, 1)
     app.write32(CHANNEL, 1)

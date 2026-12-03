@@ -78,6 +78,7 @@
     #include "k10_gnss.h"
     #include "k10_rx.h"
     #include "k10_scan.h"
+    #include "k10_weather.h"
     #include "k10_signaling.h"
 #endif
 #ifdef K10PRO_TX
@@ -1425,7 +1426,7 @@ void APP_HandleEndTransmission(void) {
     gFlagEndTransmission = false;
 }
 
-#if defined(ENABLE_VOX) && !defined(K10PRO_TX)
+#if defined(ENABLE_VOX) && !defined(K10PRO_PORT)
 static void HandleVox(void)
 {
 #ifdef ENABLE_DTMF_CALLING
@@ -1707,7 +1708,14 @@ void APP_Update(void)
     if (gReducedService)
         return;
 
-    if (gCurrentFunction != FUNCTION_TRANSMIT)
+#ifdef K10PRO_PORT
+    const enum K10_WeatherMode weather = K10_WeatherPoll();
+#endif
+    if (gCurrentFunction != FUNCTION_TRANSMIT
+#ifdef K10PRO_PORT
+        && weather != K10_WEATHER_RECEIVE
+#endif
+    )
         HandleFunction();
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
@@ -1744,6 +1752,9 @@ void APP_Update(void)
 
     // toggle between the VFO's if dual watch is enabled
     if (!SCANNER_IsScanning()
+#ifdef K10PRO_PORT
+        && weather == K10_WEATHER_OFF
+#endif
         && gEeprom.DUAL_WATCH != DUAL_WATCH_OFF
         && gScheduleDualWatch
         && gScanStateDir == SCAN_OFF
@@ -1782,7 +1793,7 @@ void APP_Update(void)
     }
 #endif
 
-#if defined(ENABLE_VOX) && !defined(K10PRO_TX)
+#if defined(ENABLE_VOX) && !defined(K10PRO_PORT)
     if (gEeprom.VOX_SWITCH)
         HandleVox();
 #endif
@@ -1797,6 +1808,9 @@ void APP_Update(void)
             || gScanStateDir != SCAN_OFF
             || gCssBackgroundScan
             || gScreenToDisplay != DISPLAY_MAIN
+#ifdef K10PRO_PORT
+            || weather != K10_WEATHER_OFF
+#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
             || gFmRadioMode
 #endif
@@ -1953,7 +1967,7 @@ void CheckKeys(void)
     const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
 #endif
 
-#ifdef ENABLE_FEAT_F4HWN
+#if defined(ENABLE_FEAT_F4HWN) && !defined(K10PRO_PORT)
     if (gSetting_set_ptt_session)
     {
         if (serialConfigInProgress)
@@ -2428,7 +2442,9 @@ void APP_TimeSlice500ms(void)
 #ifdef ENABLE_FEAT_F4HWN_LOGO_SAV
         ScreenSaverExit();
 #endif
+#ifndef K10PRO_PORT
         BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, false);
+#endif
         gPowerSave_10ms = gEeprom.BATTERY_SAVE * 10;
         gWakeUp = false;
         gUpdateDisplay = true;
@@ -2475,11 +2491,13 @@ void APP_TimeSlice500ms(void)
         gSleepModeCountdown_500ms = gSetting_set_off * 120;
     }
 
+#ifndef K10PRO_PORT
     if (gWakeUp) {
         static uint8_t counter = 0;
         counter = (counter + 1) % 4;
         BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, (counter == 0));
     }
+#endif
 #endif
 
     if (gReducedService)
@@ -2688,6 +2706,10 @@ static void TX1750_Off(void)
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef K10PRO_PORT
+    if (Key == KEY_EXIT && bKeyPressed && !bKeyHeld && K10_WeatherAcknowledge()) {
+        BACKLIGHT_TurnOn();
+        return;
+    }
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (Key == KEY_PTT && gFmRadioMode) {
         if (bKeyPressed) {

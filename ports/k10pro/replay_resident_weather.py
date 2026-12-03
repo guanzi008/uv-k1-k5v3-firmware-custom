@@ -53,6 +53,7 @@ class Radio(Receiver):
 
         address = self.symbols["UI_PrintStringSmallNormal"][0] & ~1
         hook = self.cpu.hook_add(UC_HOOK_CODE, text, begin=address, end=address)
+        self.cpu.mem_write(0x40013008, struct.pack("<I", 3))  # SPI1 TXE and RXNE.
         self.call("UI_DisplayMain")
         self.cpu.hook_del(hook)
         return labels

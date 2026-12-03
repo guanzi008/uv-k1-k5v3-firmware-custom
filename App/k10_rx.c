@@ -306,11 +306,10 @@ unsigned K10_RX_CwPitch(void)
     return pitch >= 400 && pitch <= 1500 ? pitch : 800;
 }
 
-void K10_RX_Configure(VFO_Info_t *vfo)
+void K10_RX_ConfigureFrequency(VFO_Info_t *vfo, uint32_t nominal)
 {
     disarm_receive();
     BK4819_WriteRegister(BK4819_REG_30, 0);
-    const uint32_t nominal = vfo->pRX->Frequency;
     uint32_t frequency = nominal;
     if (vfo->Modulation == MODULATION_CW)
         frequency += K10_RX_CwPitch() / 10u;
@@ -337,15 +336,22 @@ void K10_RX_Configure(VFO_Info_t *vfo)
     if (!drain_interrupts() || !apply_squelch(vfo))
         return;
 
-    uint16_t mask = apply_tone(vfo);
-    mask |= K10_SIGNAL_Configure(vfo);
+    const bool weather = IS_NOAA_CHANNEL(vfo->CHANNEL_SAVE);
+    uint16_t mask = CARRIER_OPEN | CARRIER_CLOSE;
+    if (!weather)
+        mask = apply_tone(vfo) | K10_SIGNAL_Configure(vfo);
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
-    mask |= K10_TX_ArmVox(vfo->Modulation);
+    mask |= K10_TX_ArmVox(weather ? MODULATION_AM : vfo->Modulation);
 #endif
-    rx.tail_armed = vfo->Modulation == MODULATION_FM && (rx.tone_type || vfo->SquelchLevel);
+    rx.tail_armed = !weather && vfo->Modulation == MODULATION_FM && (rx.tone_type || vfo->SquelchLevel);
     BK4819_WriteRegister(BK4819_REG_3F, mask);
     BK4819_RX_TurnOn();
     rx.armed = true;
+}
+
+void K10_RX_Configure(VFO_Info_t *vfo)
+{
+    K10_RX_ConfigureFrequency(vfo, vfo->pRX->Frequency);
 }
 
 static void close_carrier(void)

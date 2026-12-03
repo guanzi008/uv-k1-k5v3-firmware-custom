@@ -207,6 +207,7 @@ def run(args):
             replay("_tx", tx_replay, *nor_arg, *stock_arg)
             if args.stock:
                 replay("_weather", tx_replay, *stock_arg, "--research", args.research)
+                replay("_weather_alert", tx_replay, *stock_arg, "--research", args.research)
                 if args.nor:
                     replay("_side_keys", tx_replay, *stock_arg, *nor_arg, "--research", args.research)
             if args.nor:

@@ -46,6 +46,7 @@
     #include "k10_cw.h"
     #include "k10_rx.h"
     #include "k10_scan.h"
+    #include "k10_weather.h"
 #endif
 #ifdef K10PRO_TX
     #include "k10_tx.h"
@@ -930,9 +931,14 @@ void RADIO_SetupRegisters(bool switchToForeground)
 #endif
     if (K10_Broadcast_Active() || K10_CW_Active())
         return;
+    if (switchToForeground)
+        K10_WeatherReset();
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
-    K10_RX_Configure(gRxVfo);
+    const uint16_t channel = K10_WeatherChannel(gEeprom.RX_VFO);
+    const uint32_t frequency = IS_NOAA_CHANNEL(channel)
+                             ? NoaaFrequencyTable[channel - NOAA_CHANNEL_FIRST] : gRxVfo->pRX->Frequency;
+    K10_RX_ConfigureFrequency(gRxVfo, frequency);
     gRxIdleMode = false;
 #else
     BK4819_FilterBandwidth_t Bandwidth = gRxVfo->CHANNEL_BANDWIDTH;

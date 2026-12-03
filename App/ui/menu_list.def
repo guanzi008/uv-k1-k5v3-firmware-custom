@@ -64,6 +64,7 @@
     MENU_ITEM("BcSave",      "存电台", MENU_K10_BC_SAVE)
     MENU_ITEM("RxADC",       "音频采", MENU_K10_AUDIO)
     MENU_ITEM("RxCode",      "收信令", MENU_K10_RX_SIGNAL)
+    MENU_ITEM("WxAuto",      "搜气象", MENU_K10_WX_AUTO)
     MENU_ITEM("CWDec",       "电码译", MENU_K10_CW)
     MENU_ITEM("CWWPM",       "电码速", MENU_K10_CW_WPM)
     MENU_ITEM("AprsRx",      "收报文", MENU_K10_APRS)

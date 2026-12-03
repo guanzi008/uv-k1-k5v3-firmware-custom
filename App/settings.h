@@ -308,6 +308,10 @@ typedef struct {
 #endif
 #ifdef K10PRO_PORT
     uint8_t               KEY_3_ACTION[2];
+#ifndef ENABLE_NOAA
+    bool                  NOAA_AUTO_SCAN;
+#endif
+    uint8_t               NOAA_REPLY_SECONDS;
 #endif
 } EEPROM_Config_t;
 

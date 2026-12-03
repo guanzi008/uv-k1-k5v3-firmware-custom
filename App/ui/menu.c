@@ -567,7 +567,7 @@ static const uint8_t CatRadio[]   = {
 #ifdef K10PRO_PORT
     MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
     MENU_K10_BC_PRESET, MENU_K10_BC_SAVE,
-    MENU_K10_RX_SIGNAL, MENU_K10_CW, MENU_K10_CW_WPM,
+    MENU_K10_RX_SIGNAL, MENU_K10_WX_AUTO, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
 #ifdef K10PRO_TX
     MENU_K10_APRS_SEND,
@@ -1492,6 +1492,9 @@ void UI_DisplayMenu(void)
         case MENU_D_DCD:
 #endif
         case MENU_D_LIVE_DEC:
+#ifdef K10PRO_PORT
+        case MENU_K10_WX_AUTO:
+#endif
         #ifdef ENABLE_NOAA
             case MENU_NOAA_S:
         #endif

@@ -42,6 +42,7 @@
 #include "k10_font.h"
 #include "k10_scan.h"
 #include "k10_signaling.h"
+#include "k10_weather.h"
 #endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     #include "k5viewer.h"
@@ -1527,7 +1528,11 @@ void UI_DisplayMain(void)
             displayChannel = displayVfo->CHANNEL_SAVE;
 #else
         const VFO_Info_t *displayVfo = &gEeprom.VfoInfo[vfo_num];
+#ifdef K10PRO_PORT
+        const uint16_t displayChannel = K10_WeatherChannel(vfo_num);
+#else
         const uint16_t displayChannel = gEeprom.ScreenChannel[vfo_num];
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1695,6 +1700,10 @@ void UI_DisplayMain(void)
         }
 
         uint32_t frequency = displayVfo->pRX->Frequency;
+#ifdef K10PRO_PORT
+        if (IS_NOAA_CHANNEL(displayChannel))
+            frequency = NoaaFrequencyTable[displayChannel - NOAA_CHANNEL_FIRST];
+#endif
 
         if (gCurrentFunction == FUNCTION_TRANSMIT)
         {   // transmitting
@@ -1748,7 +1757,12 @@ void UI_DisplayMain(void)
                             #endif
                         }
 
-                        GUI_DisplaySmallest(String, 10, RxLine == 0 ? 1 : 33, false, true);
+#ifdef K10PRO_PORT
+                        if (K10_WeatherAlert())
+                            UI_PrintStringSmallNormal("告警", 10, 0, line);
+                        else
+#endif
+                            GUI_DisplaySmallest(String, 10, RxLine == 0 ? 1 : 33, false, true);
                         //UI_PrintStringSmallBold("RX", 8, 0, RxLine);
                     // }
 #else

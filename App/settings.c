@@ -82,6 +82,8 @@ void SETTINGS_LoadK10RadioSettings(void)
     gEeprom.VOX_LEVEL = general[6] <= 9 ? general[6] : 5;
 #endif
     gEeprom.SQUELCH_LEVEL = general[1] <= 9 ? general[1] : 4;
+    gEeprom.NOAA_AUTO_SCAN = general[3] != 0;
+    gEeprom.NOAA_REPLY_SECONDS = general[0x22] >= 1 && general[0x22] <= 10 ? general[0x22] : 5;
     gEeprom.KEY_LOCK = general[4] == 1;
     gEeprom.CHANNEL_DISPLAY_MODE = general[9] <= MDF_NAME_FREQ ? general[9] : MDF_FREQUENCY;
     gEeprom.BATTERY_SAVE = general[11] <= 4 ? general[11] : 4;
