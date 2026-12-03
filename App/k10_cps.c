@@ -96,6 +96,9 @@ static bool read_allowed(uint32_t address, unsigned count, bool phone)
         const unsigned left = MEMORIES - offset;
         return (phone && count == 1) || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
     }
+    if (phone && ((address == 0x14060u && count == 16u) ||
+                  (address == 0x17000u && count == 4u && K10_CPS_AccessAllowed())))
+        return true;
     return config_group(address, count, phone) != CPS_NO_GROUP;
 }
 
@@ -112,10 +115,10 @@ static bool write_memory(uint32_t address, unsigned count, const uint8_t *data, 
     if (address < ATTRIBUTES || address >= ATTRIBUTES + MEMORIES)
         return false;
     if (count == 1 && phone)
-        return K10_MEMORY_DeleteBlock(address, data, count);
+        return K10_MEMORY_DeleteBlock(address, data, count, true);
     const unsigned left = ATTRIBUTES + MEMORIES - address;
     return !(address % BLOCK) && (count == BLOCK || (phone && count == (left < BLOCK ? left : BLOCK))) &&
-           K10_MEMORY_DeleteBlock(address, data, count);
+           K10_MEMORY_DeleteBlock(address, data, count, phone);
 }
 
 static bool write_config(uint32_t address, unsigned count, const uint8_t *data, bool phone)

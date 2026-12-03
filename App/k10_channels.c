@@ -420,7 +420,7 @@ bool K10_CHANNEL_Delete(uint16_t channel)
 {
     const uint8_t deleted = UINT8_MAX;
     if (channel >= MR_CHANNELS_MAX || !K10_CPS_AccessAllowed() ||
-        !K10_MEMORY_DeleteBlock(ATTRIBUTES_BASE + channel, &deleted, 1))
+        !K10_MEMORY_DeleteBlock(ATTRIBUTES_BASE + channel, &deleted, 1, false))
         return false;
     MR_InvalidateChannelAttributesCache();
     return true;

@@ -236,22 +236,31 @@ bool K10_MEMORY_WriteChannel(uint16_t channel, const uint8_t record[64])
     return apply(changes, 2);
 }
 
-bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_t size)
+bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_t size, bool phone)
 {
     if (address < ATTRIBUTES || address >= ATTRIBUTES + CHANNELS || !size || size > 128 ||
         !K10_MEMORY_Recover())
         return false;
     uint8_t old[128];
     PY25Q16_ReadBuffer(address, old, size);
+    bool changed = false;
     for (unsigned i = 0; i < size; ++i) {
         if (old[i] == attributes[i])
             continue;
-        if (address + i >= ATTRIBUTES + CHANNELS || attributes[i] != UINT8_MAX)
+        if (address + i >= ATTRIBUTES + CHANNELS)
             return false;
+        /* Android derives the band byte again after sending the channel.
+         * Keep the upper nibble already present in the stock NOR. */
+        if (phone && attributes[i] < K10_STOCK_BAND_COUNT && (old[i] & 15u) == attributes[i])
+            continue;
+        if (attributes[i] != UINT8_MAX)
+            return false;
+        old[i] = UINT8_MAX;
+        changed = true;
     }
-    if (!memcmp(old, attributes, size))
+    if (!changed)
         return true;
-    const struct change change = {address, attributes, size};
+    const struct change change = {address, old, size};
     return apply(&change, 1);
 }
 

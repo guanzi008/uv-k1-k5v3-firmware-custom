@@ -7,7 +7,7 @@
 
 bool K10_MEMORY_Recover(void);
 bool K10_MEMORY_WriteChannel(uint16_t channel, const uint8_t record[64]);
-bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_t size);
+bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_t size, bool phone);
 bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size);
 bool K10_MEMORY_WriteAprsPage(uint32_t address, const uint8_t page[256]);
 

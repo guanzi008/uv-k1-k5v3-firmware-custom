@@ -173,11 +173,11 @@ int main(void)
     uint8_t attributes[128];
     memcpy(attributes, initial + ATTR, sizeof(attributes));
     attributes[0] = 0xff;
-    assert(K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes)));
+    assert(K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes), false));
     assert(simulated[ATTR] == 0xff && !memcmp(simulated, initial, 64));
     const unsigned after_delete = mutations;
     attributes[1] = 0;
-    assert(!K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes)) && mutations == after_delete);
+    assert(!K10_MEMORY_DeleteBlock(ATTR, attributes, sizeof(attributes), false) && mutations == after_delete);
     assert(!K10_MEMORY_WriteChannel(999, record));
 
     const uint32_t config = 0x13080;

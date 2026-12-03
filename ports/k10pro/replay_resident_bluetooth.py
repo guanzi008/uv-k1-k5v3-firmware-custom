@@ -3,8 +3,12 @@
 """Drive the F4HWN BT menu and the stock USART3/DMA6 data path."""
 
 import argparse
+import hashlib
+import json
 from pathlib import Path
 import struct
+import sys
+from zipfile import ZipFile
 
 from unicorn import UC_HOOK_MEM_WRITE
 
@@ -122,7 +126,105 @@ def verify(elf):
     print("Resident ARM Bluetooth: AF4, USART3 115200, DMA6 wrap/fault, module handshake, CPS read/write and restore passed")
 
 
+def compare_android(elf, stock_path, nor_path, research, apk):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from compare_stock import STOCK_HASH
+    from fwtool import unpack_firmware
+    from replay_bluetooth import Factory, check_android
+
+    raw = unpack_firmware(stock_path.read_bytes()).raw
+    assert hashlib.sha256(raw).hexdigest() == STOCK_HASH
+    snapshot = nor_path.read_bytes()
+    app = Bluetooth(elf)
+    app.nor[:] = snapshot
+    stock = Factory(raw, bytearray(snapshot))
+    mutations = model_nor_writes(app)
+    app.menu(True, "蓝牙")
+
+    def exchange(message):
+        packet = frame(message, whiten=False)
+        reference = stock.send(packet)
+        assert reference, message[:16].hex()
+        for i in range(0, len(packet), 20):
+            app.packets(packet[i:i + 20])
+        observed = app.take(len(reference))
+        return observed, body(reference, whiten=False, phone=True)
+
+    module = struct.pack("<HH", 0x0320, 24) + b"PHY6235SC".ljust(24, b"\0")
+    actual, reference = exchange(module)
+    assert actual == reference and actual[4:20] == snapshot[0x13118:0x13128]
+    for command, state in ((0x0322, b""), (0x0323, b"\1\0\0\0")):
+        packet = frame(struct.pack("<HH", command, len(state)) + state, whiten=False)
+        assert not stock.send(packet)
+        app.packets(packet)
+    actual, reference = exchange(hello(phone=True))
+    assert len(actual) == len(reference) == 56 and actual[:4] == reference[:4]
+    assert actual[20:24] == reference[20:24] == bytes(4)
+
+    attrs = snapshot[0x11000:0x11000 + 999]
+    channels = [i for i, attr in enumerate(attrs) if (attr & 15) < 7]
+    assert channels
+    cases = [(slot * 64, 64) for slot in channels]
+    cases += [(0x11000 + offset, min(128, 999 - offset)) for offset in range(0, 999, 128)]
+    cases += [(0x10000 + 64 * i, 64) for i in range(14)]
+    cases += [(0x16000 + 128 * i, 128) for i in range(32)]
+    cases += [(0x13010, 1), (0x1302d, 1), (0x13078, 8), (0x14060, 16), (0x17000, 4),
+              (0x1a000, 24), (0x1a800, 24), (0x12108, 128), (0x1e007, 1),
+              (0x1e028, 8), (0x1e038, 56), (0x1e070, 56), (0x1e0a8, 4), (0x1e0c8, 56)]
+    if apk:
+        native = check_android(apk)
+        with ZipFile(apk) as package:
+            schema = json.loads(package.read("assets/flutter_assets/assets/K8.json"))["table"]
+        for name in ("startup_settings", "keyboard_settings", "noaa", "gen_freq", "general_settings",
+                     "channel_settings", "radio_settings", "basic_settings", "simulated_settings",
+                     "simulated_frequency_settings", "tone", "dtmf", "FM_settings", "LW_settings",
+                     "MW_settings", "SW_settings"):
+            for field in schema[name]["fields"]:
+                address = int(field["addr"], 16) + field["offset"]
+                length = field["length"]
+                if 0x14000 <= address < 0x15000 and address != 0x14060:
+                    continue  # Public display name is an exact read-only field.
+                cases.extend((address + offset, min(128, length - offset))
+                             for offset in range(0, length, 128))
+        print(f"Official Android 1.1.0-68 K8 table and {native['native_crc_cases']} native CRC cases verified")
+
+    for addr, count in dict.fromkeys(cases):
+        actual, reference = exchange(read(addr, count))
+        assert actual == reference and actual[12:] == snapshot[addr:addr + count], (hex(addr), count)
+    assert not mutations and bytes(app.nor) == snapshot
+
+    slot = channels[0]
+    record = snapshot[slot * 64:(slot + 1) * 64]
+    free = attrs.index(0xff)
+    for addr, data in ((free * 64, record), (0x11000 + free, bytes([attrs[slot] & 15])),
+                       (0x13010, bytes([1 if not snapshot[0x13010] else 0])),
+                       (0x1e007, bytes([snapshot[0x1e007] ^ 4])),
+                       (0x1e0a8, record[:4])):
+        actual, reference = exchange(write(addr, data, phone=True))
+        assert actual == reference == struct.pack("<HHI", 0x02c6, 4, addr)
+        actual, reference = exchange(read(addr, len(data)))
+        assert actual == reference and actual[12:] == data
+
+    # Isolated regression fixture for a stock attribute with upper bits set.
+    # The supplied NOR is unmodified and contains no example of that case.
+    address = 0x11000 + free
+    app.nor[address] |= 0xa0
+    before = len(mutations)
+    app.packets(frame(write(address, bytes([attrs[slot] & 15]), phone=True), whiten=False))
+    assert app.take(16) == struct.pack("<HHI", 0x02c6, 4, address)
+    assert app.nor[address] == (attrs[slot] & 15) | 0xa0 and len(mutations) == before
+    assert nor_path.read_bytes() == snapshot
+    print(f"Stock Android K8 stream: {len(set(cases))} exact NOR reads, 5 write/readback pairs, and attribute preservation passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
-    verify(parser.parse_args().elf)
+    parser.add_argument("--stock", type=Path)
+    parser.add_argument("--nor", type=Path)
+    parser.add_argument("--research", type=Path)
+    parser.add_argument("--apk", type=Path)
+    args = parser.parse_args()
+    verify(args.elf)
+    if args.stock and args.nor and args.research:
+        compare_android(args.elf, args.stock, args.nor, args.research, args.apk)

@@ -50,7 +50,6 @@ static uint32_t config_word(const uint8_t *data)
 }
 
 /* 原厂一般设置的可写字段按偏移分组。每字节对应连续八个偏移，最低位为组内首字节。 */
-static const uint8_t phone_single[] = { 0xff, 0x3b, 0xff, 0x3f, 0xfb, 0xdb };
 static const uint8_t general_fields[] = {
     0xff, 0xfb, 0xff, 0x7f, 0xfb, 0xfb, 0x0d, 0x00,  /* 0–63 */
     0x0f, 0x00, 0x07, 0x00, 0x3f, 0xff, 0xff, 0xff,  /* 64–127 */
@@ -63,9 +62,11 @@ static bool field_bit(const uint8_t *bits, unsigned offset)
     return (bits[offset / 8u] >> (offset % 8u)) & 1u;
 }
 
-/* 手机 K8.json 中整条记录和明确有地址、长度的公开字段。其余地址不接受子块。 */
+/* 手机 K8 的整条记录和原厂公开表中的子字段。 */
 enum K10_ConfigGroup K10_CONFIG_PhoneGroup(uint32_t address, unsigned count)
 {
+    if (!count || count > 128u)
+        return CPS_NO_GROUP;
     if (address >= K10_SETTINGS_VFO && address < K10_SETTINGS_VFO + 14u*64u &&
         count == 64 && !(address % 64u))
         return CPS_VFO;
@@ -76,14 +77,12 @@ enum K10_ConfigGroup K10_CONFIG_PhoneGroup(uint32_t address, unsigned count)
         if (count == 24 && pos < 16u*24u && pos % 24u == 0)
             return CPS_CONTACTS;
     }
-    if (address >= K10_SETTINGS_GENERAL && address < K10_SETTINGS_GENERAL + 296u) {
-        unsigned offset = address - K10_SETTINGS_GENERAL;
-        if (count == 1 && offset < sizeof phone_single * 8u && field_bit(phone_single, offset))
-            return CPS_GENERAL;
-        if ((count == 2 && (offset == 14 || offset == 30 || offset == 50)) ||
-            (count == 16 && (offset == 248 || offset == 264 || offset == 280)))
-            return CPS_GENERAL;
-    }
+    /* Android sends individual fields inside these PC-public tables.
+     * Writes still pass the same reserved-byte and value checks. */
+    if (address - K10_SETTINGS_GENERAL <= 296u - count)
+        return CPS_GENERAL;
+    if (address - K10_SETTINGS_APRS <= 256u - count)
+        return CPS_APRS;
     if (address >= K10_SETTINGS_RADIO + 256u && address < K10_SETTINGS_RADIO + 2832u) {
         unsigned offset = address-K10_SETTINGS_RADIO-256u;
         unsigned band = offset < 1536u ? offset/512u : 3u;
@@ -224,14 +223,19 @@ static bool contact_valid(unsigned offset, const uint8_t *data, const uint8_t *o
     return true;
 }
 
-static bool aprs_valid(unsigned offset, const uint8_t *data, const uint8_t *old)
+static bool aprs_valid(unsigned offset, const uint8_t *data, const uint8_t *old, unsigned count)
 {
-    if (!offset)
-        return !memcmp(data, old, 3) && data[39] == old[39];
+    for (unsigned i = 0; i < count; ++i)
+        if ((offset + i < 3 || offset + i == 39) && data[i] != old[i])
+            return false;
     /* 八个预设频点是普通 RF 配置。0 和全一均用于未选台。 */
-    for (unsigned i = 40; i < 72; i += 4) {
-        uint32_t units = config_word(data+i);
-        if (units != config_word(old+i) && units && units != UINT32_MAX &&
+    const unsigned first = MAX(offset, 168u);
+    const unsigned last = MIN(offset + count, 200u);
+    if (first < last && ((first | last) & 3u))
+        return false;
+    for (unsigned pos = first; pos < last; pos += 4) {
+        uint32_t units = config_word(data + pos - offset);
+        if (units != config_word(old + pos - offset) && units && units != UINT32_MAX &&
             (units > 58000000u || K10_CHANNEL_StockBand(units) >= BAND_N_ELEM))
             return false;
     }
@@ -282,7 +286,7 @@ bool K10_CONFIG_Valid(enum K10_ConfigGroup group, uint32_t address, const uint8_
                          K10_SETTINGS_CONTACTS + 0x800u;
         return contact_valid(address-table,data,old,count);
     } else if (group == CPS_APRS) {
-        return aprs_valid(address-K10_SETTINGS_APRS,data,old);
+        return aprs_valid(address-K10_SETTINGS_APRS,data,old,count);
     } else if (group == CPS_MESSAGES) {
         return message_valid(address,data,old,count);
     } else if (group == CPS_GENERAL) {
