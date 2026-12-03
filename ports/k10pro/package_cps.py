@@ -50,7 +50,8 @@ class ApplicationBoot(PeripheralModel):
             super().sleep_event(cpu, address, size, data)
 
 
-def linked_symbols(elf_path, raw):
+def linked_symbols(elf_path, raw,
+                   names=("main", "SysTick_Handler", "BOARD_PowerSenseService", "SystemCoreClock")):
     with elf_path.open("rb") as file:
         elf = ELFFile(file)
         segments = [seg for seg in elf.iter_segments() if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]]
@@ -61,10 +62,10 @@ def linked_symbols(elf_path, raw):
             assert offset >= 0 and raw[offset:offset + len(data)] == data
         symbols = elf.get_section_by_name(".symtab")
         return {name: symbols.get_symbol_by_name(name)[0]["st_value"]
-                for name in ("main", "SysTick_Handler", "BOARD_PowerSenseService", "SystemCoreClock")}
+                for name in names}
 
 
-def flash_replay(snapshot, package, transport, tools, entry):
+def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4hwn_main"):
     model = ApplicationBoot(snapshot[:APP - FLASH], snapshot[APP - FLASH:])
     model.run_reset()
     verify_ready(model, tools)
@@ -163,12 +164,12 @@ def flash_replay(snapshot, package, transport, tools, entry):
 
     # Resume the stock loop at its completion-state check. Its normal
     # state-3 branch waits and executes the application handoff.
-    cpu.hook_add(UC_HOOK_CODE, lambda *_: model.stop("f4hwn_main"),
+    cpu.hook_add(UC_HOOK_CODE, lambda *_: model.stop(entry_label),
                  begin=entry & ~1, end=entry & ~1)
     cpu.reg_write(UC_ARM_REG_R6, STATE)
     model.outcome = None
     model.run(0x08001274, model.machine.u32(FLASH))
-    assert model.outcome == "f4hwn_main" and model.machine.u32(SCB + 8) == APP
+    assert model.outcome == entry_label and model.machine.u32(SCB + 8) == APP
     assert cpu.reg_read(UC_ARM_REG_MSP) == struct.unpack_from("<I", package.raw)[0]
     return installed, {
         "transport": "USB" if transport == 1 else "USART1",
@@ -183,7 +184,7 @@ def flash_replay(snapshot, package, transport, tools, entry):
         "program_end_exclusive": f"0x{APP + len(padded):08x}",
         "completion_state": 3,
         "application_readback_matches": True,
-        "completion_branch_reached_f4hwn_main": True,
+        f"completion_branch_reached_{entry_label}": True,
         "resident_bootloader_and_identity_unchanged": True,
     }
 
