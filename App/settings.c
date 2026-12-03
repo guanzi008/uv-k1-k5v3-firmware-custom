@@ -32,6 +32,7 @@
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
     #include "k10_bluetooth.h"
+    #include "k10_broadcast.h"
     #include "k10_channels.h"
     #include "k10_gnss.h"
     #include "k10_scan.h"
@@ -146,12 +147,17 @@ static void SETTINGS_LoadK10Defaults(void)
 #endif
 
 #ifdef ENABLE_FMRADIO
-    gEeprom.FM_SelectedFrequency = 875;
-    gEeprom.FM_FrequencyPlaying  = 875;
-    gEeprom.FM_SelectedChannel   = 0;
-    gEeprom.FM_IsMrMode          = false;
-    gEeprom.FM_Band              = 0;
-    memset(gFM_Channels, 0xFF, sizeof(gFM_Channels));
+    const unsigned fm_vfo = K10_Broadcast_FmFrequency(0);
+    const unsigned fm_slot = K10_Broadcast_FmBookmark();
+    gEeprom.FM_SelectedFrequency = fm_vfo ? fm_vfo / 10u : 875;
+    gEeprom.FM_SelectedChannel = fm_slot ? fm_slot - 1u : 0;
+    gEeprom.FM_IsMrMode = fm_slot != 0;
+    gEeprom.FM_Band = 1;
+    for (unsigned i = 0; i < FM_CHANNELS_MAX; ++i) {
+        const unsigned saved = K10_Broadcast_FmFrequency(i + 1u);
+        gFM_Channels[i] = saved ? saved / 10u : UINT16_MAX;
+    }
+    FM_ConfigureChannelState();
 #endif
 
     gSetting_350EN                 = true;

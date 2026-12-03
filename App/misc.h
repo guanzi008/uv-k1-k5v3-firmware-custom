@@ -36,13 +36,14 @@
     #define SWAP(a, b) ({ __typeof__ (a) _c = (a);  a = b; b = _c; })
 #endif
 
-#define FM_CHANNELS_MAX 48
 #ifdef K10PRO_PORT
+#define FM_CHANNELS_MAX 32
 #define MR_CHANNELS_MAX 999
 #define MR_CHANNELS_LIST 32
 #define SCAN_LIST_MIX_SHORTCUT   33u
 #define SCAN_LIST_MIX_MASK_ALL   UINT32_MAX
 #else
+#define FM_CHANNELS_MAX 48
 #define MR_CHANNELS_MAX 1024
 #define MR_CHANNELS_LIST 24
 #define SCAN_LIST_MIX_SHORTCUT   25u

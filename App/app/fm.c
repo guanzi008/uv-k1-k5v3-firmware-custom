@@ -29,6 +29,9 @@
 #include "functions.h"
 #include "misc.h"
 #include "settings.h"
+#ifdef K10PRO_PORT
+#include "k10_rx.h"
+#endif
 #include "ui/inputbox.h"
 #include "ui/ui.h"
 
@@ -60,7 +63,11 @@ bool FM_CheckValidChannel(uint8_t Channel)
 {
     return  Channel < ARRAY_SIZE(gFM_Channels) && 
             gFM_Channels[Channel] >= BK1080_GetFreqLoLimit(gEeprom.FM_Band) && 
+#ifdef K10PRO_PORT
+            gFM_Channels[Channel] <= BK1080_GetFreqHiLimit(gEeprom.FM_Band);
+#else
             gFM_Channels[Channel] < BK1080_GetFreqHiLimit(gEeprom.FM_Band);
+#endif
 }
 
 uint8_t FM_FindNextChannel(uint8_t Channel, uint8_t Direction)
@@ -98,6 +105,10 @@ int FM_ConfigureChannelState(void)
 #ifdef ENABLE_FMRADIO_EMBEDDED
 void FM_SetFrequency(void)
 {
+#ifdef K10PRO_PORT
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+#endif
     BK1080_SetFrequency(gEeprom.FM_FrequencyPlaying, gEeprom.FM_Band/*, gEeprom.FM_Space*/);
 }
 
@@ -114,6 +125,9 @@ void FM_TurnOff(void)
 
     // Enable relevant LNA based on VFO frequency
     BK4819_PickRXFilterPathBasedOnFrequency(gRxVfo->freq_config_RX.Frequency);
+#ifdef K10PRO_PORT
+    K10_RX_RestoreAudio();
+#endif
 
 
     gUpdateStatus  = true;
@@ -126,11 +140,11 @@ void FM_TurnOff(void)
 
 void FM_EraseChannels(void)
 {
-    //PY25Q16_SectorErase(0x003000);
-    
+#ifndef K10PRO_PORT
     uint8_t clearBuf[128];
     memset(clearBuf, 0xFF, sizeof(clearBuf));
     PY25Q16_WriteBuffer(0x00A028, clearBuf, sizeof(clearBuf), false);
+#endif
 
     memset(gFM_Channels, 0xFF, sizeof(gFM_Channels));
 }
@@ -180,6 +194,7 @@ void FM_AudioPathOn(void) {
         gEnableSpeaker = false;
         return;
     }
+    BK4819_SetAF(BK4819_AF_MUTE);
 #endif
     AUDIO_AudioPathOn();
     gEnableSpeaker = true;
@@ -660,6 +675,10 @@ void FM_Start(void)
     gFM_ScanState             = FM_SCAN_OFF;
     gFM_RestoreCountdown_10ms = 0;
 
+#ifdef K10PRO_PORT
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+#endif
     BK1080_Init(gEeprom.FM_FrequencyPlaying, gEeprom.FM_Band/*, gEeprom.FM_Space*/);
 #ifdef K10PRO_PORT
     if (!BK1080_K10Active()) {

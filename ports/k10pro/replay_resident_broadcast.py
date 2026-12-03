@@ -3,6 +3,7 @@
 """Compare the F4HWN broadcast menu's Si4732 bus commands and audio ownership."""
 
 import argparse
+import hashlib
 from pathlib import Path
 import struct
 import sys
@@ -12,6 +13,7 @@ from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1
 
 from replay_resident_gnss import GPS
+from replay_resident_rx import CLOSE, OPEN
 
 PATCH, SIZE = 0xa0000, 0x3dd8
 
@@ -33,6 +35,10 @@ class Broadcast(GPS):
         self.bk_read = self.bk_write = None
         self.bk_writes = []
         self.bk_frequency = 0
+        self.bk_tuning = False
+        self.bk_polls = 0
+        self.bk_stc_after = 2
+        self.bk_bad_readback = False
         self.ignore("SYSTICK_DelayUs")
         for name, callback in (("I2C_Write", self.address), ("I2C_WriteBuffer", self.write_packet),
                                ("I2C_ReadBuffer", self.read_packet)):
@@ -72,6 +78,10 @@ class Broadcast(GPS):
             self.bk_writes.append((self.bk_write, word))
             if self.bk_write == 3 and word & 0x8000:
                 self.bk_frequency = 10 * (760 + (word & 0x7fff))
+                self.bk_tuning = True
+                self.bk_polls = 0
+            elif self.bk_write == 3:
+                self.bk_tuning = False
             self.bk_write = None
             self.ret(cpu, 0)
             return
@@ -89,9 +99,20 @@ class Broadcast(GPS):
     def read_packet(self, cpu, *_):
         address, length = cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)
         if self.bk_read is not None:
-            assert self.bk_read == 1 and length == 2
+            assert length == 2
+            if self.bk_read == 1:
+                value = self.bk_id
+            elif self.bk_read == 10:
+                assert not self.gate and self.bk_tuning
+                self.bk_polls += 1
+                value = 0x4000 if self.bk_polls >= self.bk_stc_after else 0
+            elif self.bk_read == 11:
+                assert not self.gate and self.bk_polls >= self.bk_stc_after
+                value = (self.bk_frequency // 10 - 760) ^ self.bk_bad_readback
+            else:
+                raise AssertionError(self.bk_read)
             self.bk_read = None
-            response = struct.pack(">H", self.bk_id)
+            response = struct.pack(">H", value)
         elif length == 1:
             response = b"\x81"
         elif self.last == 0x10:
@@ -179,7 +200,8 @@ def verify(elf, snapshot):
     app.menu(7, "广播")
     assert app.gate and app.bk_frequency == 8750 and app.registers[0x33] & 4
     assert [reg for reg, _ in app.bk_writes[:34]] == list(range(34))
-    assert app.bk_writes[34:] == [(25, 0xa83c), (25, 0xa8bc), (5, 0x0a5f), (3, 115), (3, 0x8073)]
+    assert app.bk_writes[2] == (2, 0x2201)
+    assert app.bk_writes[34:] == [(25, 0xa83c), (25, 0xa8bc), (5, 0x0a5f), (3, 115), (3, 0x8073), (3, 115)]
     app.menu(9787, "广播频")
     assert app.bk_frequency == app.call("K10_Broadcast_Frequency") == 9780
     app.menu(0, "广播")
@@ -187,7 +209,7 @@ def verify(elf, snapshot):
     assert not app.gate and app.frequency == 43507500 and not app.registers[0x33] & 4
     previous = len(app.bk_writes)
     app.menu(7, "广播")
-    assert app.bk_writes[previous:] == [(2, 0x0201), (5, 0x0a5f), (3, 115), (3, 0x8073)]
+    assert app.bk_writes[previous:] == [(2, 0x2201), (5, 0x0a5f), (3, 115), (3, 0x8073), (3, 115)]
     app.menu(1, "广播")
     assert app.bk_writes[-1] == (2, 0x0241) and app.gate and app.broadcast_frequency == 8750
     app.menu(7, "广播")
@@ -195,7 +217,18 @@ def verify(elf, snapshot):
     app.menu(9000, "广播频")
     assert not app.gate and not app.call("K10_Broadcast_Active")
     assert app.frequency == 43507500 and not app.registers[0x33] & 4
-    print("Resident ARM BK1080: ID, 34-register cold start, wake, 100 kHz grid, frontend switch and fault recovery passed")
+    for fault in ("timeout", "readback"):
+        app = Broadcast(elf, None)
+        if fault == "timeout":
+            app.bk_stc_after = 100
+        else:
+            app.bk_bad_readback = True
+        app.menu(7, "广播")
+        assert not app.gate and not app.call("K10_Broadcast_Active")
+        assert app.bk_writes[-1] == (2, 0x0241) and app.frequency == 14552500
+        if fault == "timeout":
+            assert app.bk_polls == 16
+    print("Resident ARM BK1080: STC/READCHAN, mono, 100 kHz grid, muted retune, timeout and fault recovery passed")
 
 
 def verify_bk_pins(elf, research):
@@ -219,12 +252,24 @@ def verify_bk_pins(elf, research):
     app.select(1)
     app.write32(PORT, (1 << 16) | (1 << 18))
     bus = PortBus(app.cpu)
+    # The shared pin model covers the probe and writes. The command-level
+    # replay above drives the tune-complete and read-channel status bytes.
+    def tune_status(cpu, *_):
+        register = cpu.reg_read(UC_ARM_REG_R0)
+        if register in (10, 11):
+            assert not app.gate and bus.frequency
+            value = 0x4000 if register == 10 else bus.frequency // 10 - 760
+            cpu.mem_write(cpu.reg_read(UC_ARM_REG_R1), struct.pack("<H", value))
+            Broadcast.ret(cpu, 1)
+
+    read = app.symbols["BK1080_ReadRegisterRaw"][0] & ~1
+    app.cpu.hook_add(UC_HOOK_CODE, tune_status, begin=read, end=read)
     app.menu(7, "广播")
     assert bus.packets[0] == (0x80, 3) and bus.read_ack[:2] == [True, False]
-    assert len(bus.writes()) == 39 and bus.frequency == 8750
+    assert len(bus.writes()) == 40 and bus.frequency == 8750
     assert app.gate and app.registers[0x33] & 4
     app.menu(9787, "广播频")
-    assert bus.writes()[-2:] == [(3, 218), (3, 0x80da)] and bus.frequency == 9780
+    assert bus.writes()[-3:] == [(3, 218), (3, 0x80da), (3, 218)] and bus.frequency == 9780
     app.menu(0, "广播")
     assert bus.writes()[-1] == (2, 0x0241)
     assert not app.gate and not app.registers[0x33] & 4
@@ -234,12 +279,69 @@ def verify_bk_pins(elf, research):
     print("Resident BK1080 PB8/PB9: GPIO transactions, read ACK/NACK, tune and absent-chip recovery passed")
 
 
+def compare_stock_fm(elf, stock, snapshot, research):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from replay_bk1080 import Stock
+    from replay_startup_channels import STOCK_HASH
+    from fwtool import unpack_firmware
+
+    raw = unpack_firmware(stock.read_bytes()).raw
+    assert hashlib.sha256(raw).hexdigest() == STOCK_HASH
+    archive = bytearray(snapshot.read_bytes())
+    frequencies = []
+    for mode, index, value in ((None, None, None), (0, 0, 9785971), (1, 31, 10800000)):
+        if mode is not None:
+            archive[0x12100:0x12102] = bytes((mode, index))
+            struct.pack_into("<I", archive, 0x12108 + (0 if mode == 0 else 8 * (index + 1)), value)
+        reference = Stock(raw, archive)
+        reference.open()
+        assert reference.gate
+        expected = reference.bus.writes()
+        assert expected[2] == (2, 0x0201)
+        assert [word for reg, word in reference.writes if reg == 0x47][-1] == 0x6042
+        expected[2] = (2, 0x2201)
+        expected.append((3, expected[-1][1] & 0x03ff))
+
+        app = Broadcast(elf, None)
+        app.nor[0x12100:0x12210] = archive[0x12100:0x12210]
+        app.defaults()
+        app.select(0)
+        app.set_value("gScreenToDisplay", 0)
+        app.call("ACTION_FM")
+        app.call("GUI_SelectNextDisplay", app.value("gRequestDisplayScreen"))
+        assert app.gate and app.registers[0x47] == 0x6042
+        assert app.bk_writes == expected and app.bk_frequency == reference.bus.frequency
+        frequencies.append(app.bk_frequency)
+
+        app.event(OPEN)
+        app.tick(12)
+        assert app.gate and app.registers[0x47] == 0x6142 and not app.call("BK1080_K10Active")
+        assert app.bk_writes[-1] == (2, 0x0241)
+        app.event(CLOSE)
+        app.set_value("gFM_RestoreCountdown_10ms", 1)
+        app.tick()
+        assert app.gate and app.registers[0x47] == 0x6042 and app.bk_frequency == reference.bus.frequency
+        app.call("FM_TurnOff")
+        assert not app.gate and app.registers[0x47] == 0x6142
+
+        app.set_value("gScreenToDisplay", 1)
+        app.menu(7, "广播")
+        assert app.gate and app.bk_frequency == reference.bus.frequency
+        assert app.call("K10_Broadcast_Preset") == (14 if mode is None else 0 if mode == 0 else 32)
+
+    assert frequencies == [10640, 9780, 10800], frequencies
+    print("Stock CHI 8.01.49 and F4HWN: 3 FM start frequencies, tuner commands, and BK4829 audio mute matched")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--nor", type=Path)
     parser.add_argument("--research", type=Path)
+    parser.add_argument("--stock", type=Path)
     args = parser.parse_args()
     verify(args.elf, args.nor.read_bytes() if args.nor else None)
     if args.research:
         verify_bk_pins(args.elf, args.research)
+    if args.stock and args.nor and args.research:
+        compare_stock_fm(args.elf, args.stock, args.nor, args.research)

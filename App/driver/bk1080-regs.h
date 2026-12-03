@@ -25,6 +25,7 @@ enum BK1080_Register_t {
     BK1080_REG_05_SYSTEM_CONFIGURATION2 = 0x05U,
     BK1080_REG_07                       = 0x07U,
     BK1080_REG_10                       = 0x0AU,
+    BK1080_REG_11_READ_CHANNEL          = 0x0BU,
     BK1080_REG_25_INTERNAL              = 0x19U,
 };
 
@@ -53,6 +54,8 @@ typedef enum BK1080_Register_t BK1080_Register_t;
 #define BK1080_REG_10_AFCRL_RAILED      (1U << BK1080_REG_10_SHIFT_AFCRL)
 
 #define BK1080_REG_10_GET_RSSI(x)       (((x) & BK1080_REG_10_MASK_RSSI) >> BK1080_REG_10_SHIFT_RSSI)
+#define BK1080_REG_10_STC               (1u << 14)
+#define BK1080_REG_11_CHANNEL           0x03ffu
 
 #endif
 

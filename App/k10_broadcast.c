@@ -43,6 +43,28 @@ static int bfo;
 static uint32_t crc;
 static const char *error;
 
+unsigned K10_Broadcast_FmFrequency(unsigned slot)
+{
+    uint32_t value;
+    PY25Q16_ReadBuffer(0x12108u + 8u * slot, &value, sizeof(value));
+    return K10_CONFIG_BroadcastFrequency(0, value) ? value / 1000u : 0;
+}
+
+unsigned K10_Broadcast_FmBookmark(void)
+{
+    uint8_t selection[2];
+    PY25Q16_ReadBuffer(0x12100u, selection, sizeof(selection));
+    if (selection[0] == 1 && selection[1] < FM_CHANNELS_MAX) {
+        unsigned slot = selection[1];
+        for (unsigned remaining = FM_CHANNELS_MAX; remaining; --remaining) {
+            if (K10_Broadcast_FmFrequency(slot + 1u))
+                return slot + 1u;
+            slot = (slot + 1u) % FM_CHANNELS_MAX;
+        }
+    }
+    return 0;
+}
+
 unsigned K10_Broadcast_LastMode(void)
 {
     return ARRAY_SIZE(bands) - 1u;
@@ -168,6 +190,12 @@ bool K10_Broadcast_SetMode(unsigned mode)
     selected = mode;
     preset = 0;
     frequency = bands[mode].start;
+    if (mode == K10_BC_FM || mode == K10_BC_BK1080) {
+        preset = K10_Broadcast_FmBookmark();
+        const unsigned saved = K10_Broadcast_FmFrequency(preset);
+        if (saved)
+            frequency = saved;
+    }
     bfo = 0;
     error = NULL;
     if (reuse_patch)

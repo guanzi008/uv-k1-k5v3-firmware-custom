@@ -839,9 +839,13 @@ void APP_StartListening(FUNCTION_Type_t function)
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFmRadioMode) {
+#ifdef K10PRO_PORT
+        AUDIO_AudioPathOff();
+#endif
         BK1080_Init0();
 #ifdef K10PRO_PORT
         BK4819_PickRXFilterPathBasedOnFrequency(gRxVfo->pRX->Frequency);
+        K10_RX_RestoreAudio();
 #endif
     }
 #endif

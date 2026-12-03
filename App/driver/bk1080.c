@@ -23,9 +23,16 @@
 #include "driver/system.h"
 #include "misc.h"
 
+#ifdef K10PRO_PORT
+/* The speaker is mono. Keep the tuner's weak-signal soft mute enabled. */
+#define BK1080_POWER_ON 0x2201u
+#else
+#define BK1080_POWER_ON 0x0201u
+#endif
+
 static const uint16_t BK1080_RegisterTable[] =
 {
-    0x0008, 0x1080, 0x0201, 0x0000, 0x40C0, 0x0A1F, 0x002E, 0x02FF,
+    0x0008, 0x1080, BK1080_POWER_ON, 0x0000, 0x40C0, 0x0A1F, 0x002E, 0x02FF,
     0x5B11, 0x0000, 0x411E, 0x0000, 0xCE00, 0x0000, 0x0000, 0x1000,
     0x3197, 0x0000, 0x13FF, 0x9852, 0x0000, 0x0000, 0x0008, 0x0000,
     0x51E1, 0xA8BC, 0x2645, 0x00E4, 0x1CD8, 0x3A50, 0xEAE0, 0x3000,
@@ -114,9 +121,7 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
     unsigned int i;
 
 #ifdef K10PRO_PORT
-    if (freq) {
-        if (freq < 760 || freq > 1080)
-            return;
+    if (freq >= 760 && freq <= 1080) {
         if (!gBK1080Powered) {
             /* Stock selects the broadcast branch before probing or waking the tuner. */
             gBK1080PreviousVhfLna = BK4819_IsGpioOutSet(BK4819_GPIO4_PIN32_VHF_LNA);
@@ -149,7 +154,7 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
             SYSTEM_DelayMs(60);
             gIsInitBK1080 = true;
         }
-        else if (!gBK1080Powered && !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0201)) {
+        else if (!gBK1080Powered && !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, BK1080_POWER_ON)) {
             BK1080_MarkBusFailure();
             return;
         }
@@ -251,7 +256,7 @@ void BK1080_WriteRegister(BK1080_Register_t Register, uint16_t Value)
 
 void BK1080_Mute(bool Mute)
 {
-    BK1080_WriteRegister(BK1080_REG_02_POWER_CONFIGURATION, Mute ? 0x4201 : 0x0201);
+    BK1080_WriteRegister(BK1080_REG_02_POWER_CONFIGURATION, BK1080_POWER_ON | (Mute ? 0x4000u : 0));
 }
 
 void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/)
@@ -260,20 +265,36 @@ void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/)
     uint16_t channel;
 
     (void)band;
-    if (!gBK1080Present || !gBK1080Powered || frequency < 760 || frequency > 1080)
+    if (!gBK1080Present || !gBK1080Powered)
         return;
+    if (frequency < 760 || frequency > 1080)
+        goto failed;
 
     /* The stock BK1080 path always uses the 76 MHz channel origin and a
      * 100 kHz tuning grid. 0x0A5F selects its 76-108 MHz configuration. */
     channel = frequency - 760;
-    if (!BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel)) {
-        BK1080_MarkBusFailure();
-        return;
-    }
-
+    if (!BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel))
+        goto failed;
     SYSTEM_DelayMs(10);
     if (!BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel | 0x8000))
-        BK1080_MarkBusFailure();
+        goto failed;
+    for (unsigned retry = 0; retry < 16; ++retry) {
+        uint16_t flags;
+        if (!BK1080_ReadRegisterRaw(BK1080_REG_10, &flags))
+            break;
+        if (flags & BK1080_REG_10_STC) {
+            uint16_t actual;
+            if (BK1080_ReadRegisterRaw(BK1080_REG_11_READ_CHANNEL, &actual) &&
+                (actual & BK1080_REG_11_CHANNEL) == channel &&
+                BK1080_WriteRegisterRaw(BK1080_REG_03_CHANNEL, channel))
+                return;
+            break;
+        }
+        SYSTEM_DelayMs(5);
+    }
+failed:
+    (void)BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0241);
+    BK1080_MarkBusFailure();
 #else
     //uint8_t spacings[] = {20,10,5};
     //space %= 3;

@@ -177,6 +177,13 @@ bool K10_RX_CarrierPresent(void)
     return rx.carrier;
 }
 
+void K10_RX_RestoreAudio(void)
+{
+    const ModulationMode_t mode = gRxVfo->Modulation;
+    BK4819_SetAF(mode == MODULATION_USB || mode == MODULATION_CW ?
+                 BK4819_AF_BASEBAND2 : BK4819_AF_FM);
+}
+
 bool K10_RX_SetAudioProfile(ModulationMode_t mode, bool narrow)
 {
     const uint16_t state = BK4819_ReadRegister(BK4819_REG_31);

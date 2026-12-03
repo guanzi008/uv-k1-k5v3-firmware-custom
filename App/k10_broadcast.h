@@ -21,6 +21,8 @@ void K10_Broadcast_Stop(void);
 void K10_Broadcast_Shutdown(void);
 unsigned K10_Broadcast_Mode(void);
 unsigned K10_Broadcast_Frequency(void);
+unsigned K10_Broadcast_FmFrequency(unsigned slot);
+unsigned K10_Broadcast_FmBookmark(void);
 int K10_Broadcast_Bfo(void);
 void K10_Broadcast_Limits(int32_t *minimum, int32_t *maximum);
 const char *K10_Broadcast_Label(unsigned mode);
