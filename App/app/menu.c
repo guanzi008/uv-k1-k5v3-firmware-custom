@@ -32,6 +32,9 @@
 #include "audio.h"
 #include "board.h"
 #include "driver/backlight.h"
+#ifdef K10PRO_PORT
+#include "k10_memory.h"
+#endif
 #include "driver/bk4819.h"
 #include "driver/eeprom.h"
 #include "driver/gpio.h"
@@ -343,7 +346,11 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 
         case MENU_ABR:
             //*pMin = 0;
+#ifdef K10PRO_PORT
+            *pMax = 11;
+#else
             *pMax = 61;
+#endif
             break;
 
         case MENU_ABR_MIN:
@@ -901,11 +908,24 @@ void MENU_AcceptSetting(void)
         #endif
 
         case MENU_ABR:
+#ifdef K10PRO_PORT
+        {
+            const uint8_t mode = gSubMenuSelection;
+            if (K10_MEMORY_WriteConfig(0x1300du, &mode, 1)) {
+                gEeprom.BACKLIGHT_TIME = mode == 11 ? 61 : mode;
+                BACKLIGHT_TurnOn();
+            } else
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            gBackLight = false;
+            break;
+        }
+#else
             gEeprom.BACKLIGHT_TIME = gSubMenuSelection;
             #ifdef ENABLE_FEAT_F4HWN
                 gBackLight = false;
             #endif
             break;
+#endif
 
         case MENU_ABR_MIN:
             gEeprom.BACKLIGHT_MIN = gSubMenuSelection;
@@ -1416,6 +1436,10 @@ void MENU_ShowCurrentSetting(void)
             #else
                 gSubMenuSelection = gEeprom.BACKLIGHT_TIME;
             #endif
+#ifdef K10PRO_PORT
+            if (gSubMenuSelection == 61)
+                gSubMenuSelection = 11;
+#endif
             break;
 
         case MENU_ABR_MIN:

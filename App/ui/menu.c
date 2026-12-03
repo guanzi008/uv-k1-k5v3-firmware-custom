@@ -1410,16 +1410,22 @@ void UI_DisplayMenu(void)
                 FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, 0);
                 break;
             }
-            if (m == MENU_ABR && gSubMenuSelection >= 61)
+#ifdef K10PRO_PORT
+            const int32_t always = 11;
+            int32_t seconds = m == MENU_ABR ? (int32_t)BACKLIGHT_K10Seconds(gSubMenuSelection) : gSubMenuSelection * 5;
+#else
+            const int32_t always = 61;
+            int32_t seconds = gSubMenuSelection * 5;
+#endif
+            if (m == MENU_ABR && gSubMenuSelection >= always)
             {
                 strcpy(String, UI_LABEL("ON", "常亮"));
                 break;
             }
 
-            int32_t seconds = gSubMenuSelection * 5;
             gaugeLine = 4;
             gaugeMin = 1;
-            gaugeMax = 60;
+            gaugeMax = always - 1;
             if (m == MENU_AUTOLK)
             {
                 seconds *= 3;

@@ -169,6 +169,8 @@ def run(args):
         if target_ready:
             image("image", target)
             adc_arg = ["--adc-elf", replay_build / "f4hwn.k10pro.elf"] if replay_ready else []
+            if replay_ready and args.nor:
+                adc_arg.extend(["--display-nor", args.nor])
             replay("", target, *adc_arg)
             replay("_scan", target, *nor_arg)
         if replay_ready:
@@ -189,6 +191,17 @@ def run(args):
             replay("_aprs", replay_build)
         if tx_ready:
             image("image_tx", tx_build)
+            sample = ARCHIVE / "PY32F071C1BT6-flash.bin"
+            if sample.is_file():
+                boot_report = out / "tx-bl.json"
+                if run_step("tx_bl_boundary", [sys.executable, "-B", PORT / "package_cps.py",
+                                             tx_build / "f4hwn.k10pro.elf", tx_build / "f4hwn.k10pro.bin",
+                                             "--verify-only", "--boundary", "--report", boot_report]):
+                    boundary = json.loads(boot_report.read_text())["application_boundary"]
+                    checks["tx_bl_boundary"]["application_bytes"] = boundary["maximum_image_bytes"]
+                    checks["tx_bl_boundary"]["acknowledged_blocks"] = {
+                        result["transport"]: result["acknowledged_blocks"] for result in boundary["upgrade_replay"]
+                    }
         if tx_replay_ready:
             replay("_tx", tx_replay, *nor_arg, *stock_arg)
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",

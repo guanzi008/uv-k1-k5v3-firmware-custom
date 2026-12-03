@@ -145,8 +145,20 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
     const uint8_t  PreviousBatteryLevel = gBatteryDisplayLevel;
     const uint16_t Voltage              = (gBatteryVoltages[0] + gBatteryVoltages[1] + gBatteryVoltages[2] + gBatteryVoltages[3]) / 4;
 
+#ifdef K10PRO_PORT
+    if (!Voltage || !gBatteryCalibration[3]) {
+        /* 未取得 ADC 或本机校准时仍可启动接收。PTT 另取样并验证门限。 */
+        gBatteryVoltageAverage = 0;
+        gBatteryDisplayLevel = 2;
+    } else {
+        gBatteryVoltageAverage = 760u * Voltage / gBatteryCalibration[3];
+        uint8_t level = 0;
+        while (level < 6 && Voltage > gBatteryCalibration[level])
+            ++level;
+        gBatteryDisplayLevel = level == 6 ? 7 : level;
+    }
+#else
     gBatteryVoltageAverage = (Voltage * 760) / gBatteryCalibration[3];
-
     if(gBatteryVoltageAverage > 890)
         gBatteryDisplayLevel = 7; // battery overvoltage
     else if(gBatteryVoltageAverage < 630 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_1600_MAH || gEeprom.BATTERY_TYPE == BATTERY_TYPE_2200_MAH))
@@ -171,6 +183,7 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
             }
         }
     }
+#endif
 
 
     if ((gScreenToDisplay == DISPLAY_MENU) && UI_MENU_GetCurrentMenuId() == MENU_VOL)

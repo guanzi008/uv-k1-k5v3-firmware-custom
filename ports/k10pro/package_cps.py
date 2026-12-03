@@ -31,7 +31,7 @@ sys.path[:0] = [
 from fwtool import container_report, pack_firmware, unpack_firmware
 from replay_bootloader import APP, BUFFER, FLASH, FLASH_SIZE, RETURN, SAMPLE_SHA256, STATE, return_from_hook
 from verify_bl_cold_start import FLASH_REG, GPIO_B, RCC, SCB, PeripheralModel, verify_ready
-from verify_image import RESIDENT_LIMIT, verify_image
+from verify_image import RESIDENT_LIMIT, VerificationError, verify_image
 
 VERSION = "8.01.F4HWN"
 SECTOR = 8192
@@ -136,6 +136,10 @@ def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4h
     assert not decode_frame(bytes(bad))
     assert bytes(cpu.mem_read(STATE + 2, 1)) == b"\0"
     assert not (erases or programmed or replies)
+    for version in (b"K10F4", b"8.02.16"):
+        send(struct.pack("<HH16s", 0x02D8, 24, version))
+        assert bytes(cpu.mem_read(STATE + 2, 1)) == b"\0"
+        assert not (erases or programmed or replies)
     send(connect)
     assert bytes(cpu.mem_read(STATE + 2, 1)) == b"\1"
     assert not (erases or programmed or replies)
@@ -177,6 +181,7 @@ def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4h
         "ptt_samples": model.result()["upgrade_key_samples"]["ptt_samples"],
         "acknowledged_blocks": pages,
         "bad_connect_crc_rejected": True,
+        "rejected_version_families": ["K10F4", "8.02.16"],
         "actual_bl_ring_decoder": True,
         "ptt_ready_after_interrupted_first_page": True,
         "sector_erases": len(erases),
@@ -236,15 +241,42 @@ def verify_app_and_reentry(installed, symbols, tools):
     }
 
 
+def verify_boundary(snapshot, raw, entry, tools):
+    size = RESIDENT_LIMIT - APP
+    maximum = raw.ljust(size, b"\xff")
+    try:
+        pack_firmware(maximum + b"\xff", VERSION, app_limit=RESIDENT_LIMIT)
+    except VerificationError as exc:
+        rejection = str(exc)
+    else:
+        raise AssertionError("one byte beyond the application boundary was accepted")
+    package = unpack_firmware(pack_firmware(maximum, VERSION, app_limit=RESIDENT_LIMIT))
+    assert package.raw == maximum
+    uart_image, uart = flash_replay(snapshot, package, 0, tools, entry)
+    usb_image, usb = flash_replay(snapshot, package, 1, tools, entry)
+    assert uart_image == usb_image and uart_image[-PAGE:] == b"\xff" * PAGE
+    return {
+        "maximum_image_bytes": size,
+        "one_byte_over_limit_rejected_by_packer": rejection,
+        "last_application_page_left_erased": True,
+        "upgrade_replay": [uart, usb],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("raw", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--bl-sample", type=Path, default=ARCHIVE / "PY32F071C1BT6-flash.bin")
+    parser.add_argument("--verify-only", action="store_true", help="execute the upgrade replay without writing a CPS file")
+    parser.add_argument("--boundary", action="store_true", help="replay the last allowed page and check the one-byte overflow")
     args = parser.parse_args()
-    if args.report.resolve() == args.output.resolve() or args.report.exists() or args.output.exists():
+    if (args.output is None) != args.verify_only:
+        parser.error("provide an output path or use --verify-only")
+    if args.report.exists() or (args.output and
+                               (args.report.resolve() == args.output.resolve() or args.output.exists())):
         parser.error("provide distinct, unused package and report paths")
     raw = args.raw.read_bytes()
     linked = verify_image(raw, app_limit=RESIDENT_LIMIT)
@@ -267,8 +299,12 @@ def main():
         "application_boot_and_reentry": verify_app_and_reentry(usb_image, symbols, tools),
         "physical_device_programmed": False,
     }
-    with args.output.open("xb") as file:
-        file.write(container)
+    if args.boundary:
+        report["application_boundary"] = verify_boundary(snapshot, raw, symbols["main"], tools)
+    report["cps_file_written"] = args.output is not None
+    if args.output:
+        with args.output.open("xb") as file:
+            file.write(container)
     with args.report.open("x", encoding="utf-8") as file:
         file.write(json.dumps(report, indent=2) + "\n")
     print(f"{VERSION}: {usb['acknowledged_blocks']} blocks through USB and USART1; application boot and PTT reentry passed")

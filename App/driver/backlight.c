@@ -25,6 +25,19 @@
 #include "settings.h"
 #include "external/printf/printf.h"
 
+#ifdef K10PRO_PORT
+static uint8_t k10_rgb[3];
+
+void BACKLIGHT_ApplyK10Settings(uint8_t mode, const uint8_t rgb[3])
+{
+    gEeprom.BACKLIGHT_TIME = mode == 11u ? 61u : mode < 11u ? mode : 5u;
+    for (unsigned i = 0; i < sizeof k10_rgb; ++i)
+        k10_rgb[i] = rgb[i] <= 100u ? rgb[i] : 50u;
+    if (BACKLIGHT_IsOn())
+        BACKLIGHT_TurnOn();
+}
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
     #include "driver/system.h"
     #include "audio.h"
@@ -124,6 +137,11 @@ void BACKLIGHT_InitHardware()
 
     LL_GPIO_InitTypeDef InitStruct;
     LL_GPIO_StructInit(&InitStruct);
+    /* 原厂 GPIO 初始化将 PA13 设为推挽输出，0x08006D20 点亮时置高。 */
+    LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_13);
+    InitStruct.Pin = LL_GPIO_PIN_13;
+    InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
+    LL_GPIO_Init(GPIOA, &InitStruct);
     InitStruct.Mode = LL_GPIO_MODE_ALTERNATE;
     InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
     InitStruct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
@@ -205,7 +223,7 @@ void BACKLIGHT_UpdateTickless(void) {
     }
 }
 
-#ifdef ENABLE_FEAT_F4HWN
+#if defined(ENABLE_FEAT_F4HWN) && !defined(K10PRO_PORT)
 // Soft, progressive power-on fade-in.
 // Starts at the first visible PWM level, then ramps to targetBrightness using
 // a smoothstep (3x^2 - 2x^3) easing curve. Avoiding sub-PWM values removes the
@@ -274,7 +292,9 @@ void BACKLIGHT_TurnOn(void)
 #endif
     {
 #ifdef ENABLE_FEAT_F4HWN
+#ifndef K10PRO_PORT
         BACKLIGHT_FadeInStartup();
+#endif
         BACKLIGHT_Sound();
 #else
         BACKLIGHT_UpdateTickless();
@@ -285,7 +305,11 @@ void BACKLIGHT_TurnOn(void)
     switch (gEeprom.BACKLIGHT_TIME) {
         default:
         case 1 ... 60:  // 5 sec * value
+#ifdef K10PRO_PORT
+            gBacklightCountdown_500ms = 1u + 2u * BACKLIGHT_K10Seconds(gEeprom.BACKLIGHT_TIME);
+#else
             gBacklightCountdown_500ms = 1 + (gEeprom.BACKLIGHT_TIME * 5) * 2;
+#endif
             break;
         case 61:    // always on
             gBacklightCountdown_500ms = 0;
@@ -310,10 +334,14 @@ static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
     // printf("BL: %d\n", brigtness);
 
 #ifdef K10PRO_PORT
-    const uint32_t compare = ((uint32_t)brightness * 2500u) / 255u;
-    LL_TIM_OC_SetCompareCH3(TIM1, compare);
-    LL_TIM_OC_SetCompareCH1(TIM2, compare);
-    LL_TIM_OC_SetCompareCH2(TIM3, compare);
+    const uint32_t level = (uint32_t)brightness * 25u;
+    LL_TIM_OC_SetCompareCH3(TIM1, level * k10_rgb[0] / 255u);
+    LL_TIM_OC_SetCompareCH1(TIM2, level * k10_rgb[1] / 255u);
+    LL_TIM_OC_SetCompareCH2(TIM3, level * k10_rgb[2] / 255u);
+    if (brightness)
+        LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_13);
+    else
+        LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_13);
     return;
 #endif
 
@@ -369,13 +397,20 @@ void BACKLIGHT_Update(void)
 
 void BACKLIGHT_SetBrightness(uint8_t targetIndex)
 {
+#ifndef K10PRO_PORT
     if (currentIndex == targetIndex) {
         return;
     }
+#endif
 
     currentIndex = targetIndex;
     targetBrightness = value[targetIndex];
 
+#ifdef K10PRO_PORT
+    currentBrightness = targetBrightness;
+    BACKLIGHT_SetHardwareBrightness((uint8_t)currentBrightness);
+    return;
+#endif
     int16_t diff = targetBrightness - currentBrightness;
 
     if (diff == 0) {

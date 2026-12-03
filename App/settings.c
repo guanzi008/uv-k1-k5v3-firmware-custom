@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "ui/menu.h"
 #ifdef K10PRO_PORT
+    #include "driver/backlight.h"
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
     #include "k10_channels.h"
@@ -62,19 +63,24 @@ static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, cons
 #ifdef K10PRO_PORT
 void SETTINGS_LoadK10RadioSettings(void)
 {
+    uint8_t general[0x27];
+    PY25Q16_ReadBuffer(0x13000u, general, sizeof general);
+    BACKLIGHT_ApplyK10Settings(general[0x0d], general + 0x24);
 #if defined(K10PRO_TX) && defined(ENABLE_VOX)
-    uint8_t vox[2];
-    PY25Q16_ReadBuffer(0x13005u, vox, sizeof(vox));
-    gEeprom.VOX_SWITCH = vox[0] == 1;
-    gEeprom.VOX_LEVEL = vox[1] <= 9 ? vox[1] : 5;
+    gEeprom.VOX_SWITCH = general[5] == 1;
+    gEeprom.VOX_LEVEL = general[6] <= 9 ? general[6] : 5;
 #endif
-    uint8_t beep_setting, display_mode, tail_setting;
-    PY25Q16_ReadBuffer(0x13010u, &beep_setting, 1);
-    gEeprom.BEEP_CONTROL = beep_setting != 0 && beep_setting != UINT8_MAX;
-    PY25Q16_ReadBuffer(0x13009u, &display_mode, 1);
-    gEeprom.CHANNEL_DISPLAY_MODE = display_mode <= MDF_NAME_FREQ ? display_mode : MDF_FREQUENCY;
-    PY25Q16_ReadBuffer(0x1301bu, &tail_setting, 1);
-    gEeprom.TAIL_TONE_ELIMINATION = tail_setting != 0;
+    gEeprom.SQUELCH_LEVEL = general[1] <= 9 ? general[1] : 4;
+    gEeprom.KEY_LOCK = general[4] == 1;
+    gEeprom.CHANNEL_DISPLAY_MODE = general[9] <= MDF_NAME_FREQ ? general[9] : MDF_FREQUENCY;
+    gEeprom.BATTERY_SAVE = general[11] <= 4 ? general[11] : 4;
+    gEeprom.DUAL_WATCH = general[12] <= DUAL_WATCH_CHAN_B ? general[12] : DUAL_WATCH_OFF;
+    gEeprom.BEEP_CONTROL = general[0x10] != 0 && general[0x10] != UINT8_MAX;
+    gEeprom.AUTO_KEYPAD_LOCK = general[0x16] == 1;
+    gEeprom.TAIL_TONE_ELIMINATION = general[0x1b] != 0;
+#ifdef ENABLE_FEAT_F4HWN
+    gDW = gEeprom.DUAL_WATCH;
+#endif
 }
 
 static void SETTINGS_LoadK10Defaults(void)
@@ -91,24 +97,18 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.TX_VFO           = 0;
     gEeprom.VFO_OPEN         = true;
 
-    gEeprom.SQUELCH_LEVEL             = 4;
     gEeprom.TX_TIMEOUT_TIMER          = 11;
-    gEeprom.KEY_LOCK                  = false;
     gEeprom.SET_NAV                   = false;
     gEeprom.VOX_SWITCH                = false;
     gEeprom.VOX_LEVEL                 = 1;
     SETTINGS_LoadK10RadioSettings();
-    gEeprom.DUAL_WATCH                = DUAL_WATCH_OFF;
     gEeprom.CROSS_BAND_RX_TX          = CROSS_BAND_OFF;
-    gEeprom.BATTERY_SAVE              = 4;
-    gEeprom.BACKLIGHT_TIME            = 12;
     gEeprom.SCAN_RESUME_MODE          = 14;
     gEeprom.SCAN_LIST_DEFAULT         = SCAN_LIST_MODE_ALL;
     gEeprom.SCAN_LIST_MIX_MASK        = SCAN_LIST_MIX_MASK_ALL;
     gEeprom.SCAN_LIST_ENABLED         = true;
     gEeprom.CURRENT_STATE             = 0;
     gEeprom.CURRENT_LIST              = 0;
-    gEeprom.AUTO_KEYPAD_LOCK          = 0;
     gEeprom.POWER_ON_DISPLAY_MODE     = POWER_ON_DISPLAY_MODE_VOLTAGE;
     gEeprom.ROGER                     = ROGER_MODE_OFF;
     gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 0;
@@ -722,11 +722,12 @@ void SETTINGS_LoadCalibration(void)
 {
 #ifdef K10PRO_PORT
     memset(gEEPROM_RSSI_CALIB, 0, sizeof(gEEPROM_RSSI_CALIB));
-    memset(gBatteryCalibration, 0, sizeof(gBatteryCalibration));
-    gBatteryCalibration[0] = 1900;
-    gBatteryCalibration[1] = 2000;
-    gBatteryCalibration[3] = 2000;
-    gBatteryCalibration[5] = 2300;
+    PY25Q16_ReadBuffer(0x20118u, (uint8_t *)gBatteryCalibration, sizeof gBatteryCalibration);
+    bool battery_valid = gBatteryCalibration[0] != 0 && gBatteryCalibration[5] <= 4095u;
+    for (unsigned i = 1; i < 6; ++i)
+        battery_valid &= gBatteryCalibration[i] > gBatteryCalibration[i - 1u];
+    if (!battery_valid)
+        gBatteryCalibration[3] = 0;
     gEeprom.MIC_SENSITIVITY_TUNING = gMicGain_dB2[gEeprom.MIC_SENSITIVITY];
     gEeprom.BK4819_XTAL_FREQ_LOW = 0;
     gEEPROM_1F8A = 0;

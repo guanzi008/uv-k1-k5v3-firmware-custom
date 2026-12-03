@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_MODE_MCLASS, UC_MODE_THUMB
+from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB
 from unicorn.arm_const import (
     UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
     UC_ARM_REG_R3, UC_ARM_REG_SP, UC_ARM_REG_XPSR, UC_CPU_ARM_CORTEX_M0,
@@ -156,7 +156,8 @@ def verify(elf):
     assert (mr_address, RECORD_SIZE) in app.reads and (vfo_b, RECORD_SIZE) in app.reads
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == mr
     assert app.call("RADIO_FindNextChannel", 0xffff, -1, 0, 0) == mr
-    assert all(size in (1, 2, 4, 10, 12, 13, RECORD_SIZE) for _, size in app.reads), app.reads
+    assert all(size in (1, 2, 4, 10, 12, 13, RECORD_SIZE) or (addr, size) == (0x13000, 0x27)
+               for addr, size in app.reads), app.reads
 
     settings_address, _ = app.symbols["gEeprom"]
     vfo_frequency = app.settings().index(struct.pack("<I", 43317500))
@@ -222,11 +223,136 @@ def verify_adc(elf):
     print("Resident ARM ADC: PB0/PB1 analog, PB2 preserved, battery channel 8 selected")
 
 
+def verify_backlight(elf, nor):
+    app = Resident(elf, bytearray(nor))
+    cpu = app.cpu
+    cpu.mem_map(0x40000000, 0x30000)
+    cpu.mem_map(0x50000000, 0x2000)
+    gpioa, enable = 0x50000000, 1 << 13
+    latch = False
+
+    def lamp_gate(_cpu, _event, address, _size, value, _context):
+        nonlocal latch
+        if value & enable:
+            latch = address == gpioa + 0x18
+
+    for offset in (0x18, 0x28):
+        cpu.hook_add(UC_HOOK_MEM_WRITE, lamp_gate, begin=gpioa + offset, end=gpioa + offset)
+    for name in ("K10_GNSS_Start", "K10_GNSS_Stop", "K10_Bluetooth_Start", "K10_Bluetooth_Stop"):
+        app.ignore(name)
+
+    def pwm():
+        return tuple(struct.unpack("<I", cpu.mem_read(address, 4))[0]
+                     for address in (0x40012c3c, 0x40000034, 0x40000438))
+
+    app.call("BACKLIGHT_InitHardware")
+    assert struct.unpack("<I", cpu.mem_read(gpioa, 4))[0] >> 26 & 3 == 1
+    assert not latch and pwm() == (0, 0, 0)
+    app.defaults()
+    app.set_value("gK5startup", 0)
+    app.call("BACKLIGHT_TurnOn")
+    factory_mode = nor[0x1300d]
+    factory_pwm = tuple(25 * (value if value <= 100 else 50) for value in nor[0x13024:0x13027])
+    mode = factory_mode if factory_mode <= 11 else 5
+    seconds = mode if mode <= 5 else 5 * (mode - 4)
+    ticks = 1 + 2 * seconds if 1 <= mode <= 10 else 0
+    assert latch == bool(mode) and pwm() == (factory_pwm if mode else (0, 0, 0))
+    assert app.value("gBacklightCountdown_500ms") == ticks
+    for mode, ticks in ((0, 0), (1, 3), (5, 11), (6, 21), (10, 61), (11, 0), (255, 11)):
+        app.call("BACKLIGHT_TurnOff")
+        assert not latch and pwm() == (0, 0, 0)
+        app.nor[0x1300d] = mode
+        app.call("SETTINGS_LoadK10RadioSettings")
+        app.call("BACKLIGHT_TurnOn")
+        assert latch == bool(mode) and pwm() == (factory_pwm if mode else (0, 0, 0))
+        assert app.value("gBacklightCountdown_500ms") == ticks
+    app.nor[0x13024:0x13027] = bytes((10, 31, 255))
+    app.call("SETTINGS_LoadK10RadioSettings")
+    assert latch and pwm() == (250, 775, 1250)
+    app.call("BACKLIGHT_ForceOff")
+    assert not latch and pwm() == (0, 0, 0)
+    print(f"Resident ARM backlight: stock {factory_mode}s, PA13 and RGB PWM {factory_pwm}; "
+          "off, wake, seven timer settings and live RGB reload passed")
+
+
+def verify_battery(elf, nor):
+    app = Resident(elf, bytearray(nor))
+    thresholds = struct.unpack_from("<6H", nor, 0x20118)
+    assert 0 < thresholds[0] < thresholds[-1] <= 4095
+    address, _ = app.symbols["gBatteryVoltages"]
+    app.call("SETTINGS_LoadCalibration")
+    for threshold in thresholds:
+        for value in (threshold - 1, threshold, threshold + 1):
+            app.cpu.mem_write(address, struct.pack("<4H", *([value] * 4)))
+            app.call("BATTERY_GetReadings", 0)
+            level = sum(value > cutoff for cutoff in thresholds)
+            assert app.value("gBatteryDisplayLevel") == (7 if level == 6 else level)
+            assert app.value("gBatteryVoltageAverage") == 760 * value // thresholds[3]
+    app.nor[0x20118:0x20124] = b"\xff" * 12
+    app.call("SETTINGS_LoadCalibration")
+    app.call("BATTERY_GetReadings", 0)
+    assert app.value("gBatteryVoltageAverage") == 0 and app.value("gBatteryDisplayLevel") == 2
+    print(f"Resident ARM battery: six original NOR cutoffs {thresholds}, 18 adjacent readings "
+          "and erased calibration passed")
+
+
+def verify_main_screen(elf, nor):
+    """Run the application boot and draw the home screen with modeled peripherals."""
+    app = Resident(elf, nor)
+    cpu = app.cpu
+    cpu.mem_map(0x40000000, 0x30000)
+    cpu.mem_map(0x50000000, 0x2000)
+    cpu.mem_write(0x50000810, struct.pack("<I", 1 << 13))  # PTT released
+    for name in ("SYSTICK_Init", "BOARD_Init", "K10_MEMORY_Recover", "VCP_Init", "BK4819_Init",
+                 "K10_GNSS_Start", "K10_GNSS_Stop", "K10_Bluetooth_Start", "K10_Bluetooth_Stop",
+                 "RADIO_SetupRegisters", "SYSTEM_DelayMs", "ST7565_BlitFullScreen",
+                 "ST7565_BlitStatusLine", "ST7565_ContrastAndInv", "ST7565_FillScreen"):
+        app.ignore(name)
+    app.call("BACKLIGHT_InitHardware")
+
+    def keypad():
+        ticks = app.value("boot_counter_10ms")
+        if ticks:
+            app.set_value("boot_counter_10ms", ticks - 1)
+        return 19  # KEY_INVALID
+
+    def battery(uc, *_):
+        uc.mem_write(uc.reg_read(UC_ARM_REG_R0), nor[0x2011e:0x20120])
+        uc.mem_write(uc.reg_read(UC_ARM_REG_R1), b"\0\0")
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    def foreground(uc, *_):
+        uc.reg_write(UC_ARM_REG_PC, RETURN)
+        uc.emu_stop()
+
+    app.ignore("KEYBOARD_Poll", keypad)
+    for name, callback in (("BOARD_ADC_GetBatteryInfo", battery), ("APP_Update", foreground)):
+        address = app.symbols[name][0] & ~1
+        cpu.hook_add(UC_HOOK_CODE, callback, begin=address, end=address)
+    app.call("Main", limit=4000000)
+    assert app.value("gScreenToDisplay") == 0 and not app.value("gReducedService")
+    assert app.value("gBatteryVoltageAverage") == 760
+    app.call("UI_DisplayMain")
+    assert any(cpu.mem_read(*app.symbols["gFrameBuffer"]))
+    a, b = struct.unpack_from("<2H", app.settings())
+    side = "AB"[app.settings()[13]]
+    print(f"Resident ARM startup to LCD: A index {a}, B index {b}, active {side}, "
+          "normal main screen and 7.60 V passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path, help="ELF from the K10Pro preset")
     parser.add_argument("--adc-elf", type=Path, help="Optional K10Pro ELF built with LTO disabled")
+    parser.add_argument("--display-nor", type=Path, help="Original NOR for PA13, RGB and battery on --adc-elf")
     args = parser.parse_args()
     verify(args.elf)
     if args.adc_elf:
         verify_adc(args.adc_elf)
+    if args.display_nor:
+        if args.adc_elf is None:
+            parser.error("--display-nor requires --adc-elf")
+        nor = args.display_nor.read_bytes()
+        verify_backlight(args.adc_elf, nor)
+        verify_battery(args.adc_elf, nor)
+        verify_main_screen(args.adc_elf, nor)
