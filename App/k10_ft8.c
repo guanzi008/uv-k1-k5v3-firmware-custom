@@ -80,9 +80,8 @@ static bool check_slot(uint32_t now)
     if (slot < next_slot)
         return false;
     const double phase = fix.utc_s - (double)slot * 15.0;
-    /* The tuner patch may complete after the last RMC arrival. Account for
-     * that delay before opening the slot. A later slot still needs fresh UTC. */
-    if (phase + K10_GNSS_FixAge() * 0.001 > 0.4) {
+    /* The GNSS snapshot already advances UTC from the last RMC. */
+    if (phase > 0.4) {
         next_slot = slot + 1u;
         return false;
     }

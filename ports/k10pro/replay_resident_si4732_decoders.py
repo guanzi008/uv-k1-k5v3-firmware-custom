@@ -167,6 +167,17 @@ def ft8_case(elf, nor, pcm):
     app.decode(4, wait=False)
     app.feed("GPRMC,123530.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
     assert not app.call("K10_Audio_Active")
+    for _ in range(25):
+        app.call("SysTick_Handler")
+    app.finish_patch()
+    assert app.call("K10_Audio_Active"), app.status()
+    app.press_key(EXIT)
+    app.playback_restored(SW_AM, 7074)
+
+    app = SiRadio(elf, nor)
+    app.decode(4, wait=False)
+    app.feed("GPRMC,123530.00,A,4807.038,N,01131.000,E,0,0,291124,,,A")
+    assert not app.call("K10_Audio_Active")
     for _ in range(70):
         app.call("SysTick_Handler")
     app.finish_patch()
@@ -175,7 +186,7 @@ def ft8_case(elf, nor, pcm):
     assert app.call("K10_Audio_Active")
     app.press_key(EXIT)
     app.playback_restored(SW_AM, 7074)
-    print("Si4732 FT8: LSB-to-USB, GNSS slot, GJ0KYZ RK9AX MO05, late-patch slot rejection and playback restoration passed")
+    print("Si4732 FT8: GJ0KYZ RK9AX MO05, 250 ms patch starts capture, 700 ms patch skips the slot, playback restoration passed")
 
 
 def preemption(elf, nor):

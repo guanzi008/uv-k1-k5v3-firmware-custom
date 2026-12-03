@@ -225,11 +225,6 @@ bool K10_GNSS_Fix(struct gnss_fix *fix)
     return active && gnss_snapshot(&receiver, now_ms, fix);
 }
 
-uint32_t K10_GNSS_FixAge(void)
-{
-    return now_ms - receiver.fix_ms;
-}
-
 unsigned K10_GNSS_Dimension(void)
 {
     return receiver.dimension;
