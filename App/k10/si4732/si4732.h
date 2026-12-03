@@ -51,7 +51,7 @@ int si4732_fm_seek_poll(uint16_t *frequency);
 enum si4732_demod { SI4732_AM = 1, SI4732_LSB, SI4732_USB };
 bool si4732_power_down(void);
 bool si4732_start_am(bool patched);
-bool si4732_patch_line(const uint8_t data[8]);
+enum si4732_error si4732_patch_line(const uint8_t data[8]);
 bool si4732_am_filter(void);
 bool si4732_am_setup(bool ssb, uint16_t reference_hz);
 bool si4732_am_tune(enum si4732_demod mode, uint16_t khz);

@@ -99,7 +99,7 @@ def cw_cases(elf, nor):
         app.audio([2048] * BLOCK)
     assert app.call("K10_Audio_Peak") == 0 and not app.text()
     labels = app.labels()
-    assert "电平 0" in labels and "返回EXIT" in labels and "7074 kHz -800Hz" in labels
+    assert {"CW", "电平 0", "返回EXIT", "7074 kHz", "BFO -800 Hz"} <= set(labels)
     pcm = waveform(20, 800)
     for index in range(0, len(pcm) - BLOCK + 1, BLOCK):
         app.audio(pcm[index:index + BLOCK])
@@ -130,6 +130,7 @@ def cw_cases(elf, nor):
     app.decode(3, wait=False)
     app.finish_patch()
     app.playback_restored(SW_AM, 7074)
+    assert "补丁校验失败" in app.labels()
     assert not any(packet[0] in (0x15, 0x16) for packet in app.packets)
     print("Si4732 CW: AM/USB, LSB/BFO preservation, CQ SOS1?, signal level, EXIT, DMA overrun and bad patch recovery passed")
 
@@ -144,7 +145,7 @@ def ft8_case(elf, nor, pcm):
     assert not any(packet[0] in (0x15, 0x16) for packet in app.packets[before:])
     assert app.call("K10_FT8_Bin") == 192
     app.press_key(UP)
-    assert app.call("K10_FT8_Bin") == 196 and "7074 kHz 1225Hz" in app.labels()
+    assert app.call("K10_FT8_Bin") == 196 and {"FT8", "7074 kHz", "音频窗 1225 Hz"} <= set(app.labels())
     app.press_key(DOWN)
     assert app.call("K10_FT8_Bin") == 192
     app.press_key(UP)

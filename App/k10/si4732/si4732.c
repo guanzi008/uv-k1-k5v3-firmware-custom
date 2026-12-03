@@ -11,6 +11,7 @@
 #define COMMAND_ERR UINT8_C(0x40)
 #define STC UINT8_C(0x01)
 #define COMMAND_WAIT_MS 1000u
+#define STATUS_READ_ATTEMPTS 4u
 
 static enum si4732_error last_error = SI4732_NOT_INITIALIZED;
 static uint8_t last_status;
@@ -38,23 +39,33 @@ static bool read_packet(uint8_t *data, size_t length)
     return ok || fail(SI4732_NACK);
 }
 
-static bool wait_status(uint8_t mask)
+static enum si4732_error poll_status(uint8_t mask)
 {
+    unsigned missed = 0;
     for (uint32_t attempts = 0; attempts < COMMAND_WAIT_MS; ++attempts) {
         uint8_t status;
-        if (!read_packet(&status, 1u))
-            return false;
-        last_status = status;
-        if ((status & CTS) != 0u) {
-            if ((status & COMMAND_ERR) != 0u)
-                return fail(SI4732_COMMAND_ERROR);
-            if ((status & mask) == mask)
-                return true;
+        if (read_packet(&status, 1u)) {
+            missed = 0;
+            last_status = status;
+            if ((status & CTS) != 0u) {
+                if ((status & COMMAND_ERR) != 0u)
+                    return SI4732_COMMAND_ERROR;
+                if ((status & mask) == mask)
+                    return SI4732_OK;
+            }
+        } else if (++missed == STATUS_READ_ATTEMPTS) {
+            return SI4732_NACK;
         }
         /* Independent attempt limit also bounds a stalled SysTick. */
         SYSTICK_DelayUs(1000u);
     }
-    return fail(SI4732_TIMEOUT);
+    return SI4732_TIMEOUT;
+}
+
+static bool wait_status(uint8_t mask)
+{
+    const enum si4732_error error = poll_status(mask);
+    return error == SI4732_OK || fail(error);
 }
 
 #define wait_cts() wait_status(CTS)
@@ -221,19 +232,18 @@ bool si4732_start_am(bool patched)
         return false;
     powered_up = am_active = true;
     patch_mode = patched;
-    if (!wait_cts())
-        return false;
-    /* 0x0801A398 与 0x0801A74C 启动晶振后分别等 500/550 ms。 */
+    /* 原厂先等晶振稳定（AM 500 ms，SSB 550 ms），再查询 CTS。 */
     for (unsigned i = 0; i < (patched ? 550u : 500u); ++i)
         SYSTICK_DelayUs(1000u);
-    return true;
+    return wait_cts();
 }
 
-bool si4732_patch_line(const uint8_t data[8])
+enum si4732_error si4732_patch_line(const uint8_t data[8])
 {
     if (!patch_mode || !data || (data[0] != 0x15 && data[0] != 0x16))
-        return fail(SI4732_INVALID_ARGUMENT);
-    return send_command(data, 8u);
+        return SI4732_INVALID_ARGUMENT;
+    /* POWER_UP 和上一帧均已确认 CTS。每帧发出后确认再继续。 */
+    return write_packet(data, 8u) ? poll_status(CTS) : SI4732_NACK;
 }
 
 bool si4732_am_filter(void)

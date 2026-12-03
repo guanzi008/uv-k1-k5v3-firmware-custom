@@ -43,7 +43,7 @@ static const struct band {
 };
 static unsigned selected, frequency, stage, position, preset, storage_group;
 static uint8_t radio_steps[2];
-static bool selection_changed;
+static bool selection_changed, patch_restarted;
 /* 译码期间可以临时改变解调和 BFO，原来的收音台位仍是持久化来源。 */
 static uint8_t playback_mode;
 static int16_t playback_bfo;
@@ -216,6 +216,7 @@ static bool start_tuner(void)
     if (sideband(selected)) {
         crc = UINT32_MAX;
         position = 0;
+        patch_restarted = false;
         stage = CHECKING;
         return true;
     }
@@ -271,13 +272,14 @@ void K10_Broadcast_DecodeStop(void)
         return;
     const bool same = stage == PLAYING && selected == playback_mode && bfo == playback_bfo;
     const bool reuse = stage == PLAYING && sideband(selected) && sideband(playback_mode);
+    const char *decode_error = stage == FAILED ? error : NULL;
     restore_playback();
     if (same)
         return;
     if (reuse)
         (void)tune(frequency);
-    else
-        (void)start_tuner();
+    else if (start_tuner() && stage == PLAYING && decode_error)
+        error = decode_error;
 }
 
 bool K10_Broadcast_SetMode(unsigned mode)
@@ -352,14 +354,31 @@ bool K10_Broadcast_Poll(void)
     if (stage != CHECKING && stage != LOADING)
         return false;
     uint8_t block[128];
-    unsigned bytes = stage == CHECKING ? sizeof(block) : 8u;
+    unsigned bytes = sizeof(block);
     if (bytes > PATCH_SIZE - position)
         bytes = PATCH_SIZE - position;
+    /* Both passes read the same NOR blocks through the DMA path. */
     PY25Q16_ReadBuffer(PATCH_BASE + position, block, bytes);
     update_crc(block, bytes);
-    if (stage == LOADING && !si4732_patch_line(block)) {
-        failure("补丁加载失败");
-        return true;
+    if (stage == LOADING) {
+        for (unsigned offset = 0; offset < bytes; offset += 8u) {
+            const enum si4732_error reason = si4732_patch_line(block + offset);
+            if (reason == SI4732_OK)
+                continue;
+            /* A partially accepted command cannot safely be sent twice. */
+            if (!patch_restarted && (reason == SI4732_NACK || reason == SI4732_TIMEOUT)) {
+                patch_restarted = true;
+                if (si4732_start_am(true)) {
+                    position = 0;
+                    crc = UINT32_MAX;
+                    return true;
+                }
+            }
+            failure(reason == SI4732_COMMAND_ERROR ? "芯片拒绝补丁" :
+                    reason == SI4732_NACK ? "补丁无应答" :
+                    reason == SI4732_TIMEOUT ? "补丁超时" : "补丁数据错误");
+            return true;
+        }
     }
     position += bytes;
     if (position != PATCH_SIZE)

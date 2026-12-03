@@ -74,15 +74,26 @@ void BK4819_K10BluetoothPower(bool on)
 }
 #endif
 
-#define SHORT_DELAY()                                                          \
-  __asm volatile("nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n"                               \
-                 "nop\n nop\n nop\n nop\n nop\n")
+#define BK4829_EDGE_DELAY()                              \
+    __asm volatile("nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n"       \
+                   "nop\n nop\n nop\n nop\n nop\n")
+
+#if defined(K10PRO_PORT) && defined(K10PRO_TX) && defined(ENABLE_SPECTRUM)
+/* Keep the 40-cycle delay in the spectrum and transmit build's flash window. */
+static __attribute__((noinline)) void spi_edge_delay(void)
+{
+    BK4829_EDGE_DELAY();
+}
+#define SHORT_DELAY() spi_edge_delay()
+#else
+#define SHORT_DELAY() BK4829_EDGE_DELAY()
+#endif
 
 bool gRxIdleMode;
 

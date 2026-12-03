@@ -54,13 +54,15 @@ static void display_decode(void)
     }
 #endif
     char line[24];
-    UI_PrintString(morse ? "Si4732 CW" : "Si4732 FT8", 0, 127, 0, 8);
+    UI_PrintString(morse ? "CW" : "FT8", 4, 0, 0, 8);
+    sprintf(line, "%u kHz", K10_Broadcast_Frequency());
+    UI_PrintString(line, 42, 127, 0, 8);
 #ifdef K10PRO_FT8
     if (!morse)
-        sprintf(line, "%u kHz %uHz", K10_Broadcast_Frequency(), K10_FT8_Bin() * 25u / 4u);
+        sprintf(line, "音频窗 %u Hz", K10_FT8_Bin() * 25u / 4u);
     else
 #endif
-        sprintf(line, "%u kHz %dHz", K10_Broadcast_Frequency(), K10_Broadcast_Bfo());
+        sprintf(line, "BFO %d Hz", K10_Broadcast_Bfo());
     UI_PrintStringSmallNormal(line, 0, 0, 2);
     if (status)
         UI_PrintStringSmallNormal(status, 0, 0, 3);
@@ -101,10 +103,6 @@ void UI_DisplayFM(void)
     char *pPrintStr = String;
     UI_DisplayClear();
 
-#ifdef ENABLE_FEAT_F4HWN
-    UI_DisplayUnlockKeyboard(5);
-#endif
-
 #ifdef K10PRO_PORT
     const unsigned group = FM_K10Group();
     if (group && K10_DecodeSourceIsSi4732()) {
@@ -113,32 +111,42 @@ void UI_DisplayFM(void)
         return;
     }
     const char *notice = FM_K10Notice();
-#ifdef K10PRO_FT8
-    if (group && !notice)
-        notice = "换波段BAND";
-#endif
-    if (notice)
-        UI_PrintStringSmallNormal(notice, 1, 0, 5);
     if (group) {
         static const char *const labels[] = {"长波", "中波", "短波"};
-        UI_PrintString(labels[group - 1u], 0, 127, 0, 8);
+        UI_PrintString(labels[group - 1u], 4, 0, 0, 8);
+        const unsigned mode = K10_Broadcast_Mode();
+        UI_PrintString(mode == K10_BC_LSB ? "LSB" : mode == K10_BC_USB ? "USB" : "AM", 98, 0, 0, 8);
         if (gInputBoxIndex) {
             memcpy(String, INPUTBOX_GetAscii(), gInputBoxIndex);
-            strcpy(String + gInputBoxIndex, " kHz");
+            String[gInputBoxIndex] = '\0';
         } else
-            sprintf(String, "%u kHz", K10_Broadcast_Frequency());
-        UI_PrintString(String, 0, 127, 2, 8);
-        const unsigned mode = K10_Broadcast_Mode();
-        UI_PrintStringSmallNormal(mode == K10_BC_LSB ? "LSB" : mode == K10_BC_USB ? "USB" : "AM", 0, 0, 4);
-        UI_PrintStringSmallNormal(K10_Broadcast_Status(), 26, 0, 4);
-#ifdef K10PRO_FT8
-        UI_PrintStringSmallNormal("#3 CW  #4 FT8", 1, 0, 6);
-#else
-        UI_PrintStringSmallNormal("换波段BAND  #3 CW", 1, 0, 6);
+            sprintf(String, "%u", K10_Broadcast_Frequency());
+        const unsigned width = 13u * strlen(String);
+        const unsigned x = (LCD_WIDTH - width - 26u) / 2u;
+        UI_DisplayFrequency(String, x, 2, false);
+        UI_PrintStringSmallNormal("kHz", x + width + 5u, 0, 3);
+        UI_PrintString(K10_Broadcast_Status(), 0, 127, 4, 8);
+#ifdef ENABLE_FEAT_F4HWN
+        if (gEeprom.KEY_LOCK && gKeypadLocked)
+            UI_DisplayUnlockKeyboard(6);
+        else
 #endif
+            UI_PrintStringSmallNormal(notice ? notice :
+#ifdef K10PRO_FT8
+                                      "BAND #3CW #4FT8",
+#else
+                                      "BAND  #3 CW",
+#endif
+                                      0, 127, 6);
         ST7565_BlitFullScreen();
         return;
     }
+#endif
+#ifdef ENABLE_FEAT_F4HWN
+#ifdef K10PRO_PORT
+    if (!notice)
+#endif
+        UI_DisplayUnlockKeyboard(5);
 #endif
     UI_PrintString("FM", 2, 0, 0, 8);
 
@@ -173,7 +181,12 @@ void UI_DisplayFM(void)
         pPrintStr = "M-SCAN";
     }
 
-    UI_PrintString(pPrintStr, 0, 127, 3, 10); // memory, vfo, scan
+#ifdef K10PRO_PORT
+    if (notice)
+        UI_PrintString(notice, 0, 127, 4, 8);
+    else
+#endif
+        UI_PrintString(pPrintStr, 0, 127, 3, 10); // memory, vfo, scan
 
     if (gAskToSave || (gEeprom.FM_IsMrMode && gInputBoxIndex > 0)) {
         if (gInputBoxIndex == 0) {

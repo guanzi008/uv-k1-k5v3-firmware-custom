@@ -79,6 +79,10 @@ def run(args):
             phone = re.search(r"(\d+) exact NOR reads, (\d+) write/readback pairs", result.stdout)
             if phone:
                 checks[name].update(android_stock_nor_reads=int(phone[1]), android_write_readbacks=int(phone[2]))
+        if name == "arm_ssb":
+            patch = re.search(r"(\d+) stock frames through SPI2/DMA and PB8/PB9", result.stdout)
+            if patch:
+                checks[name]["stock_patch_frames"] = int(patch[1])
         if name in ("arm_tx", "arm_ft8_tx"):
             ptt_cases = re.search(r"(\d+) PTT cases matched for FM/CW", result.stdout)
             if ptt_cases:
@@ -244,6 +248,8 @@ def run(args):
             image("image_ft8_tx", ft8_tx)
         if ft8_band_ready:
             replay("_band_gpio", ft8_band, *nor_arg)
+            if args.stock:
+                replay("_ssb", ft8_band, *nor_arg, *stock_arg)
         if ft8_tx_replay_ready:
             run_step("arm_ft8_tx", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
                                     ft8_tx_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm",
