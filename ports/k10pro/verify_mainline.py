@@ -205,6 +205,9 @@ def run(args):
                     }
         if tx_replay_ready:
             replay("_tx", tx_replay, *nor_arg, *stock_arg)
+            if args.nor:
+                run_step("arm_si4732_cw_tx", [sys.executable, "-B", PORT / "replay_resident_si4732_decoders.py",
+                                              tx_replay / "f4hwn.k10pro.elf", args.nor])
             run_step("arm_aprs_tx", [sys.executable, "-B", PORT / "replay_resident_aprs.py",
                                      tx_replay / "f4hwn.k10pro.elf", "--tx"])
         if aprs_ready:
@@ -217,8 +220,12 @@ def run(args):
         if ft8_ready:
             image("image_ft8", ft8_build)
         if ft8_replay_ready:
+            pcm = args.research / "v7/tests/ft8-1234-8k.pcm"
             run_step("arm_ft8", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
-                                 ft8_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm"])
+                                 ft8_replay / "f4hwn.k10pro.elf", pcm])
+            if args.nor:
+                run_step("arm_si4732_ft8", [sys.executable, "-B", PORT / "replay_resident_si4732_decoders.py",
+                                           ft8_replay / "f4hwn.k10pro.elf", args.nor, "--pcm", pcm])
         if ft8_tx_ready:
             image("image_ft8_tx", ft8_tx)
         if ft8_tx_replay_ready:

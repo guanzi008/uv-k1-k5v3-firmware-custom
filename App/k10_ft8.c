@@ -3,18 +3,13 @@
 
 #include <string.h>
 
-#include "app/chFrScanner.h"
-#include "app/scanner.h"
-#include "audio.h"
 #include "board.h"
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
-#include "functions.h"
 #include "k10_audio.h"
 #include "k10_broadcast.h"
-#include "k10_cw.h"
+#include "k10_decode_source.h"
 #include "k10_gnss.h"
-#include "k10_rx.h"
 #include "misc.h"
 #include "scheduler.h"
 
@@ -29,38 +24,20 @@ bool K10_FT8_Start(void)
 {
     if (active)
         return true;
-    status = "接收机忙";
-    if (gCurrentFunction == FUNCTION_TRANSMIT || gMonitor || gScanStateDir != SCAN_OFF ||
-        gCssBackgroundScan || SCANNER_IsScanning() || K10_Broadcast_Active() || K10_CW_Active() ||
-        K10_Audio_Active() || GPIO_IsPttPressed())
+    status = K10_DecodeSourceOpen(true, 0);
+    if (status)
         return false;
 
     own_gnss = !K10_GNSS_Enabled();
     if (own_gnss && !K10_GNSS_Start()) {
+        K10_DecodeSourceClose();
         status = "定位不可用";
         return false;
     }
-    AUDIO_AudioPathOff();
-    gEnableSpeaker = false;
-    VFO_Info_t settings = *gRxVfo;
-    settings.Modulation = MODULATION_USB;
-    settings.SquelchLevel = 0;
-    settings.StockSignaling = 0;
-    K10_RX_Configure(&settings);
-    if (!K10_RX_IsTuned()) {
-        if (own_gnss)
-            K10_GNSS_Stop();
-        RADIO_SetupRegisters(true);
-        status = "调谐失败";
-        return false;
-    }
-    BK4819_WriteRegister(BK4819_REG_3F, 0);
     next_slot = count = 0;
     capturing = false;
     active = true;
     status = "等待授时";
-    FUNCTION_Init();
-    FUNCTION_Select(FUNCTION_FOREGROUND);
     return true;
 }
 
@@ -74,7 +51,7 @@ void K10_FT8_Stop(void)
     if (own_gnss)
         K10_GNSS_Stop();
     status = NULL;
-    RADIO_SetupRegisters(true);
+    K10_DecodeSourceClose();
 }
 
 static void message(void *context, const struct ft8_rx_message *decoded)
@@ -103,7 +80,9 @@ static bool check_slot(uint32_t now)
     if (slot < next_slot)
         return false;
     const double phase = fix.utc_s - (double)slot * 15.0;
-    if (phase > 0.4) {
+    /* The tuner patch may complete after the last RMC arrival. Account for
+     * that delay before opening the slot. A later slot still needs fresh UTC. */
+    if (phase + K10_GNSS_FixAge() * 0.001 > 0.4) {
         next_slot = slot + 1u;
         return false;
     }
@@ -126,6 +105,14 @@ bool K10_FT8_Poll(void)
         K10_FT8_Stop();
         return true;
     }
+    const enum K10_DecodeInput source = K10_DecodeSourceState();
+    if (source == K10_DECODE_LOST) {
+        K10_FT8_Stop();
+        status = "音源中断";
+        return true;
+    }
+    if (source == K10_DECODE_WAITING)
+        return false;
     const uint32_t now = SCHEDULER_GetTick10ms();
     if (!capturing)
         return check_slot(now);
@@ -158,7 +145,12 @@ bool K10_FT8_Poll(void)
 
 bool K10_FT8_Active(void) { return active; }
 unsigned K10_FT8_Bin(void) { return first_bin; }
-const char *K10_FT8_Status(void) { return status ? status : "关"; }
+const char *K10_FT8_Status(void)
+{
+    if (active && K10_DecodeSourceState() == K10_DECODE_WAITING)
+        return K10_Broadcast_Status();
+    return status ? status : "关";
+}
 const char *K10_FT8_Message(unsigned index) { return index < count ? messages[index] : NULL; }
 
 void K10_FT8_SetBin(unsigned bin)

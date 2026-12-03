@@ -128,6 +128,7 @@ int K10_Audio_Take(int16_t samples[K10_AUDIO_SAMPLES])
         return 0;
     DMA1->IFCR = expected;
     const unsigned from = second ? K10_AUDIO_SAMPLES : 0;
+    unsigned block_peak = 0;
     for (unsigned i = 0; i < K10_AUDIO_SAMPLES; ++i) {
         const int32_t sample = (dma_samples[from + i] & 0xfffu) << 8;
         if (mean_q8 < 0)
@@ -136,10 +137,15 @@ int K10_Audio_Take(int16_t samples[K10_AUDIO_SAMPLES])
         mean_q8 += difference >> 9;
         const int32_t scaled = difference >> 4;
         samples[i] = scaled > INT16_MAX ? INT16_MAX : scaled < INT16_MIN ? INT16_MIN : scaled;
+        const int32_t sample_pcm = samples[i];
+        const unsigned level = sample_pcm < 0 ? -sample_pcm : sample_pcm;
+        if (block_peak < level)
+            block_peak = level;
     }
     if (DMA1->ISR & stale)
         return lost_samples();
     second = !second;
+    peak = block_peak;
     return K10_AUDIO_SAMPLES;
 }
 
@@ -148,17 +154,7 @@ bool K10_Audio_Poll(void)
     if (!active)
         return false;
     int16_t samples[K10_AUDIO_SAMPLES];
-    const int count = K10_Audio_Take(samples);
-    if (count <= 0)
-        return count < 0;
-    peak = 0;
-    for (unsigned i = 0; i < K10_AUDIO_SAMPLES; ++i) {
-        const int sample = samples[i];
-        const unsigned level = sample < 0 ? -sample : sample;
-        if (level > peak)
-            peak = level;
-    }
-    return true;
+    return K10_Audio_Take(samples) != 0;
 }
 
 bool K10_Audio_Active(void) { return active; }

@@ -69,6 +69,7 @@ unsigned FM_K10Group(void);
 bool     FM_K10RadioOnly(void);
 bool     FM_K10Suspend(void);
 bool     FM_K10SaveSelection(void);
+void     FM_K10StopDecode(void);
 #endif
 #endif
 

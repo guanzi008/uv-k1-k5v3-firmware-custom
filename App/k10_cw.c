@@ -7,13 +7,9 @@
 #include <limits.h>
 #include <string.h>
 
-#include "app/chFrScanner.h"
-#include "app/scanner.h"
-#include "audio.h"
-#include "driver/gpio.h"
-#include "functions.h"
 #include "k10_audio.h"
 #include "k10_broadcast.h"
+#include "k10_decode_source.h"
 #include "k10_rx.h"
 #include "misc.h"
 #include "scheduler.h"
@@ -38,7 +34,7 @@ static struct {
     uint32_t last_block;
     uint16_t run, dit;
     uint8_t samples, edges, code, length;
-    bool active, mark, word, letter_in_gap, changed;
+    bool active, sampling, mark, word, letter_in_gap, changed;
     char text[TEXT_CAPACITY + 1];
 } cw;
 static unsigned wpm = 20, pitch;
@@ -135,47 +131,35 @@ static void decode(const int16_t *samples, unsigned count)
     }
 }
 
+static bool start_capture(void)
+{
+    if (!K10_Audio_Start()) {
+        K10_CW_Stop();
+        error = "采样不可用";
+        return false;
+    }
+    cw.sampling = true;
+    cw.last_block = SCHEDULER_GetTick10ms();
+    return true;
+}
+
 bool K10_CW_Start(void)
 {
     if (cw.active)
         return true;
-    error = "接收机忙";
-    if (gCurrentFunction == FUNCTION_TRANSMIT || gMonitor || gScanStateDir != SCAN_OFF ||
-        gCssBackgroundScan || SCANNER_IsScanning() || K10_Broadcast_Active() ||
-        K10_Audio_Active() || GPIO_IsPttPressed())
+    pitch = K10_RX_CwPitch() / 10u * 10u;
+    error = K10_DecodeSourceOpen(false, pitch);
+    if (error)
         return false;
 
-    AUDIO_AudioPathOff();
-    gEnableSpeaker = false;
-    VFO_Info_t settings = *gRxVfo;
-    settings.Modulation = MODULATION_CW;
-    settings.SquelchLevel = 0;
-    settings.StockSignaling = 0;
-    K10_RX_Configure(&settings);
-    if (!K10_RX_IsTuned()) {
-        RADIO_SetupRegisters(true);
-        error = "调谐失败";
-        return false;
-    }
-    BK4819_WriteRegister(BK4819_REG_3F, 0);
-    pitch = K10_RX_CwPitch() / 10u * 10u;
     memset(&cw, 0, sizeof(cw));
     cw.coefficients[0] = coefficient(pitch);
     cw.coefficients[1] = coefficient(pitch - 200u);
     cw.coefficients[2] = coefficient(pitch + 200u);
     cw.code = 1;
     cw.dit = 1200u / wpm;
-    if (!K10_Audio_Start()) {
-        RADIO_SetupRegisters(true);
-        error = "采样不可用";
-        return false;
-    }
-    cw.last_block = SCHEDULER_GetTick10ms();
     cw.active = true;
-    error = NULL;
-    FUNCTION_Init();
-    FUNCTION_Select(FUNCTION_FOREGROUND);
-    return true;
+    return K10_DecodeSourceState() == K10_DECODE_WAITING || start_capture();
 }
 
 void K10_CW_Stop(void)
@@ -183,14 +167,27 @@ void K10_CW_Stop(void)
     if (!cw.active)
         return;
     cw.active = false;
-    K10_Audio_Stop();
-    RADIO_SetupRegisters(true);
+    if (cw.sampling)
+        K10_Audio_Stop();
+    K10_DecodeSourceClose();
 }
 
 bool K10_CW_Poll(void)
 {
     if (!cw.active)
         return false;
+    const enum K10_DecodeInput source = K10_DecodeSourceState();
+    if (source == K10_DECODE_LOST) {
+        K10_CW_Stop();
+        error = "音源中断";
+        return true;
+    }
+    if (!cw.sampling) {
+        if (source == K10_DECODE_WAITING)
+            return false;
+        (void)start_capture();
+        return true;
+    }
     int16_t samples[K10_AUDIO_SAMPLES];
     const int count = K10_Audio_Take(samples);
     const uint32_t now = SCHEDULER_GetTick10ms();
@@ -216,4 +213,9 @@ void K10_CW_SetWpm(unsigned speed)
 unsigned K10_CW_Wpm(void) { return wpm; }
 unsigned K10_CW_Pitch(void) { return pitch; }
 const char *K10_CW_Text(void) { return cw.text; }
-const char *K10_CW_Status(void) { return error; }
+const char *K10_CW_Status(void)
+{
+    if (cw.active && K10_DecodeSourceState() == K10_DECODE_WAITING)
+        return K10_Broadcast_Status();
+    return error;
+}

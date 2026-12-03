@@ -32,6 +32,11 @@
 #ifdef K10PRO_PORT
 #include "k10/si4732/si4732.h"
 #include "k10_broadcast.h"
+#include "k10_cw.h"
+#include "k10_decode_source.h"
+#ifdef K10PRO_FT8
+#include "k10_ft8.h"
+#endif
 #include "k10_memory.h"
 #include "k10_rx.h"
 #endif
@@ -145,6 +150,7 @@ void FM_TurnOff(void)
     if (gFmRadioMode)
         (void)FM_K10SaveSelection();
     K10_Broadcast_Shutdown();
+    FM_K10StopDecode();
     radio_group = 0;
 #endif
     gFmRadioMode              = false;
@@ -699,6 +705,42 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
     if (radio_group) {
+        if (K10_DecodeSourceIsSi4732()) {
+            if (Key == KEY_EXIT && state == BUTTON_EVENT_PRESSED) {
+                FM_K10StopDecode();
+                gUpdateDisplay = true;
+            } else if ((Key == KEY_UP || Key == KEY_DOWN) && state == BUTTON_EVENT_PRESSED) {
+                const int direction = Key == KEY_UP ? 1 : -1;
+#ifdef K10PRO_FT8
+                if (K10_FT8_Active())
+                    K10_FT8_SetBin(K10_FT8_Bin() + direction * 4);
+                else
+#endif
+                    (void)K10_Broadcast_SetBfo(K10_Broadcast_Bfo() + direction * 10);
+                gUpdateDisplay = true;
+            }
+            return;
+        }
+        if (Key == KEY_F) {
+            GENERIC_Key_F(bKeyPressed, bKeyHeld);
+            return;
+        }
+        if (gWasFKeyPressed && !gInputBoxIndex && state == BUTTON_EVENT_PRESSED) {
+            bool started;
+            if (Key == KEY_3)
+                started = K10_CW_Start();
+#ifdef K10PRO_FT8
+            else if (Key == KEY_4)
+                started = K10_FT8_Start();
+#endif
+            else
+                started = false;
+            HideFKeyIcon();
+            if (!started)
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            gUpdateDisplay = true;
+            return;
+        }
         if (state == BUTTON_EVENT_PRESSED) {
             if (Key <= KEY_9 && gInputBoxIndex < 5) {
                 INPUTBOX_Append(Key);
@@ -866,7 +908,22 @@ bool FM_K10Suspend(void)
 {
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
-    return radio_group ? K10_Broadcast_Pause() : BK1080_K10PowerDown();
+    if (!radio_group)
+        return BK1080_K10PowerDown();
+    if (!K10_Broadcast_Pause())
+        return false;
+    FM_K10StopDecode();
+    return true;
+}
+
+void FM_K10StopDecode(void)
+{
+    if (!K10_DecodeSourceIsSi4732())
+        return;
+    K10_CW_Stop();
+#ifdef K10PRO_FT8
+    K10_FT8_Stop();
+#endif
 }
 
 bool FM_K10SaveSelection(void)

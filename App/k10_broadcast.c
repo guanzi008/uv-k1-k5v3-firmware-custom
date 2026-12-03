@@ -6,6 +6,7 @@
 
 #include "app/chFrScanner.h"
 #include "audio.h"
+#include "driver/bk4819.h"
 #include "driver/py25q16.h"
 #include "functions.h"
 #include "k10/si4732/si4732.h"
@@ -43,6 +44,9 @@ static const struct band {
 static unsigned selected, frequency, stage, position, preset, storage_group;
 static uint8_t radio_steps[2];
 static bool selection_changed;
+/* 译码期间可以临时改变解调和 BFO，原来的收音台位仍是持久化来源。 */
+static uint8_t playback_mode;
+static int16_t playback_bfo;
 static int bfo;
 static uint32_t crc;
 static const char *error;
@@ -143,7 +147,7 @@ bool K10_Broadcast_Active(void)
 void K10_Broadcast_Shutdown(void)
 {
     (void)K10_Broadcast_Pause();
-    selected = stage = preset = 0;
+    selected = stage = preset = playback_mode = 0;
     error = NULL;
 }
 
@@ -222,6 +226,60 @@ static bool start_tuner(void)
     return tune(frequency);
 }
 
+static void restore_playback(void)
+{
+    selected = playback_mode;
+    bfo = playback_bfo;
+    playback_mode = 0;
+}
+
+bool K10_Broadcast_DecodeStart(bool ft8, unsigned pitch)
+{
+    if (stage != PLAYING || selected == K10_BC_BK1080 || playback_mode)
+        return false;
+    playback_mode = selected;
+    playback_bfo = bfo;
+    /* Si4732 的模拟输出和扬声器通路继续运行。BK4829 只留来话检测。 */
+    BK4819_SetAF(BK4819_AF_MUTE);
+    if (selected == K10_BC_FM || selected == K10_BC_USB || (!ft8 && selected == K10_BC_LSB))
+        return true;
+
+    const bool reuse = sideband(selected);
+    selected = K10_BC_USB;
+    /* USB 中把参考载波移到标称频率下方，使 CW 载波产生目标音调。 */
+    if (!reuse)
+        bfo = ft8 ? 0 : -(int)pitch;
+    if (reuse ? tune(frequency) : start_tuner())
+        return true;
+    K10_Broadcast_DecodeStop();
+    return false;
+}
+
+bool K10_Broadcast_DecodeActive(void)
+{
+    return playback_mode && K10_Broadcast_Active();
+}
+
+bool K10_Broadcast_DecodeReady(void)
+{
+    return playback_mode && stage == PLAYING;
+}
+
+void K10_Broadcast_DecodeStop(void)
+{
+    if (!playback_mode)
+        return;
+    const bool same = stage == PLAYING && selected == playback_mode && bfo == playback_bfo;
+    const bool reuse = stage == PLAYING && sideband(selected) && sideband(playback_mode);
+    restore_playback();
+    if (same)
+        return;
+    if (reuse)
+        (void)tune(frequency);
+    else
+        (void)start_tuner();
+}
+
 bool K10_Broadcast_SetMode(unsigned mode)
 {
     if (mode > K10_Broadcast_LastMode())
@@ -270,6 +328,8 @@ bool K10_Broadcast_Pause(void)
     if (!power_down())
         return false;
     stage = STOPPED;
+    if (playback_mode)
+        restore_playback();
     return true;
 }
 
@@ -457,8 +517,8 @@ bool K10_Broadcast_SaveSelection(void)
         updated.index = preset - 1u;
     else {
         updated.vfo.frequency = frequency * 100u;
-        updated.vfo.demodulator = bands[selected].demodulator;
-        updated.vfo.bfo = bfo;
+        updated.vfo.demodulator = bands[playback_mode ? playback_mode : selected].demodulator;
+        updated.vfo.bfo = playback_mode ? playback_bfo : bfo;
     }
     if (!memcmp(&old, &updated, sizeof old) ||
         K10_MEMORY_WriteConfig(address, (const uint8_t *)&updated, sizeof updated)) {

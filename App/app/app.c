@@ -74,6 +74,7 @@
     #include "k10_channels.h"
     #include "k10_cps.h"
     #include "k10_cw.h"
+    #include "k10_decode_source.h"
     #include "k10_gnss.h"
     #include "k10_rx.h"
     #include "k10_scan.h"
@@ -1188,11 +1189,11 @@ static void CheckRadioInterrupts(void)
         return;
 
 #ifdef K10PRO_PORT
+    if (!K10_DecodeSourceIsSi4732() && (K10_CW_Active()
 #ifdef K10PRO_FT8
-    if (K10_FT8_Active())
-        return;
+        || K10_FT8_Active()
 #endif
-    if (K10_CW_Active())
+    ))
         return;
     const bool receiving = gCurrentFunction == FUNCTION_RECEIVE && gEnableSpeaker;
     g_SquelchLost = K10_RX_Poll10ms(receiving && gEeprom.TAIL_TONE_ELIMINATION);
@@ -1508,6 +1509,11 @@ void APP_Update(void)
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    const bool radio_decode = gScreenToDisplay == DISPLAY_FM && K10_DecodeSourceIsSi4732();
+#else
+    const bool radio_decode = false;
+#endif
 #ifdef K10PRO_DOPPLER
     if (K10_Sat_Active() &&
         (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_SAT)) {
@@ -1517,14 +1523,14 @@ void APP_Update(void)
     }
 #endif
 #ifdef K10PRO_FT8
-    if (K10_FT8_Active() &&
+    if (K10_FT8_Active() && !radio_decode &&
         (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_FT8)) {
         K10_FT8_Stop();
     } else if (K10_FT8_Poll()) {
         gUpdateDisplay = true;
     }
 #endif
-    if (K10_CW_Active() &&
+    if (K10_CW_Active() && !radio_decode &&
         (gScreenToDisplay != DISPLAY_MENU || UI_MENU_GetCurrentMenuId() != MENU_K10_CW)) {
         K10_CW_Stop();
     } else if (K10_CW_Poll()) {
@@ -1537,7 +1543,7 @@ void APP_Update(void)
     if (K10_TX_Active())
         return;
 #endif
-    if (K10_Audio_Active() && !K10_APRS_Capturing() && gScreenToDisplay != DISPLAY_MENU)
+    if (K10_Audio_Active() && !K10_APRS_Capturing() && gScreenToDisplay != DISPLAY_MENU && !radio_decode)
         K10_Audio_Stop();
     if (!K10_CW_Active() && !K10_APRS_Capturing() && gScreenToDisplay == DISPLAY_MENU &&
         UI_MENU_GetCurrentMenuId() == MENU_K10_AUDIO && K10_Audio_Poll()) {
@@ -2289,6 +2295,10 @@ void cancelUserInputModes(void)
 // this is called once every 500ms
 void APP_TimeSlice500ms(void)
 {
+#ifdef K10PRO_PORT
+    if (K10_DecodeSourceIsSi4732())
+        gUpdateDisplay = true;
+#endif
     gNextTimeslice_500ms = false;
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && gActionPickerTimeout_500ms > 0 &&
@@ -2676,9 +2686,14 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 #ifdef K10PRO_PORT
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (Key == KEY_PTT && gFmRadioMode) {
-        if (bKeyPressed && !FM_K10RadioOnly()) {
-            FM_TurnOff();
-            GUI_SelectNextDisplay(DISPLAY_MAIN);
+        if (bKeyPressed) {
+            if (FM_K10RadioOnly()) {
+                FM_K10StopDecode();
+                gUpdateDisplay = true;
+            } else {
+                FM_TurnOff();
+                GUI_SelectNextDisplay(DISPLAY_MAIN);
+            }
         }
         return;
     }
