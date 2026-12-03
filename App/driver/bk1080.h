@@ -35,6 +35,7 @@ void BK1080_SetFrequency(uint16_t frequency, uint8_t band/*, uint8_t space*/);
 void BK1080_GetFrequencyDeviation(uint16_t Frequency);
 #ifdef K10PRO_PORT
 bool BK1080_K10Active(void);
+bool BK1080_K10PowerDown(void);
 #endif
 
 #endif

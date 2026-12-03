@@ -14,7 +14,12 @@ if(K10PRO_PORT)
         k10_aprs.c k10_audio.c k10_broadcast.c k10_config_layout.c k10_cw.c k10_memory.c k10_signaling.c
         k10/aprs/ax25.c k10/aprs/modem.c k10/si4732/si4732.c
         k10/nmea/gnss.c k10/nmea/fields.c
+        k10/softfp_arithmetic.c k10/softfp_sub.S
     )
+    # GCC adds these ABI calls while lowering LTO units. Keep their definitions
+    # in a regular object so the linker can resolve the late references.
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/k10/softfp_arithmetic.c"
+                 TARGET_DIRECTORY "${EXE_NAME}" PROPERTY COMPILE_OPTIONS "-fno-lto")
     if(NOT K10PRO_FT8 AND NOT K10PRO_DOPPLER)
         target_compile_definitions(App INTERFACE K10PRO_APRS_HISTORY=1)
         target_sources(App INTERFACE k10/aprs/history.c)

@@ -168,6 +168,7 @@ def run(args):
                                  f"PYTHON={sys.executable}", *([f"NOR={args.nor}"] if args.nor else [])])
         if target_ready:
             image("image", target)
+            replay("_softfp", target)
             adc_arg = ["--adc-elf", replay_build / "f4hwn.k10pro.elf"] if replay_ready else []
             if replay_ready and args.nor:
                 adc_arg.extend(["--display-nor", args.nor])

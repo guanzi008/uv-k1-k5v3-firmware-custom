@@ -10,7 +10,7 @@ import sys
 from replay_resident_cps import model_nor_writes
 
 from unicorn import UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2
 
 from replay_resident_gnss import GPS
 from replay_resident_rx import CLOSE, OPEN
@@ -34,11 +34,13 @@ class Broadcast(GPS):
         self.bk_address = False
         self.bk_read = self.bk_write = None
         self.bk_writes = []
+        self.bus_events = []
         self.bk_frequency = 0
         self.bk_tuning = False
         self.bk_polls = 0
         self.bk_stc_after = 2
         self.bk_bad_readback = False
+        self.bk_refuse_shutdown = False
         self.ignore("SYSTICK_DelayUs")
         for name, callback in (("I2C_Write", self.address), ("I2C_WriteBuffer", self.write_packet),
                                ("I2C_ReadBuffer", self.read_packet)):
@@ -76,6 +78,11 @@ class Broadcast(GPS):
             assert length == 2
             word = int.from_bytes(packet, "big")
             self.bk_writes.append((self.bk_write, word))
+            self.bus_events.append(("bk", (self.bk_write, word)))
+            if self.bk_refuse_shutdown and (self.bk_write, word) == (2, 0x0241):
+                self.bk_write = None
+                self.ret(cpu, -1)
+                return
             if self.bk_write == 3 and word & 0x8000:
                 self.bk_frequency = 10 * (760 + (word & 0x7fff))
                 self.bk_tuning = True
@@ -91,6 +98,7 @@ class Broadcast(GPS):
             self.ret(cpu, 0 if self.bk_connected else -1)
             return
         self.packets.append(packet)
+        self.bus_events.append(("si", packet))
         self.last = packet[0]
         if self.last in (0x20, 0x40):
             self.broadcast_frequency = int.from_bytes(packet[2:4], "big")
@@ -304,6 +312,9 @@ def compare_stock_fm(elf, stock, snapshot, research):
 
         app = Broadcast(elf, None)
         app.nor[0x12100:0x12210] = archive[0x12100:0x12210]
+        app.nor[0x13020] = 0
+        app.nor[0x13030] = archive[0x13030]
+        model_nor_writes(app)
         app.defaults()
         app.select(0)
         app.set_value("gScreenToDisplay", 0)
@@ -333,6 +344,173 @@ def compare_stock_fm(elf, stock, snapshot, research):
     print("Stock CHI 8.01.49 and F4HWN: 3 FM start frequencies, tuner commands, and BK4829 audio mute matched")
 
 
+def enter_radio(elf, nor, *, two_way, side_key=False):
+    app = Broadcast(elf, nor)
+    app.nor[0x12000:0x13000] = nor[0x12000:0x13000]
+    app.nor[0x13020] = int(not two_way)
+    app.nor[0x13030] = nor[0x13030]
+    app.nor[0x13011:0x13015] = nor[0x13011:0x13015]
+    app.nor_changes = model_nor_writes(app)
+    app.defaults()
+    app.select(0)
+    app.set_value("gScreenToDisplay", 0)
+    if side_key:
+        assert app.nor[0x13013] == 6  # SK2 short press assigned to the broadcast receiver
+        app.call("ACTION_Handle", 17, 0, 0)  # F4HWN KEY_SIDE2 released
+    else:
+        app.call("ACTION_FM")
+    app.call("GUI_SelectNextDisplay", app.value("gRequestDisplayScreen"))
+    return app
+
+
+def finish_patch(app):
+    for _ in range(SIZE // 8 + 130):
+        if app.gate:
+            return
+        app.call("APP_Update")
+    assert app.gate, app.packets[-4:]
+
+
+def radio_key(app, key):
+    app.call("FM_ProcessKeys", key, 1, 0, limit=5000000)
+    app.call("FM_ProcessKeys", key, 0, 0, limit=5000000)
+
+
+def verify_stock_band(elf, stock, snapshot, research):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from fwtool import unpack_firmware
+    from replay_bk1080 import Bus
+    from replay_broadcast import Original
+    from replay_radio_presets import original
+
+    class StockBands(Original):
+        def __init__(self, raw, nor):
+            super().__init__(raw, bytearray(nor))
+            self.commands = []
+            self.start(self.nor)
+            self.uc.mem_map(0x50000000, 0x2000)
+            self.bus = Bus(self.uc)
+            # The de-noise delays and LCD clear are modeled just like the bus.
+            for address, callback in ((0x08019d80, self.write_selector), (0x080190b8, self.leave),
+                                      (0x08014954, self.leave)):
+                self.uc.hook_add(UC_HOOK_CODE, callback, begin=address, end=address)
+            self.uc.mem_write(0x2000006c, b"\x01")
+            self.run(0x0800f49c, max_instructions=150000)
+            self.run(0x0800e750, max_instructions=400000)
+
+        def write_selector(self, uc, *_):
+            address, source, count = (uc.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
+            assert (address, count) == (0x12000, 8)
+            self.nor[address:address + count] = uc.mem_read(source, count)
+            self.leave(uc)
+
+        def key(self):
+            self.run(0x08008e3c, registers=((UC_ARM_REG_R0, 16), (UC_ARM_REG_R1, 1), (UC_ARM_REG_R2, 0)),
+                     max_instructions=400000)
+            return struct.unpack("<I", self.uc.mem_read(0x200001e4, 4))[0]
+
+    raw = unpack_firmware(stock.read_bytes()).raw
+    nor = bytearray(snapshot.read_bytes())
+    before = bytes(nor[0x12000:0x13000])
+    app = enter_radio(elf, nor, two_way=False, side_key=True)
+    assert app.call("FM_K10Group") == nor[0x12000] == 3
+    expected, _, memory = original(raw, nor)
+    assert app.gate and app.broadcast_frequency == expected[0]
+    assert app.call("K10_Broadcast_Preset") == (memory[1] + 1 if memory[0] else 0)
+    app.event(OPEN)
+    app.tick(12)
+    assert app.gate and app.value("gScreenToDisplay") == 3  # DISPLAY_FM
+    app.write32(0x50000810, 0)  # PTT low
+    app.tick(6)
+    assert app.gate and app.value("gFmRadioMode")
+    if "K10_TX_Active" in app.symbols:
+        assert not app.call("K10_TX_Active")
+    assert bytes(app.nor[0x12000:0x13000]) == before
+    print(f"Original NOR: SK2 opens the archived SW station {expected[0]} kHz, "
+          "radio priority retains playback on incoming carrier and PTT")
+
+    nor[0x12000] = 0
+    reference = StockBands(raw, nor)
+    app = enter_radio(elf, nor, two_way=True)
+    assert app.gate and app.bk_frequency == reference.bus.frequency
+    groups = []
+    for group in (1, 2, 3, 0):
+        word = reference.key()
+        radio_key(app, 22)  # KEY_BAND
+        if group:
+            finish_patch(app)
+        assert app.call("FM_K10Group") == app.nor[0x12000] == reference.nor[0x12000] == group
+        if group:
+            assert app.broadcast_frequency == word // 100
+        else:
+            assert app.bk_frequency == word // 1000
+        groups.append(group)
+        app.call("FM_ProcessKeys", 22, 1, 1)
+        app.call("FM_ProcessKeys", 22, 0, 1)
+        assert app.nor[0x12000] == group
+    assert bytes(app.nor[0x12001:0x13000]) == bytes(nor[0x12001:0x13000])
+    stopped = app.bus_events.index(("bk", (2, 0x0241)))
+    first_am = next(i for i, event in enumerate(app.bus_events) if event == ("si", b"\x01\x31\x05"))
+    assert stopped < first_am
+
+    app.connected = False
+    radio_key(app, 22)
+    assert app.gate and app.call("FM_K10Group") == app.nor[0x12000] == 0
+    app.connected = True
+    app.bk_refuse_shutdown = True
+    radio_key(app, 22)
+    assert app.call("FM_K10Group") == app.nor[0x12000] == 0
+    app.bk_refuse_shutdown = False
+
+    # A save spanning two NOR pages uses a single verified broadcast-sector transaction.
+    old = bytes(app.nor[0x12000:0x13000])
+    slots, count = app.symbols["gFM_Channels"]
+    assert count == 64
+    app.cpu.mem_write(slots, struct.pack("<H", 973))
+    app.cpu.mem_write(slots + count - 2, struct.pack("<H", 1079))
+    assert app.call("FM_K10SaveSelection", limit=5000000)
+    expected = bytearray(old)
+    struct.pack_into("<I", expected, 0x110, 9730000)
+    struct.pack_into("<I", expected, 0x208, 10790000)
+    assert bytes(app.nor[0x12000:0x13000]) == bytes(expected)
+    writes = len(app.nor_changes)
+    assert app.call("FM_K10SaveSelection", limit=5000000) and len(app.nor_changes) == writes
+    app.cpu.mem_write(slots, b"\xff" * count)
+    app.set_value("gFM_ScanState", 1)
+    app.set_value("gFM_AutoScan", 1)
+    radio_key(app, 13)
+    assert bytes(app.nor[0x12000:0x13000]) == bytes(expected)
+    assert app.gate and not app.value("gFM_ScanState") and not app.value("gFM_AutoScan")
+    for _ in range(3):
+        radio_key(app, 22)
+        finish_patch(app)
+    selected = app.broadcast_frequency
+    app.event(OPEN)
+    app.tick(12)
+    assert app.gate and app.value("gScreenToDisplay") == 0 and not app.call("K10_Broadcast_Active")
+    assert app.packets[-1] == b"\x11"
+    app.event(CLOSE)
+    remaining = app.value("gFM_RestoreCountdown_10ms")
+    assert remaining in (499, 500)
+    app.tick(remaining - 1)
+    assert not app.gate and not app.call("K10_Broadcast_Active")
+    app.tick()
+    assert app.gate and app.broadcast_frequency == selected and app.value("gScreenToDisplay") == 3
+
+    radio_key(app, 21)  # VFO/MR
+    for key in (7, 2, 1, 5, 10):  # 7215 kHz and MENU
+        radio_key(app, key)
+    assert app.broadcast_frequency == 7215
+    radio_key(app, 13)  # EXIT
+    assert not app.gate and not app.value("gFmRadioMode") and app.packets[-1] == b"\x11"
+    assert bytes(app.nor[0x12700:0x12701]) == b"\0"
+    assert struct.unpack_from("<I", app.nor, 0x12708)[0] == 721500
+    reopened = enter_radio(elf, app.nor, two_way=True)
+    assert reopened.gate and reopened.call("FM_K10Group") == 3 and reopened.broadcast_frequency == 7215
+    print("Stock BAND matches LW, MW, SW, FM in order; long press, absent Si4732, failed BK1080 shutdown, "
+          "muted handoff, five-second radio restore, NOR VFO reopen and atomic FM bank save passed")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
@@ -345,3 +523,4 @@ if __name__ == "__main__":
         verify_bk_pins(args.elf, args.research)
     if args.stock and args.nor and args.research:
         compare_stock_fm(args.elf, args.stock, args.nor, args.research)
+        verify_stock_band(args.elf, args.stock, args.nor, args.research)

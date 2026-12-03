@@ -566,9 +566,6 @@ void ACTION_Beacon(void)
 #ifdef ENABLE_FMRADIO
 void ACTION_FM(void)
 {
-#ifdef K10PRO_PORT
-    K10_Broadcast_Stop();
-#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     ACTION_LaunchApp(APP_SHORTCUT_FM);
     return;
@@ -596,6 +593,9 @@ void ACTION_FM(void)
             return;
         }
 
+#ifdef K10PRO_PORT
+        K10_Broadcast_Stop();
+#endif
         gMonitor = false;
 
         if (gScanStateDir != SCAN_OFF) {
@@ -609,7 +609,7 @@ void ACTION_FM(void)
 
         FM_Start();
 
-        gRequestDisplayScreen = DISPLAY_FM;
+        gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
     }
 #endif  /* !ENABLE_FEAT_F4HWN_OVERLAY_APPS */
 }
@@ -625,7 +625,7 @@ static void ACTION_Scan_FM(bool bRestart)
     gMonitor = false;
 
     if (gFM_ScanState != FM_SCAN_OFF) {
-        FM_PlayAndUpdate();
+        FM_CancelScan();
 
 #ifdef ENABLE_VOICE
         gAnotherVoiceID = VOICE_ID_SCANNING_STOP;

@@ -267,7 +267,8 @@ bool K10_MEMORY_DeleteBlock(uint32_t address, const uint8_t *attributes, uint16_
 bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size)
 {
     const uint32_t sector = address & ~(SECTOR - 1u);
-    if (!size || size > 128 || size > SECTOR - (address - sector) ||
+    const bool fm_bank = address == 0x12100u && size == 272u;
+    if (!size || (size > 128 && !fm_bank) || size > SECTOR - (address - sector) ||
         !K10_MEMORY_ConfigSector(sector) || !K10_MEMORY_Recover())
         return false;
     const struct change change = {address, data, size};

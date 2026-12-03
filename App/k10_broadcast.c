@@ -2,6 +2,7 @@
 #include "k10_broadcast.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #include "app/chFrScanner.h"
 #include "audio.h"
@@ -13,6 +14,7 @@
 #include "k10_memory.h"
 #include "k10_rx.h"
 #include "misc.h"
+#include "settings.h"
 #ifdef ENABLE_FMRADIO
 #include "driver/bk1080.h"
 #endif
@@ -38,10 +40,36 @@ static const struct band {
     {"FM BK", 7600, 10800, 8750, SI4732_AM},
 #endif
 };
-static unsigned selected, frequency, stage, position, preset;
+static unsigned selected, frequency, stage, position, preset, storage_group;
+static uint8_t radio_steps[2];
+static bool selection_changed;
 static int bfo;
 static uint32_t crc;
 static const char *error;
+
+struct broadcast_record {
+    uint32_t frequency;
+    uint8_t demodulator, reserved;
+    int16_t bfo;
+};
+struct broadcast_header {
+    uint8_t memory, index, reserved[2], am_step, ssb_step, options[2];
+    struct broadcast_record vfo;
+};
+_Static_assert(sizeof(struct broadcast_record) == 8, "stock broadcast record");
+_Static_assert(sizeof(struct broadcast_header) == 16, "stock broadcast header");
+
+static uint32_t group_address(unsigned group)
+{
+    return 0x12100u + 512u * group;
+}
+
+static unsigned mode_group(unsigned mode)
+{
+    if (mode == K10_BC_BK1080)
+        return 0;
+    return mode >= K10_BC_SW ? 3 : mode - 1u;
+}
 
 unsigned K10_Broadcast_FmFrequency(unsigned slot)
 {
@@ -75,15 +103,13 @@ static bool sideband(unsigned mode)
     return mode == K10_BC_LSB || mode == K10_BC_USB;
 }
 
-static void power_down(void)
+static bool power_down(void)
 {
 #ifdef ENABLE_FMRADIO
-    if (selected == K10_BC_BK1080) {
-        BK1080_Init0();
-        return;
-    }
+    if (selected == K10_BC_BK1080)
+        return BK1080_K10PowerDown();
 #endif
-    si4732_power_down();
+    return si4732_power_down();
 }
 
 static uint16_t reference_clock(void)
@@ -103,7 +129,7 @@ static void mute(void)
 static void failure(const char *reason)
 {
     mute();
-    power_down();
+    (void)power_down();
     stage = FAILED;
     error = reason;
     RADIO_SetupRegisters(true);
@@ -116,10 +142,7 @@ bool K10_Broadcast_Active(void)
 
 void K10_Broadcast_Shutdown(void)
 {
-    if (K10_Broadcast_Active()) {
-        mute();
-        power_down();
-    }
+    (void)K10_Broadcast_Pause();
     selected = stage = preset = 0;
     error = NULL;
 }
@@ -162,6 +185,43 @@ static bool tune(unsigned next)
     return true;
 }
 
+static bool start_tuner(void)
+{
+    mute();
+    error = NULL;
+#ifdef ENABLE_FMRADIO
+    if (selected == K10_BC_BK1080) {
+        if (!BK4819_K10IsPresent()) {
+            failure("BK4829 UNAVAILABLE");
+            return false;
+        }
+        return tune(frequency);
+    }
+#endif
+    if (!BK4819_K10IsPresent() || !si4732_init()) {
+        failure("SI4732 UNAVAILABLE");
+        return false;
+    }
+    if (selected == K10_BC_FM) {
+        if (!si4732_fm_setup(reference_clock())) {
+            failure("调频配置失败");
+            return false;
+        }
+        return tune(frequency);
+    }
+    if (sideband(selected)) {
+        crc = UINT32_MAX;
+        position = 0;
+        stage = CHECKING;
+        return true;
+    }
+    if (!si4732_start_am(false) || !si4732_am_setup(false, reference_clock())) {
+        failure("调幅配置失败");
+        return false;
+    }
+    return tune(frequency);
+}
+
 bool K10_Broadcast_SetMode(unsigned mode)
 {
     if (mode > K10_Broadcast_LastMode())
@@ -185,52 +245,37 @@ bool K10_Broadcast_SetMode(unsigned mode)
     FUNCTION_Init();
     FUNCTION_Select(FUNCTION_FOREGROUND);
     const bool reuse_patch = stage == PLAYING && sideband(selected) && sideband(mode);
-    if (!reuse_patch && K10_Broadcast_Active() && (selected == K10_BC_BK1080 || mode == K10_BC_BK1080))
-        power_down();
+    if (!reuse_patch && K10_Broadcast_Active() && (selected == K10_BC_BK1080 || mode == K10_BC_BK1080) &&
+        !K10_Broadcast_Pause())
+        return false;
     selected = mode;
+    storage_group = mode_group(mode);
     preset = 0;
     frequency = bands[mode].start;
-    if (mode == K10_BC_FM || mode == K10_BC_BK1080) {
+    if (!storage_group) {
         preset = K10_Broadcast_FmBookmark();
         const unsigned saved = K10_Broadcast_FmFrequency(preset);
         if (saved)
             frequency = saved;
     }
     bfo = 0;
-    error = NULL;
-    if (reuse_patch)
-        return tune(frequency);
-#ifdef ENABLE_FMRADIO
-    if (mode == K10_BC_BK1080) {
-        if (!BK4819_K10IsPresent()) {
-            failure("BK4829 UNAVAILABLE");
-            return false;
-        }
-        return tune(frequency);
-    }
-#endif
-    if (!BK4819_K10IsPresent() || !si4732_init()) {
-        failure("SI4732 UNAVAILABLE");
-        return false;
-    }
-    if (mode == K10_BC_FM) {
-        if (!si4732_fm_setup(reference_clock())) {
-            failure("调频配置失败");
-            return false;
-        }
-        return tune(frequency);
-    }
-    if (sideband(mode)) {
-        crc = UINT32_MAX;
-        position = 0;
-        stage = CHECKING;
+    return reuse_patch ? tune(frequency) : start_tuner();
+}
+
+bool K10_Broadcast_Pause(void)
+{
+    if (!selected || stage == STOPPED)
         return true;
-    }
-    if (!si4732_start_am(false) || !si4732_am_setup(false, reference_clock())) {
-        failure("调幅配置失败");
+    mute();
+    if (!power_down())
         return false;
-    }
-    return tune(frequency);
+    stage = STOPPED;
+    return true;
+}
+
+bool K10_Broadcast_Resume(void)
+{
+    return selected && (stage == PLAYING ? tune(frequency) : start_tuner());
 }
 
 static void update_crc(const uint8_t *bytes, unsigned count)
@@ -275,9 +320,15 @@ bool K10_Broadcast_Poll(void)
 
 bool K10_Broadcast_Tune(unsigned next)
 {
-    if (stage != PLAYING || next < bands[selected].min || next > bands[selected].max || !tune(next))
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    const unsigned range = gFmRadioMode && storage_group ? storage_group + 1u : selected;
+#else
+    const unsigned range = selected;
+#endif
+    if (stage != PLAYING || next < bands[range].min || next > bands[range].max || !tune(next))
         return false;
     preset = 0;
+    selection_changed = true;
     return true;
 }
 
@@ -293,31 +344,162 @@ bool K10_Broadcast_SetBfo(int offset)
     return true;
 }
 
-struct broadcast_record {
-    uint32_t frequency;
-    uint8_t demodulator, reserved;
-    int16_t bfo;
-};
-_Static_assert(sizeof(struct broadcast_record) == 8, "stock broadcast record");
-
-static unsigned group(void)
-{
-    if (selected == K10_BC_BK1080)
-        return 0;
-    return selected >= K10_BC_SW ? 3 : selected - 1u;
-}
-
 static uint32_t record_address(unsigned index)
 {
-    return 0x12108u + 512u * group() + index * sizeof(struct broadcast_record);
+    return group_address(storage_group) + 8u + index * sizeof(struct broadcast_record);
 }
 
 unsigned K10_Broadcast_Presets(void)
 {
-    return !selected ? 0 : group() == 3 ? 128 : 32;
+    return !selected ? 0 : storage_group == 3 ? 128 : 32;
 }
 
 unsigned K10_Broadcast_Preset(void) { return preset; }
+
+static bool radio_station(const struct broadcast_record *record, unsigned index)
+{
+    const unsigned mode = record->demodulator == SI4732_LSB ? K10_BC_LSB :
+                          record->demodulator == SI4732_USB ? K10_BC_USB : storage_group + 1u;
+    const bool reuse = stage == PLAYING && sideband(selected) == sideband(mode);
+    selected = mode;
+    bfo = sideband(mode) && record->bfo >= -16000 && record->bfo <= 16000 ? record->bfo / 10 * 10 : 0;
+    uint32_t word = record->frequency;
+    if (!index) {
+        const uint32_t step = 100u * radio_steps[sideband(mode)];
+        word -= (word - 100u * bands[storage_group + 1u].min) % step;
+    }
+    frequency = word / 100u;
+    preset = index;
+    return reuse ? tune(frequency) : start_tuner();
+}
+
+static bool radio_recall(unsigned first, int direction)
+{
+    const unsigned count = storage_group == 3 ? 128u : 32u;
+    unsigned index = (first - 1u) & (count - 1u);
+    for (unsigned i = 0; i < count; ++i) {
+        struct broadcast_record record;
+        PY25Q16_ReadBuffer(record_address(index + 1u), &record, sizeof record);
+        if (K10_CONFIG_BroadcastFrequency(storage_group, record.frequency))
+            return radio_station(&record, index + 1u);
+        index = (index + direction) & (count - 1u);
+    }
+    error = "预置为空";
+    return false;
+}
+
+bool K10_Broadcast_OpenGroup(unsigned group)
+{
+    if (!group || group > 3 || !K10_Broadcast_Pause())
+        return false;
+    storage_group = group;
+    struct broadcast_header header;
+    PY25Q16_ReadBuffer(group_address(group), &header, sizeof header);
+    static const uint8_t steps[] = {1, 5, 10};
+    radio_steps[0] = header.am_step < 3 ? steps[header.am_step] : 1;
+    radio_steps[1] = header.ssb_step < 3 ? steps[header.ssb_step] : 1;
+    selection_changed = false;
+    if (header.memory == 1 && radio_recall(header.index + 1u, 1))
+        return true;
+    if (stage == FAILED)
+        return false;
+    struct broadcast_record record = header.vfo;
+    if (!K10_CONFIG_BroadcastFrequency(group, record.frequency))
+        record = (struct broadcast_record){.frequency = bands[group + 1u].start * 100u};
+    return radio_station(&record, 0);
+}
+
+bool K10_Broadcast_ToggleMemory(void)
+{
+    if (stage != PLAYING || !K10_Broadcast_SaveSelection())
+        return false;
+    if (!preset) {
+        uint8_t saved;
+        PY25Q16_ReadBuffer(group_address(storage_group) + 1u, &saved, 1);
+        const bool recalled = radio_recall(saved + 1u, 1);
+        selection_changed = recalled;
+        return recalled;
+    }
+    struct broadcast_record vfo;
+    PY25Q16_ReadBuffer(record_address(0), &vfo, sizeof vfo);
+    if (!K10_CONFIG_BroadcastFrequency(storage_group, vfo.frequency))
+        vfo = (struct broadcast_record){.frequency = bands[storage_group + 1u].start * 100u};
+    const bool recalled = radio_station(&vfo, 0);
+    selection_changed = recalled;
+    return recalled;
+}
+
+void K10_Broadcast_Step(int direction)
+{
+    if (stage != PLAYING)
+        return;
+    if (preset) {
+        if (radio_recall(preset + direction, direction))
+            selection_changed = true;
+    } else {
+        const struct band *range = &bands[storage_group + 1u];
+        int next = (int)frequency + direction * radio_steps[sideband(selected)];
+        if (next >= range->min && next <= range->max && tune((unsigned)next))
+            selection_changed = true;
+    }
+}
+
+bool K10_Broadcast_SaveSelection(void)
+{
+    if (!selected || stage == FAILED || !selection_changed)
+        return true;
+    const uint32_t address = group_address(storage_group);
+    struct broadcast_header old;
+    PY25Q16_ReadBuffer(address, &old, sizeof old);
+    struct broadcast_header updated = old;
+    updated.memory = preset != 0;
+    if (preset)
+        updated.index = preset - 1u;
+    else {
+        updated.vfo.frequency = frequency * 100u;
+        updated.vfo.demodulator = bands[selected].demodulator;
+        updated.vfo.bfo = bfo;
+    }
+    if (!memcmp(&old, &updated, sizeof old) ||
+        K10_MEMORY_WriteConfig(address, (const uint8_t *)&updated, sizeof updated)) {
+        selection_changed = false;
+        return true;
+    }
+    error = "预置保存失败";
+    return false;
+}
+
+#ifdef ENABLE_FMRADIO_EMBEDDED
+bool K10_Broadcast_SaveFM(void)
+{
+    struct {
+        struct broadcast_header header;
+        struct broadcast_record slots[FM_CHANNELS_MAX];
+    } bank;
+    PY25Q16_ReadBuffer(group_address(0), &bank, sizeof bank);
+    const uint8_t memory = gEeprom.FM_IsMrMode;
+    const uint8_t index = gEeprom.FM_SelectedChannel;
+    const uint32_t vfo = 10000u * gEeprom.FM_SelectedFrequency;
+    bool changed = bank.header.memory != memory || (memory && bank.header.index != index);
+    bank.header.memory = memory;
+    if (memory)
+        bank.header.index = index;
+    if (bank.header.vfo.frequency / 10000u != vfo / 10000u && K10_CONFIG_BroadcastFrequency(0, vfo)) {
+        bank.header.vfo.frequency = vfo;
+        changed = true;
+    }
+    for (unsigned i = 0; i < FM_CHANNELS_MAX; ++i) {
+        const uint32_t old = bank.slots[i].frequency;
+        const bool valid = K10_CONFIG_BroadcastFrequency(0, old);
+        const uint16_t frequency = valid ? old / 10000u : UINT16_MAX;
+        if (frequency == gFM_Channels[i])
+            continue;
+        bank.slots[i].frequency = gFM_Channels[i] == UINT16_MAX ? UINT32_MAX : 10000u * gFM_Channels[i];
+        changed = true;
+    }
+    return !changed || K10_MEMORY_WriteConfig(group_address(0), (const uint8_t *)&bank, sizeof bank);
+}
+#endif
 
 bool K10_Broadcast_Recall(unsigned index)
 {
@@ -325,7 +507,7 @@ bool K10_Broadcast_Recall(unsigned index)
         return false;
     struct broadcast_record record;
     PY25Q16_ReadBuffer(record_address(index), &record, sizeof(record));
-    const unsigned band = group();
+    const unsigned band = storage_group;
     if (!K10_CONFIG_BroadcastFrequency(band, record.frequency)) {
         error = "预置为空";
         return false;
@@ -357,7 +539,7 @@ bool K10_Broadcast_Save(unsigned index)
     if (!K10_MEMORY_Recover())
         return false;
     PY25Q16_ReadBuffer(address, &record, sizeof(record));
-    const unsigned band = group();
+    const unsigned band = storage_group;
     const struct broadcast_record saved = {
         .frequency = frequency * (band == 0 ? 1000u : 100u),
         .demodulator = band ? bands[selected].demodulator : 0,

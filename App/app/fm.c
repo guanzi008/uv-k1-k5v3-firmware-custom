@@ -30,6 +30,9 @@
 #include "misc.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10/si4732/si4732.h"
+#include "k10_broadcast.h"
+#include "k10_memory.h"
 #include "k10_rx.h"
 #endif
 #include "ui/inputbox.h"
@@ -46,7 +49,10 @@ uint8_t           gFM_ChannelPosition;
 bool              gFM_FoundFrequency;
 uint16_t          gFM_RestoreCountdown_10ms;
 
-
+#ifdef K10PRO_PORT
+static uint8_t radio_group;
+static bool radio_only;
+#endif
 
 const uint8_t BUTTON_STATE_PRESSED = 1 << 0;
 const uint8_t BUTTON_STATE_HELD = 1 << 1;
@@ -102,6 +108,27 @@ int FM_ConfigureChannelState(void)
     return 0;
 }
 
+#ifdef K10PRO_PORT
+void FM_K10Load(void)
+{
+    uint8_t region;
+    PY25Q16_ReadBuffer(0x13030u, &region, 1);
+    gEeprom.FM_Band = region != 0;
+    const unsigned vfo = K10_Broadcast_FmFrequency(0) / 10u;
+    const unsigned slot = K10_Broadcast_FmBookmark();
+    gEeprom.FM_SelectedFrequency =
+        vfo >= BK1080_GetFreqLoLimit(gEeprom.FM_Band) && vfo <= BK1080_GetFreqHiLimit(gEeprom.FM_Band)
+        ? vfo : BK1080_GetFreqLoLimit(gEeprom.FM_Band);
+    gEeprom.FM_SelectedChannel = slot ? slot - 1u : 0;
+    gEeprom.FM_IsMrMode = slot != 0;
+    for (unsigned i = 0; i < FM_CHANNELS_MAX; ++i) {
+        const unsigned saved = K10_Broadcast_FmFrequency(i + 1u);
+        gFM_Channels[i] = saved ? saved / 10u : UINT16_MAX;
+    }
+    FM_ConfigureChannelState();
+}
+#endif
+
 #ifdef ENABLE_FMRADIO_EMBEDDED
 void FM_SetFrequency(void)
 {
@@ -114,6 +141,12 @@ void FM_SetFrequency(void)
 
 void FM_TurnOff(void)
 {
+#ifdef K10PRO_PORT
+    if (gFmRadioMode)
+        (void)FM_K10SaveSelection();
+    K10_Broadcast_Shutdown();
+    radio_group = 0;
+#endif
     gFmRadioMode              = false;
     gFM_ScanState             = FM_SCAN_OFF;
     gFM_RestoreCountdown_10ms = 0;
@@ -211,6 +244,9 @@ void FM_PlayAndUpdate(void)
 
     FM_ConfigureChannelState();
     FM_SetFrequency();
+#ifdef K10PRO_PORT
+    if (BK1080_K10Active())
+#endif
     SETTINGS_SaveFM();
 
     gFmPlayCountdown_10ms = 0;
@@ -219,6 +255,17 @@ void FM_PlayAndUpdate(void)
 
     BACKLIGHT_TurnOn();
     FM_AudioPathOn();
+}
+
+void FM_CancelScan(void)
+{
+#ifdef K10PRO_PORT
+    if (gFM_AutoScan) {
+        gFM_AutoScan = false;
+        FM_K10Load();
+    }
+#endif
+    FM_PlayAndUpdate();
 }
 #endif
 
@@ -384,8 +431,14 @@ static void Key_FUNC(KEY_Code_t Key, uint8_t state)
                 break;
 
             case KEY_1:
+#ifdef K10PRO_PORT
+                gEeprom.FM_Band ^= 1u;
+                FM_ConfigureChannelState();
+                FM_SetFrequency();
+#else
                 gEeprom.FM_Band++;
                 gRequestSaveFM = true;
+#endif
                 break;
 
             // case KEY_2:
@@ -469,7 +522,7 @@ static void Key_EXIT(uint8_t state)
 #endif
     }
     else {
-        FM_PlayAndUpdate();
+        FM_CancelScan();
 #ifdef ENABLE_VOICE
         gAnotherVoiceID = VOICE_ID_SCANNING_STOP;
 #endif
@@ -598,6 +651,79 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
     uint8_t state = bKeyPressed + 2 * bKeyHeld;
 
+#ifdef K10PRO_PORT
+    const bool side_radio = Key == KEY_SIDE1 ?
+        (bKeyHeld ? gEeprom.KEY_1_LONG_PRESS_ACTION : gEeprom.KEY_1_SHORT_PRESS_ACTION) == ACTION_OPT_FM :
+        Key == KEY_SIDE2 &&
+        (bKeyHeld ? gEeprom.KEY_2_LONG_PRESS_ACTION : gEeprom.KEY_2_SHORT_PRESS_ACTION) == ACTION_OPT_FM;
+    if (side_radio) {
+        ACTION_Handle(Key, bKeyPressed, bKeyHeld);
+        return;
+    }
+    if (Key == KEY_BAND) {
+        if (state == BUTTON_EVENT_PRESSED && !gInputBoxIndex && !gAskToSave && !gAskToDelete &&
+            gFM_ScanState == FM_SCAN_OFF) {
+            const uint8_t next = (radio_group + 1u) & 3u;
+            if (!radio_group) {
+                AUDIO_AudioPathOff();
+                gEnableSpeaker = false;
+                if (!si4732_init()) {
+                    if (si4732_power_down())
+                        FM_AudioPathOn();
+                    return;
+                }
+            }
+            if (!FM_K10SaveSelection() || !FM_K10Suspend() ||
+                !K10_MEMORY_WriteConfig(0x12000u, &next, 1)) {
+                if (!radio_group)
+                    (void)si4732_power_down();
+                FM_Start();
+                return;
+            }
+            radio_group = next;
+            if (next) {
+                BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
+                (void)K10_Broadcast_OpenGroup(next);
+            } else {
+                K10_Broadcast_Shutdown();
+                FM_Start();
+            }
+            gUpdateDisplay = true;
+            gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
+        }
+        return;
+    }
+    if (Key == KEY_VFO_MR && !radio_group) {
+        if (state == BUTTON_EVENT_PRESSED)
+            Key_FUNC(KEY_3, BUTTON_EVENT_SHORT);
+        return;
+    }
+    if (radio_group) {
+        if (state == BUTTON_EVENT_PRESSED) {
+            if (Key <= KEY_9 && gInputBoxIndex < 5) {
+                INPUTBOX_Append(Key);
+                gKeyInputCountdown = key_input_timeout_500ms;
+            } else if (Key == KEY_MENU && gInputBoxIndex) {
+                unsigned frequency = 0;
+                for (unsigned i = 0; i < gInputBoxIndex; ++i)
+                    frequency = 10u * frequency + gInputBox[i];
+                gInputBoxIndex = 0;
+                if (!K10_Broadcast_Tune(frequency))
+                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            } else if (Key == KEY_EXIT && gInputBoxIndex)
+                gInputBoxIndex = 0;
+            else if ((Key == KEY_UP || Key == KEY_DOWN) && !gInputBoxIndex)
+                K10_Broadcast_Step(Key == KEY_UP ? -1 : 1);
+            else if (Key == KEY_VFO_MR)
+                (void)K10_Broadcast_ToggleMemory();
+            else if (Key == KEY_EXIT)
+                ACTION_FM();
+            gUpdateDisplay = true;
+        }
+        return;
+    }
+#endif
+
     switch (Key) {
         case KEY_0...KEY_9:
             Key_DIGITS(Key, state);
@@ -659,7 +785,7 @@ void FM_Play(void)
         }
     }
 
-    if (gFM_AutoScan && gEeprom.FM_FrequencyPlaying >= BK1080_GetFreqHiLimit(1))
+    if (gFM_AutoScan && gEeprom.FM_FrequencyPlaying >= BK1080_GetFreqHiLimit(gEeprom.FM_Band))
         FM_PlayAndUpdate();
     else
         FM_Tune(gEeprom.FM_FrequencyPlaying, gFM_ScanState, false);
@@ -670,6 +796,17 @@ Display:
 
 void FM_Start(void)
 {
+#ifdef K10PRO_PORT
+    const bool resume = gFmRadioMode;
+    if (!resume) {
+        uint8_t priority, group;
+        PY25Q16_ReadBuffer(0x13020u, &priority, 1);
+        PY25Q16_ReadBuffer(0x12000u, &group, 1);
+        radio_only = priority != 0;
+        radio_group = group <= 3u ? group : 0;
+        FM_K10Load();
+    }
+#endif
     gDualWatchActive          = false;
     gFmRadioMode              = true;
     gFM_ScanState             = FM_SCAN_OFF;
@@ -678,6 +815,20 @@ void FM_Start(void)
 #ifdef K10PRO_PORT
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
+    if (radio_group) {
+        BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
+        if (resume) {
+            (void)K10_Broadcast_Resume();
+            gUpdateStatus = true;
+            return;
+        }
+        if (K10_Broadcast_OpenGroup(radio_group)) {
+            gUpdateStatus = true;
+            return;
+        }
+        K10_Broadcast_Shutdown();
+        radio_group = 0;
+    }
 #endif
     BK1080_Init(gEeprom.FM_FrequencyPlaying, gEeprom.FM_Band/*, gEeprom.FM_Space*/);
 #ifdef K10PRO_PORT
@@ -699,6 +850,32 @@ void FM_Start(void)
         SETTINGS_WriteCurrentState();
     #endif
 }
+
+#ifdef K10PRO_PORT
+unsigned FM_K10Group(void)
+{
+    return radio_group;
+}
+
+bool FM_K10RadioOnly(void)
+{
+    return gFmRadioMode && radio_only;
+}
+
+bool FM_K10Suspend(void)
+{
+    AUDIO_AudioPathOff();
+    gEnableSpeaker = false;
+    return radio_group ? K10_Broadcast_Pause() : BK1080_K10PowerDown();
+}
+
+bool FM_K10SaveSelection(void)
+{
+    if (radio_group)
+        return K10_Broadcast_SaveSelection();
+    return (gFM_ScanState != FM_SCAN_OFF && gFM_AutoScan) || K10_Broadcast_SaveFM();
+}
+#endif
 #endif
 
 #endif

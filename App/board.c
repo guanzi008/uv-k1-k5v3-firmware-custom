@@ -300,11 +300,15 @@ void BOARD_PowerSenseService(void)
     K10_Audio_Stop();
     K10_Bluetooth_Stop();
     K10_GNSS_Stop();
+    AUDIO_AudioPathOff();
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    if (gFmRadioMode)
+        (void)FM_K10SaveSelection();
+#endif
     K10_Broadcast_Shutdown();
     BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, false);
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
     BK4819_SetupPowerAmplifier(0, 0);
-    AUDIO_AudioPathOff();
     BACKLIGHT_ForceOff();
 #ifdef ENABLE_FMRADIO
     BK1080_WriteRegister(BK1080_REG_02_POWER_CONFIGURATION, 0x0241);

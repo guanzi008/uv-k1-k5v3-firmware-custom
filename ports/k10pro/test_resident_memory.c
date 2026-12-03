@@ -62,6 +62,32 @@ static void reset(void)
     torn = false;
 }
 
+static unsigned test_config_cuts(uint32_t address, const uint8_t *data, uint16_t size)
+{
+    reset();
+    assert(K10_MEMORY_WriteConfig(address, data, size));
+    const unsigned points = mutations;
+    memcpy(expected, initial, sizeof(expected));
+    memcpy(expected + address, data, size);
+    assert(!memcmp(simulated, expected, OWNER));
+    for (unsigned partial = 0; partial < 2; ++partial)
+        for (unsigned point = 1; point <= points; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!K10_MEMORY_WriteConfig(address, data, size));
+            powered = true;
+            cut_at = 0;
+            if (partial && point == 1)
+                assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
+            else {
+                assert(K10_MEMORY_Recover());
+                assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
+            }
+        }
+    return 2 * points;
+}
+
 static void test_aprs(void)
 {
     uint8_t page[256];
@@ -184,27 +210,7 @@ int main(void)
     uint8_t payload[128];
     memset(payload, 0x56, sizeof(payload));
     memset(initial + 0x13000, 0x35, 3 * SECTOR);
-    reset();
-    assert(K10_MEMORY_WriteConfig(config, payload, sizeof(payload)));
-    const unsigned config_points = mutations;
-    memcpy(expected, initial, sizeof(expected));
-    memcpy(expected + config, payload, sizeof(payload));
-    assert(!memcmp(simulated, expected, OWNER));
-    for (unsigned partial = 0; partial < 2; ++partial)
-        for (unsigned point = 1; point <= config_points; ++point) {
-            reset();
-            torn = partial;
-            cut_at = point;
-            assert(!K10_MEMORY_WriteConfig(config, payload, sizeof(payload)));
-            powered = true;
-            cut_at = 0;
-            if (partial && point == 1) {
-                assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
-            } else {
-                assert(K10_MEMORY_Recover());
-                assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
-            }
-        }
+    const unsigned config_cuts = test_config_cuts(config, payload, sizeof(payload));
     reset();
     assert(!K10_MEMORY_WriteConfig(0x13ffc, payload, sizeof(payload)));
     assert(!K10_MEMORY_WriteConfig(0x14000, payload, sizeof(payload)));
@@ -212,6 +218,16 @@ int main(void)
     assert(!K10_MEMORY_WriteConfig(0x20000, payload, sizeof(payload)));
     assert(!mutations);
     printf("K10 memory: %u channel and %u configuration full/torn power interruption cases passed\n",
-           2 * points, 2 * config_points);
+           2 * points, config_cuts);
+
+    uint8_t bank[272];
+    memset(bank, 0x78, sizeof bank);
+    memset(initial + 0x12000, 0x51, SECTOR);
+    const unsigned bank_cuts = test_config_cuts(0x12100u, bank, sizeof bank);
+    reset();
+    assert(!K10_MEMORY_WriteConfig(0x12101u, bank, sizeof bank));
+    assert(!K10_MEMORY_WriteConfig(0x12100u, bank, sizeof bank - 1u));
+    assert(!mutations);
+    printf("K10 memory FM: %u full/torn power interruptions recovered the complete old or new bank\n", bank_cuts);
     test_aprs();
 }

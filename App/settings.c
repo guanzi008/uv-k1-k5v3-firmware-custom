@@ -61,6 +61,15 @@ static void SETTINGS_LoadEepromDtmf(uint32_t addr, char *dest, size_t size, cons
 }
 
 #ifdef K10PRO_PORT
+static uint8_t k10_side_action(uint8_t action, uint8_t fallback)
+{
+    static const uint8_t actions[] = {
+        ACTION_OPT_NONE, ACTION_OPT_POWER, ACTION_OPT_MONITOR, ACTION_OPT_SCAN,
+        ACTION_OPT_VOX, ACTION_OPT_NONE, ACTION_OPT_FM, ACTION_OPT_1750
+    };
+    return action < sizeof actions ? actions[action] : fallback;
+}
+
 void SETTINGS_LoadK10RadioSettings(void)
 {
     uint8_t general[0x27];
@@ -76,6 +85,10 @@ void SETTINGS_LoadK10RadioSettings(void)
     gEeprom.BATTERY_SAVE = general[11] <= 4 ? general[11] : 4;
     gEeprom.DUAL_WATCH = general[12] <= DUAL_WATCH_CHAN_B ? general[12] : DUAL_WATCH_OFF;
     gEeprom.BEEP_CONTROL = general[0x10] != 0 && general[0x10] != UINT8_MAX;
+    gEeprom.KEY_1_SHORT_PRESS_ACTION = k10_side_action(general[0x11], ACTION_OPT_MONITOR);
+    gEeprom.KEY_1_LONG_PRESS_ACTION = k10_side_action(general[0x12], ACTION_OPT_NONE);
+    gEeprom.KEY_2_SHORT_PRESS_ACTION = k10_side_action(general[0x13], ACTION_OPT_SCAN);
+    gEeprom.KEY_2_LONG_PRESS_ACTION = k10_side_action(general[0x14], ACTION_OPT_NONE);
     gEeprom.AUTO_KEYPAD_LOCK = general[0x16] == 1;
     gEeprom.TAIL_TONE_ELIMINATION = general[0x1b] != 0;
 #ifdef ENABLE_FEAT_F4HWN
@@ -113,10 +126,6 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.ROGER                     = ROGER_MODE_OFF;
     gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 0;
     gEeprom.KEY_M_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
-    gEeprom.KEY_1_SHORT_PRESS_ACTION  = ACTION_OPT_MONITOR;
-    gEeprom.KEY_1_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
-    gEeprom.KEY_2_SHORT_PRESS_ACTION  = ACTION_OPT_SCAN;
-    gEeprom.KEY_2_LONG_PRESS_ACTION   = ACTION_OPT_NONE;
     gEeprom.MIC_SENSITIVITY           = 4;
     gEeprom.MIC_SENSITIVITY_TUNING    = gMicGain_dB2[gEeprom.MIC_SENSITIVITY];
     gEeprom.CHAN_1_CALL               = 0;
@@ -147,17 +156,7 @@ static void SETTINGS_LoadK10Defaults(void)
 #endif
 
 #ifdef ENABLE_FMRADIO
-    const unsigned fm_vfo = K10_Broadcast_FmFrequency(0);
-    const unsigned fm_slot = K10_Broadcast_FmBookmark();
-    gEeprom.FM_SelectedFrequency = fm_vfo ? fm_vfo / 10u : 875;
-    gEeprom.FM_SelectedChannel = fm_slot ? fm_slot - 1u : 0;
-    gEeprom.FM_IsMrMode = fm_slot != 0;
-    gEeprom.FM_Band = 1;
-    for (unsigned i = 0; i < FM_CHANNELS_MAX; ++i) {
-        const unsigned saved = K10_Broadcast_FmFrequency(i + 1u);
-        gFM_Channels[i] = saved ? saved / 10u : UINT16_MAX;
-    }
-    FM_ConfigureChannelState();
+    FM_K10Load();
 #endif
 
     gSetting_350EN                 = true;
@@ -1114,6 +1113,9 @@ void SETTINGS_FactoryReset(bool bIsAll)
 void SETTINGS_SaveFM(void)
     {
 #ifdef K10PRO_PORT
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    (void)FM_K10SaveSelection();
+#endif
         return;
 #endif
         union {

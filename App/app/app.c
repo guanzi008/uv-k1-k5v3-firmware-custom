@@ -405,6 +405,10 @@ static void CheckForIncoming(void)
         return;          // squelch is closed
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
+#ifdef K10PRO_PORT
+    if (FM_K10RadioOnly())
+        return;
+#endif
     // FM scan in progress: ignore main-channel RX so scanning is not interrupted.
     // Normal FM listening (FM_SCAN_OFF) still yields to channel signals as before.
     if (gFmRadioMode && gFM_ScanState != FM_SCAN_OFF)
@@ -840,12 +844,12 @@ void APP_StartListening(FUNCTION_Type_t function)
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFmRadioMode) {
 #ifdef K10PRO_PORT
-        AUDIO_AudioPathOff();
-#endif
-        BK1080_Init0();
-#ifdef K10PRO_PORT
+        if (FM_K10RadioOnly() || !FM_K10Suspend())
+            return;
         BK4819_PickRXFilterPathBasedOnFrequency(gRxVfo->pRX->Frequency);
         K10_RX_RestoreAudio();
+#else
+        BK1080_Init0();
 #endif
     }
 #endif
@@ -1493,7 +1497,11 @@ void APP_Update(void)
         gUpdateDisplay = true;
     if (K10_Bluetooth_Poll() && gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_BT)
         gUpdateDisplay = true;
-    if (K10_Broadcast_Active() && gScreenToDisplay != DISPLAY_MENU)
+    if (K10_Broadcast_Active() && gScreenToDisplay != DISPLAY_MENU
+#ifdef ENABLE_FMRADIO_EMBEDDED
+        && !gFmRadioMode
+#endif
+    )
         K10_Broadcast_Stop();
     if (K10_Broadcast_Poll())
         gUpdateDisplay = true;
@@ -2233,7 +2241,7 @@ void APP_TimeSlice10ms(void)
     if (gFmRadioMode && gFM_RestoreCountdown_10ms > 0) {
         if (--gFM_RestoreCountdown_10ms == 0) { 
             FM_Start(); // switch back to FM radio mode
-            GUI_SelectNextDisplay(DISPLAY_FM);
+            GUI_SelectNextDisplay(gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN);
         }
     }
 #endif
@@ -2587,7 +2595,7 @@ void APP_TimeSlice500ms(void)
         if (gFmRadioMode && !FUNCTION_IsRx()) {
             // switch back to FM radio mode
             FM_Start();
-            GUI_SelectNextDisplay(DISPLAY_FM);
+            GUI_SelectNextDisplay(gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN);
         }
 #endif
     }
@@ -2663,6 +2671,15 @@ static void TX1750_Off(void)
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef K10PRO_PORT
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    if (Key == KEY_PTT && gFmRadioMode) {
+        if (bKeyPressed && !FM_K10RadioOnly()) {
+            FM_TurnOff();
+            GUI_SelectNextDisplay(DISPLAY_MAIN);
+        }
+        return;
+    }
+#endif
     if (bKeyPressed && !bKeyHeld)
         K10_SIGNAL_DismissRing();
     if (Key == KEY_PTT && bKeyPressed && K10_CW_Active()) {

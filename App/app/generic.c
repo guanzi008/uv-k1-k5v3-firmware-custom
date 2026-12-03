@@ -134,7 +134,7 @@ void GENERIC_Key_PTT(bool bKeyPressed)
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFM_ScanState != FM_SCAN_OFF) { // FM radio is scanning .. stop
-        FM_PlayAndUpdate();
+        FM_CancelScan();
 #ifdef ENABLE_VOICE
         gAnotherVoiceID = VOICE_ID_SCANNING_STOP;
 #endif

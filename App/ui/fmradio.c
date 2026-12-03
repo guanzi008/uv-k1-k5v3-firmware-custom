@@ -28,15 +28,23 @@
 #include "ui/helper.h"
 #include "ui/inputbox.h"
 #include "ui/ui.h"
+#ifdef K10PRO_PORT
+#include "k10_broadcast.h"
+#endif
 
 void UI_DisplayFM(void)
 {
     // Keep these labels in sync with the limits in driver/bk1080.c.
     static const char BandNames[][10] = {
+#ifdef K10PRO_PORT
+        "76-88M",
+        "86-108M",
+#else
         "87.5-108M",
         "76-108M",
         "76-90M",
         "64-76M",
+#endif
     };
     char String[16];
     char *pPrintStr = String;
@@ -46,6 +54,25 @@ void UI_DisplayFM(void)
     UI_DisplayUnlockKeyboard(5);
 #endif
 
+#ifdef K10PRO_PORT
+    const unsigned group = FM_K10Group();
+    if (group) {
+        static const char *const labels[] = {"长波", "中波", "短波"};
+        UI_PrintString(labels[group - 1u], 0, 127, 0, 8);
+        if (gInputBoxIndex) {
+            memcpy(String, INPUTBOX_GetAscii(), gInputBoxIndex);
+            strcpy(String + gInputBoxIndex, " kHz");
+        } else
+            sprintf(String, "%u kHz", K10_Broadcast_Frequency());
+        UI_PrintString(String, 0, 127, 2, 8);
+        const unsigned mode = K10_Broadcast_Mode();
+        UI_PrintStringSmallNormal(mode == K10_BC_LSB ? "LSB" : mode == K10_BC_USB ? "USB" : "AM", 0, 0, 4);
+        UI_PrintStringSmallNormal(K10_Broadcast_Status(), 26, 0, 4);
+        UI_PrintStringSmallNormal("BAND换波段", 1, 0, 6);
+        ST7565_BlitFullScreen();
+        return;
+    }
+#endif
     UI_PrintString("FM", 2, 0, 0, 8);
 
     UI_PrintStringSmallNormal(BandNames[gEeprom.FM_Band], 1, 0, 6);

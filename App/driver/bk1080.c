@@ -106,6 +106,16 @@ bool BK1080_K10Active(void)
 {
     return gBK1080Present && gBK1080Powered;
 }
+
+bool BK1080_K10PowerDown(void)
+{
+    if (gBK1080Powered &&
+        !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0241))
+        return false;
+    gBK1080Powered = false;
+    BK1080_RestoreAudioPath();
+    return true;
+}
 #endif
 
 uint16_t BK1080_BaseFrequency;
@@ -169,13 +179,7 @@ void BK1080_Init(uint16_t freq, uint8_t band/*, uint8_t space*/)
         return;
     }
 
-    if (gBK1080Powered &&
-        !BK1080_WriteRegisterRaw(BK1080_REG_02_POWER_CONFIGURATION, 0x0241)) {
-        BK1080_MarkBusFailure();
-        return;
-    }
-    gBK1080Powered = false;
-    BK1080_RestoreAudioPath();
+    (void)BK1080_K10PowerDown();
     return;
 #endif
 
@@ -321,13 +325,21 @@ void BK1080_GetFrequencyDeviation(uint16_t Frequency)
 
 uint16_t BK1080_GetFreqLoLimit(uint8_t band)
 {
+#ifdef K10PRO_PORT
+    return band ? 860 : 760;
+#else
     static const uint16_t lim[] = {875, 760, 760, 640};
     return lim[band % 4];
+#endif
 }
 
 uint16_t BK1080_GetFreqHiLimit(uint8_t band)
 {
+#ifdef K10PRO_PORT
+    return band ? 1080 : 880;
+#else
     static const uint16_t lim[] = {1080, 1080, 900, 760};
     return lim[band % 4];
+#endif
 }
 
