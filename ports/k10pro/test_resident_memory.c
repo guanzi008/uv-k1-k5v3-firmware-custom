@@ -88,6 +88,56 @@ static unsigned test_config_cuts(uint32_t address, const uint8_t *data, uint16_t
     return 2 * points;
 }
 
+static bool upload_picture(const uint8_t *picture)
+{
+    for (unsigned offset = 0; offset < K10_PICTURE_BYTES; offset += 128) {
+        const unsigned count = offset == 1024u ? 8u : 128u;
+        if (!K10_MEMORY_WritePicture(K10_PICTURE_BASE + offset, picture + offset, count, picture))
+            return false;
+    }
+    return true;
+}
+
+static void test_picture(void)
+{
+    uint8_t picture[K10_PICTURE_BYTES];
+    memset(picture, 0x57, sizeof picture);
+    memcpy(picture, "\x5a\x5a\xbc\x9a\x00\x04\x00\x00", 8);
+    memset(initial + K10_PICTURE_BASE, 0x35, SECTOR);
+    memcpy(initial + K10_PICTURE_BASE, picture, 8);
+    memcpy(expected, initial, sizeof expected);
+    memcpy(expected + K10_PICTURE_BASE, picture, sizeof picture);
+    reset();
+    assert(upload_picture(picture));
+    const unsigned points = mutations;
+    assert(!memcmp(simulated, expected, OWNER));
+
+    for (unsigned partial = 0; partial < 2; ++partial)
+        for (unsigned point = 1; point <= points; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!upload_picture(picture));
+            powered = true;
+            cut_at = 0;
+            if (partial && point == 1) {
+                assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
+            } else {
+                assert(K10_MEMORY_Recover());
+                assert(!memcmp(simulated, initial, OWNER) || !memcmp(simulated, expected, OWNER));
+            }
+        }
+
+    reset();
+    assert(K10_MEMORY_WritePicture(K10_PICTURE_BASE, picture, 128, picture));
+    assert(!K10_MEMORY_WritePicture(K10_PICTURE_BASE + 128, picture + 128, 128, expected));
+    const uint8_t beep = 1;
+    assert(K10_MEMORY_WriteConfig(0x13010, &beep, 1));
+    assert(!K10_MEMORY_WritePicture(K10_PICTURE_BASE + 128, picture + 128, 128, picture));
+    assert(!memcmp(simulated + K10_PICTURE_BASE, initial + K10_PICTURE_BASE, SECTOR));
+    printf("K10 memory picture: %u full/torn power interruptions and competing transfers passed\n", 2 * points);
+}
+
 static void test_aprs(void)
 {
     uint8_t page[256];
@@ -230,4 +280,5 @@ int main(void)
     assert(!mutations);
     printf("K10 memory FM: %u full/torn power interruptions recovered the complete old or new bank\n", bank_cuts);
     test_aprs();
+    test_picture();
 }

@@ -212,6 +212,7 @@ void BACKLIGHT_InitHardware()
 
 static void BACKLIGHT_Sound(void)
 {
+#ifndef K10PRO_PORT
     if (gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_SOUND ||
         gEeprom.POWER_ON_DISPLAY_MODE == POWER_ON_DISPLAY_MODE_ALL
 #ifdef ENABLE_FEAT_F4HWN_LOGO
@@ -222,6 +223,7 @@ static void BACKLIGHT_Sound(void)
         AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
         AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
     }
+#endif
 
     gK5startup = false;
 }

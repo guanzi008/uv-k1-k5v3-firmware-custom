@@ -164,7 +164,7 @@ const char gSubMenu_RXMode[][16] FW_ASSET =
     };
 #endif
 
-const char gSubMenu_MDF[][15] FW_ASSET =
+const char gSubMenu_MDF[][UI_CHOICE_WIDTH(15, 12)] FW_ASSET =
 {
     UI_LABEL("FREQ", "频率"),
     UI_LABEL("CHANNEL\nNUMBER", "信道号"),
@@ -182,18 +182,18 @@ const char gSubMenu_D_RSP[][11] FW_ASSET =
 };
 #endif
 
-const char gSubMenu_PTT_ID[][15] FW_ASSET =
+const char gSubMenu_PTT_ID[][UI_CHOICE_WIDTH(15, 9)] FW_ASSET =
 {
     UI_LABEL("OFF", "关"),
     UI_LABEL("UP CODE", "上线码"),
     UI_LABEL("DOWN CODE", "下线码"),
     UI_LABEL("UP+DOWN\nCODE", "上下线码"),
-    "APOLLO\nQUINDAR"
+    UI_LABEL("APOLLO\nQUINDAR", "阿波罗音")
 };
 
-const char gSubMenu_PONMSG[][8] FW_ASSET =
+const char gSubMenu_PONMSG[][UI_CHOICE_WIDTH(8, 5)] FW_ASSET =
 {
-#ifdef ENABLE_FEAT_F4HWN
+#if defined(ENABLE_FEAT_F4HWN) && !defined(K10PRO_PORT)
     UI_LABEL("ALL", "全部"),
     UI_LABEL("SOUND", "声音"),
 #else
@@ -201,7 +201,7 @@ const char gSubMenu_PONMSG[][8] FW_ASSET =
 #endif
     UI_LABEL("MESSAGE", "留言"),
     UI_LABEL("VOLTAGE", "电压"),
-#ifdef ENABLE_FEAT_F4HWN_LOGO
+#if defined(ENABLE_FEAT_F4HWN_LOGO) || defined(K10PRO_PORT)
     UI_LABEL("LOGO", "标志"),
 #endif
     UI_LABEL("NONE", "无")
@@ -230,7 +230,7 @@ const char gSubMenu_RESET[][5] FW_ASSET =
     UI_LABEL("ALL", "全部")
 };
 
-const char gSubMenu_F_LOCK[][25] FW_ASSET =
+const char gSubMenu_F_LOCK[][UI_CHOICE_WIDTH(25, 24)] FW_ASSET =
 {
     UI_LABEL("DEFAULT+\n137-174\n400-470", "缺省\n137-174\n400-470"),
     "FCC HAM\n144-148\n420-450",
@@ -275,7 +275,7 @@ const char gSubMenu_BATTYP[][11] FW_ASSET =
     "2500mAh K1"
 };
 
-const char gSubMenu_SET_NAV[][17] FW_ASSET =
+const char gSubMenu_SET_NAV[][UI_CHOICE_WIDTH(17, 16)] FW_ASSET =
 {
     UI_LABEL("LEFT\nRIGHT\nUV-K1", "左右键\nUV-K1"),
     UI_LABEL("UP\nDOWN\nUV-K5(8)", "上下键\nUV-K5(8)"),
@@ -316,7 +316,7 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         UI_LABEL("ONEPUSH", "单按")
     };
 
-    const char gSubMenu_SET_TOT[][7] FW_ASSET =
+    const char gSubMenu_SET_TOT[][UI_CHOICE_WIDTH(7, 5)] FW_ASSET =
     {
         UI_LABEL("OFF", "关"),
         UI_LABEL("SOUND", "声音"),
@@ -324,7 +324,7 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         UI_LABEL("ALL", "全部")
     };
 
-    const char gSubMenu_SET_LCK[][17] FW_ASSET =
+    const char gSubMenu_SET_LCK[][UI_CHOICE_WIDTH(17, 14)] FW_ASSET =
     {
         UI_LABEL("KEYS", "按键"),
         UI_LABEL("KEYS\nACTIONS", "按键\n动作"),
@@ -421,7 +421,7 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     K10_SIDEFUNCTION_NAMES(X)
 
 #define SIDEFUNCTION_NAME_ENTRY(action, name) [action] = name,
-const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14] FW_ASSET =
+const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][SIDEFUNCTION_NAME_WIDTH] FW_ASSET =
 {
     SIDEFUNCTION_NAMES(SIDEFUNCTION_NAME_ENTRY)
 };

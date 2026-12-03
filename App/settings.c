@@ -86,6 +86,8 @@ void SETTINGS_LoadK10RadioSettings(void)
     gEeprom.NOAA_REPLY_SECONDS = general[0x22] >= 1 && general[0x22] <= 10 ? general[0x22] : 5;
     gEeprom.KEY_LOCK = general[4] == 1;
     gEeprom.CHANNEL_DISPLAY_MODE = general[9] <= MDF_NAME_FREQ ? general[9] : MDF_FREQUENCY;
+    gEeprom.POWER_ON_DISPLAY_MODE = general[0x17] <= POWER_ON_DISPLAY_MODE_NONE
+                                    ? general[0x17] : POWER_ON_DISPLAY_MODE_VOLTAGE;
     gEeprom.BATTERY_SAVE = general[11] <= 4 ? general[11] : 4;
     gEeprom.DUAL_WATCH = general[12] <= DUAL_WATCH_CHAN_B ? general[12] : DUAL_WATCH_OFF;
     gEeprom.BEEP_CONTROL = general[0x10] != 0 && general[0x10] != UINT8_MAX;
@@ -128,7 +130,6 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SCAN_LIST_ENABLED         = true;
     gEeprom.CURRENT_STATE             = 0;
     gEeprom.CURRENT_LIST              = 0;
-    gEeprom.POWER_ON_DISPLAY_MODE     = POWER_ON_DISPLAY_MODE_VOLTAGE;
     gEeprom.ROGER                     = ROGER_MODE_OFF;
     gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 0;
     gEeprom.KEY_M_LONG_PRESS_ACTION   = ACTION_OPT_NONE;

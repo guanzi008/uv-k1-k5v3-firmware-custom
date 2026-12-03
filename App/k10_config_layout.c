@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "k10_channels.h"
+#include "k10_memory.h"
 
 enum {
     K10_SETTINGS_VFO = 0x10000,
@@ -14,6 +15,8 @@ enum {
     K10_SETTINGS_BOOKMARKS = 0x15000,
     K10_SETTINGS_CONTACTS = 0x1a000,
     K10_SETTINGS_APRS = 0x1e000,
+    K10_SETTINGS_MESSAGES = 0x2e000,
+    K10_SETTINGS_DEVICE_NAME = 0x14060,
     CHANNEL_COUNT = MR_CHANNELS_MAX,
     WEATHER_FIRST = FREQ_CHANNEL_LAST + 1,
     WEATHER_COUNT = 10,
@@ -27,7 +30,8 @@ enum K10_ConfigGroup K10_CONFIG_PcGroup(uint32_t address, unsigned count)
         {0x13000u / 128,   3,  40, CPS_GENERAL},   {0x15000u / 128,  1,  16, CPS_BOOKMARKS},
         {0x16000u / 128,  32, 128, CPS_SCAN},      {0x1a000u / 128,  3, 128, CPS_CONTACTS},
         {0x1a800u / 128,   3, 128, CPS_CONTACTS},  {0x1e000u / 128,  2, 128, CPS_APRS},
-        {0x2e000u / 128, 128, 128, CPS_MESSAGES}
+        {0x2e000u / 128, 128, 128, CPS_MESSAGES},
+        {K10_PICTURE_BASE / 128, 9, 8, CPS_PICTURE}
     };
     if (address % 128u)
         return CPS_NO_GROUP;
@@ -70,8 +74,13 @@ enum K10_ConfigGroup K10_CONFIG_PhoneGroup(uint32_t address, unsigned count)
     if (address >= K10_SETTINGS_VFO && address < K10_SETTINGS_VFO + 14u*64u &&
         count == 64 && !(address % 64u))
         return CPS_VFO;
-    if ((address == K10_SETTINGS_BOOKMARKS || address == K10_SETTINGS_BOOKMARKS+2u) && count == 2)
+    if (address - K10_SETTINGS_BOOKMARKS < 16u && !(address & 1u) && count == 2)
         return CPS_BOOKMARKS;
+    if (address == K10_SETTINGS_DEVICE_NAME && count == 16)
+        return CPS_DEVICE_NAME;
+    if (address - K10_SETTINGS_MESSAGES < 64u * 256u &&
+        (((address & 255u) == 0 && count == 4) || ((address & 255u) == 24 && count == 56)))
+        return CPS_MESSAGES;
     if (address >= K10_SETTINGS_CONTACTS && address < K10_SETTINGS_CONTACTS + 0x980u) {
         unsigned pos = (address - K10_SETTINGS_CONTACTS) % 0x800u;
         if (count == 24 && pos < 16u*24u && pos % 24u == 0)
@@ -244,8 +253,19 @@ static bool aprs_valid(unsigned offset, const uint8_t *data, const uint8_t *old,
 
 static bool message_padding(unsigned i) { return (i >= 4u && i < 24u) || i >= 72u; }
 
+static bool message_character(uint8_t value)
+{
+    return value == 0 || value >= 32;
+}
+
 static bool message_valid(uint32_t address, const uint8_t *data, const uint8_t *old, unsigned count)
 {
+    if ((address & 255u) == 24u && count == 56u) {
+        for (unsigned i = 0; i < count; ++i)
+            if (data[i] != old[i] && !message_character(data[i]))
+                return false;
+        return true;
+    }
     bool fresh = same_value(old,count,0xff);
     bool cleared = same_value(data,count,0xff);
     if (address % 256u)
@@ -260,7 +280,7 @@ static bool message_valid(uint32_t address, const uint8_t *data, const uint8_t *
         if (message_padding(i)) {
             if (!(fresh && data[i] == 0) && !(cleared && old[i] == 0))
                 return false;
-        } else if (data[i] != 0 && data[i] != 0xff && data[i] < 32)
+        } else if (!message_character(data[i]))
             return false;
     }
     return true;
@@ -289,6 +309,8 @@ bool K10_CONFIG_Valid(enum K10_ConfigGroup group, uint32_t address, const uint8_
         return aprs_valid(address-K10_SETTINGS_APRS,data,old,count);
     } else if (group == CPS_MESSAGES) {
         return message_valid(address,data,old,count);
+    } else if (group == CPS_DEVICE_NAME) {
+        return contact_valid(0, data, old, count);
     } else if (group == CPS_GENERAL) {
         for (unsigned i = 0; i < count; ++i)
             if (data[i] != old[i] && !general_field(address - K10_SETTINGS_GENERAL + i))

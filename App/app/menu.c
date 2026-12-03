@@ -1080,6 +1080,15 @@ void MENU_AcceptSetting(void)
             return;
 #endif
         case MENU_PONMSG:
+#ifdef K10PRO_PORT
+        {
+            const uint8_t mode = gSubMenuSelection;
+            if (!K10_MEMORY_WriteConfig(0x13017u, &mode, 1)) {
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                break;
+            }
+        }
+#endif
             gEeprom.POWER_ON_DISPLAY_MODE = gSubMenuSelection;
             break;
 

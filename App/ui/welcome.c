@@ -30,6 +30,10 @@
 #include "ui/status.h"
 #include "version.h"
 #include "bitmaps.h"
+#ifdef K10PRO_PORT
+#include "k10_font.h"
+#include "k10_memory.h"
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     #include "k5viewer.h"
@@ -245,6 +249,36 @@ void UI_DisplayWelcome(void)
 #endif
     UI_DisplayClear();
 
+#ifdef K10PRO_PORT
+    const unsigned mode = gEeprom.POWER_ON_DISPLAY_MODE;
+    if (mode == POWER_ON_DISPLAY_MODE_FULL_SCREEN) {
+        ST7565_FillScreen(0xff);
+        return;
+    }
+    if (mode == POWER_ON_DISPLAY_MODE_LOGO) {
+        uint8_t header[8];
+        PY25Q16_ReadBuffer(K10_PICTURE_BASE, header, sizeof header);
+        if (K10_MEMORY_PictureValid(header)) {
+            PY25Q16_ReadBuffer(K10_PICTURE_BASE + 8u, gStatusLine, sizeof gStatusLine);
+            PY25Q16_ReadBuffer(K10_PICTURE_BASE + 8u + sizeof gStatusLine, gFrameBuffer, sizeof gFrameBuffer);
+            ST7565_BlitStatusLine();
+            ST7565_BlitFullScreen();
+            return;
+        }
+    }
+    if (mode == POWER_ON_DISPLAY_MODE_MESSAGE) {
+        char lines[2][16];
+        PY25Q16_ReadBuffer(0x130f8u, lines, sizeof lines);
+        K10_FONT_DrawText(lines[0], 15, 0, 127, 2, true);
+        K10_FONT_DrawText(lines[1], 15, 0, 127, 4, true);
+    } else if (mode != POWER_ON_DISPLAY_MODE_NONE) {
+        char voltage[12];
+        sprintf(voltage, "%u.%02uV", gBatteryVoltageAverage / 100u,
+                gBatteryVoltageAverage % 100u);
+        UI_PrintString("电池电压", 0, 127, 2, 8);
+        UI_PrintString(voltage, 0, 127, 4, 8);
+    }
+#else
 #ifdef ENABLE_FEAT_F4HWN
     ST7565_BlitStatusLine();
     ST7565_BlitFullScreen();
@@ -375,6 +409,7 @@ void UI_DisplayWelcome(void)
         UI_PrintStringSmallNormal(Version, 0, 127, 6);
 #endif
     }
+#endif
 
     ST7565_BlitStatusLine();
     ST7565_BlitFullScreen();

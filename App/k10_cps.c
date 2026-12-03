@@ -96,7 +96,8 @@ static bool read_allowed(uint32_t address, unsigned count, bool phone)
         const unsigned left = MEMORIES - offset;
         return (phone && count == 1) || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
     }
-    if (phone && ((address == 0x14060u && count == 16u) ||
+    if (phone && (((address - 0x19001u < 3u || address - 0x19008u < 3u) && count == 1u) ||
+                  (count <= 8u * 272u && address - 0x1c000u <= 8u * 272u - count) ||
                   (address == 0x17000u && count == 4u && K10_CPS_AccessAllowed())))
         return true;
     return config_group(address, count, phone) != CPS_NO_GROUP;
@@ -121,9 +122,12 @@ static bool write_memory(uint32_t address, unsigned count, const uint8_t *data, 
            K10_MEMORY_DeleteBlock(address, data, count, phone);
 }
 
-static bool write_config(uint32_t address, unsigned count, const uint8_t *data, bool phone)
+static bool write_config(uint32_t address, unsigned count, const uint8_t *data, bool phone,
+                         const struct k10_cps_stream *stream)
 {
     const enum K10_ConfigGroup group = config_group(address, count, phone);
+    if (group == CPS_PICTURE)
+        return K10_MEMORY_WritePicture(address, data, count, stream);
     if (group == CPS_NO_GROUP || !K10_MEMORY_Recover())
         return false;
     uint8_t old[BLOCK];
@@ -141,6 +145,7 @@ static bool write_config(uint32_t address, unsigned count, const uint8_t *data, 
         [CPS_CONTACTS] = K10_CPS_CONFIG_RF,
         [CPS_APRS] = K10_CPS_CONFIG_RF,
         [CPS_MESSAGES] = 0,
+        [CPS_DEVICE_NAME] = 0,
     };
     config_changes |= changes[group];
     return true;
@@ -205,7 +210,7 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
             if (!write_memory(address, count, body + 16, phone))
                 return 0;
             memories_changed = true;
-        } else if (!write_config(address, count, body + 16, phone)) {
+        } else if (!write_config(address, count, body + 16, phone, stream)) {
             return 0;
         }
         put16(body, WRITE + 1);

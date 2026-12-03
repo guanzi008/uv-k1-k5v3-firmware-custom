@@ -19,6 +19,8 @@ enum {
     MAGIC = 0x344b3130,
 };
 static const uint8_t signature[16] = "K10F4-MEMORY-1";
+static const void *picture_owner;
+static uint16_t picture_next;
 
 struct journal {
     uint32_t magic, count;
@@ -77,6 +79,8 @@ static bool program(uint32_t address, const uint8_t *data, uint16_t count)
 
 static bool clear_stage(void)
 {
+    picture_owner = NULL;
+    picture_next = 0;
     /* Once the verified target is durable, it is safe to lose the journal. */
     return erase_if_used(HEADER) && erase_if_used(IMAGE) && erase_if_used(IMAGE + SECTOR);
 }
@@ -101,7 +105,7 @@ static uint32_t crc_sector(uint32_t address)
 static bool target_sector(uint32_t sector)
 {
     return !(sector & (SECTOR - 1u)) &&
-           (sector < 0x10000u || sector == ATTRIBUTES ||
+           (sector < 0x10000u || sector == ATTRIBUTES || sector == 0x14000u || sector == K10_PICTURE_BASE ||
             K10_MEMORY_ConfigSector(sector) || K10_MEMORY_AprsSector(sector));
 }
 
@@ -188,8 +192,12 @@ static bool prepare_image(const struct change *change, struct journal *saved, un
         old = crc_update(old, page, sizeof(page));
         const uint32_t from = change->address > begin ? change->address : begin;
         const uint32_t until = end < begin + PAGE ? end : begin + PAGE;
-        if (from < until)
-            memcpy(page + from - begin, change->data + from - change->address, until - from);
+        if (from < until) {
+            if (change->data)
+                memcpy(page + from - begin, change->data + from - change->address, until - from);
+            else
+                PY25Q16_ReadBuffer(IMAGE + SECTOR + from - change->address, page + from - begin, until - from);
+        }
         next = crc_update(next, page, sizeof(page));
         if (!erased(page, sizeof(page)) && !program(IMAGE + index * SECTOR + offset, page, sizeof(page)))
             return false;
@@ -200,10 +208,8 @@ static bool prepare_image(const struct change *change, struct journal *saved, un
     return true;
 }
 
-static bool apply(const struct change *changes, unsigned count)
+static bool commit_changes(const struct change *changes, unsigned count)
 {
-    if (!PY25Q16_K10DetectWritableNor() || !acquire())
-        return false;
     struct journal saved = {.magic = MAGIC, .count = count};
     for (unsigned i = 0; i < count; ++i)
         if (!prepare_image(changes + i, &saved, i))
@@ -212,6 +218,48 @@ static bool apply(const struct change *changes, unsigned count)
     const uint8_t committed = 0;
     return program(HEADER, (const uint8_t *)&saved, offsetof(struct journal, committed)) &&
            program(HEADER + offsetof(struct journal, committed), &committed, 1) && recover_owned();
+}
+
+static bool apply(const struct change *changes, unsigned count)
+{
+    return PY25Q16_K10DetectWritableNor() && acquire() && commit_changes(changes, count);
+}
+
+bool K10_MEMORY_PictureValid(const uint8_t *header)
+{
+    return !memcmp(header, "\x5a\x5a\xbc\x9a\x00\x04", 6);
+}
+
+bool K10_MEMORY_WritePicture(uint32_t address, const uint8_t *data, uint16_t size, const void *owner)
+{
+    const uint32_t offset = address - K10_PICTURE_BASE;
+    if (offset >= K10_PICTURE_BYTES || (offset & 127u) || size != (offset < 1024u ? 128u : 8u))
+        return false;
+    if (!offset) {
+        if (!K10_MEMORY_PictureValid(data) || !PY25Q16_K10DetectWritableNor() || !acquire())
+            return false;
+        picture_owner = owner;
+        picture_next = 0;
+    }
+    const uint32_t staging = IMAGE + SECTOR + offset;
+    if (picture_owner != owner || offset != picture_next) {
+        uint8_t previous[128];
+        const bool staged = picture_owner == owner && offset < picture_next;
+        if (!staged && offset != 1024u)
+            return false;
+        PY25Q16_ReadBuffer(staged ? staging : address, previous, size);
+        return !memcmp(previous, data, size);
+    }
+    if (!program(staging, data, size))
+        return false;
+    picture_next += size;
+    if (picture_next != K10_PICTURE_BYTES)
+        return true;
+    // The existing journal now publishes the staged picture as one sector update.
+    const struct change change = {K10_PICTURE_BASE, NULL, K10_PICTURE_BYTES};
+    picture_owner = NULL;
+    picture_next = 0;
+    return commit_changes(&change, 1);
 }
 
 bool K10_MEMORY_WriteChannel(uint16_t channel, const uint8_t record[64])
@@ -269,7 +317,8 @@ bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size
     const uint32_t sector = address & ~(SECTOR - 1u);
     const bool fm_bank = address == 0x12100u && size == 272u;
     if (!size || (size > 128 && !fm_bank) || size > SECTOR - (address - sector) ||
-        !K10_MEMORY_ConfigSector(sector) || !K10_MEMORY_Recover())
+        (!K10_MEMORY_ConfigSector(sector) && !(address == 0x14060u && size == 16u)) ||
+        !K10_MEMORY_Recover())
         return false;
     const struct change change = {address, data, size};
     return apply(&change, 1);

@@ -183,10 +183,20 @@ def compare_android(elf, stock_path, nor_path, research, apk):
                 address = int(field["addr"], 16) + field["offset"]
                 length = field["length"]
                 if 0x14000 <= address < 0x15000 and address != 0x14060:
-                    continue  # Public display name is an exact read-only field.
+                    continue  # Protected signaling credentials stay out of the public table.
                 cases.extend((address + offset, min(128, length - offset))
                              for offset in range(0, length, 128))
         print(f"Official Android 1.1.0-68 K8 table and {native['native_crc_cases']} native CRC cases verified")
+
+    cases += [(0x15000 + offset, 2) for offset in range(0, 16, 2)]
+    cases += [(0x2e000, 4), (0x2e018, 56)]
+    cases += [(0x19000 + offset, 1) for offset in (1, 2, 3, 8, 9, 10)]
+    for group in range(8):
+        start = 0x1c000 + group * 272
+        cases += [(start, 4), (start + 8, 8), (start + 16, 128), (start + 144, 16)]
+    picture = 0x45000
+    picture_chunks = [(offset, min(128, 1032 - offset)) for offset in range(0, 1032, 128)]
+    cases += [(picture + offset, count) for offset, count in picture_chunks]
 
     for addr, count in dict.fromkeys(cases):
         actual, reference = exchange(read(addr, count))
@@ -196,14 +206,41 @@ def compare_android(elf, stock_path, nor_path, research, apk):
     slot = channels[0]
     record = snapshot[slot * 64:(slot + 1) * 64]
     free = attrs.index(0xff)
-    for addr, data in ((free * 64, record), (0x11000 + free, bytes([attrs[slot] & 15])),
-                       (0x13010, bytes([1 if not snapshot[0x13010] else 0])),
-                       (0x1e007, bytes([snapshot[0x1e007] ^ 4])),
-                       (0x1e0a8, record[:4])):
+    changes = ((free * 64, record), (0x11000 + free, bytes([attrs[slot] & 15])),
+               (0x13010, bytes([1 if not snapshot[0x13010] else 0])),
+               (0x1e007, bytes([snapshot[0x1e007] ^ 4])), (0x1e0a8, record[:4]),
+               (0x14060, b"K10 fixture\0".ljust(16, b"\0")),
+               (0x1500c, struct.pack("<H", 1007)), (0x1301e, struct.pack("<H", 23)),
+               (0x2e000, struct.pack("<I", 0)), (0x2e018, b"PRESET".ljust(56, b" ")))
+    for addr, data in changes:
         actual, reference = exchange(write(addr, data, phone=True))
         assert actual == reference == struct.pack("<HHI", 0x02c6, 4, addr)
         actual, reference = exchange(read(addr, len(data)))
         assert actual == reference and actual[12:] == data
+
+    old_picture = bytes(app.nor[picture:picture + 1032])
+    image = struct.pack("<IHH", 0x9abc5a5a, 1024, 0) + bytes(range(256)) * 4
+    app.packets(frame(write(picture + 128, image[128:256], phone=True), whiten=False))
+    assert not app.value("sent")
+    for offset, count in picture_chunks:
+        address = picture + offset
+        actual, reference = exchange(write(address, image[offset:offset + count], phone=True))
+        assert actual == reference == struct.pack("<HHI", 0x02c6, 4, address)
+        if offset < 1024:
+            assert app.nor[picture:picture + 1032] == old_picture
+    assert app.nor[picture:picture + 1032] == image
+    for offset, count in picture_chunks:
+        actual, reference = exchange(read(picture + offset, count))
+        assert actual == reference and actual[12:] == image[offset:offset + count]
+    assert app.nor[picture + 1032:picture + 4096] == snapshot[picture + 1032:picture + 4096]
+    exchange(write(0x13017, b"\x03", phone=True))
+    for name in ("ST7565_BlitStatusLine", "ST7565_BlitFullScreen", "ST7565_ContrastAndInv"):
+        app.ignore(name)
+    app.call("UI_DisplayWelcome")
+    status, size = app.symbols["gStatusLine"]
+    frame_buffer, frame_size = app.symbols["gFrameBuffer"]
+    assert bytes(app.cpu.mem_read(status, size)) == image[8:8 + size]
+    assert bytes(app.cpu.mem_read(frame_buffer, frame_size)) == image[8 + size:]
 
     # Isolated regression fixture for a stock attribute with upper bits set.
     # The supplied NOR is unmodified and contains no example of that case.
@@ -214,7 +251,8 @@ def compare_android(elf, stock_path, nor_path, research, apk):
     assert app.take(16) == struct.pack("<HHI", 0x02c6, 4, address)
     assert app.nor[address] == (attrs[slot] & 15) | 0xa0 and len(mutations) == before
     assert nor_path.read_bytes() == snapshot
-    print(f"Stock Android K8 stream: {len(set(cases))} exact NOR reads, 5 write/readback pairs, and attribute preservation passed")
+    print(f"Stock Android K8 stream: {len(set(cases))} exact NOR reads, {len(changes) + len(picture_chunks)} write/readback pairs, "
+          "atomic boot picture, and attribute preservation passed")
 
 
 if __name__ == "__main__":

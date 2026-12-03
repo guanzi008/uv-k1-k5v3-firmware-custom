@@ -7,7 +7,7 @@
 
 enum K10_ConfigGroup {
     CPS_VFO, CPS_RADIO, CPS_GENERAL, CPS_BOOKMARKS, CPS_SCAN, CPS_CONTACTS, CPS_APRS,
-    CPS_MESSAGES, CPS_NO_GROUP,
+    CPS_MESSAGES, CPS_DEVICE_NAME, CPS_PICTURE, CPS_NO_GROUP,
 };
 
 enum K10_ConfigGroup K10_CONFIG_PcGroup(uint32_t address, unsigned count);

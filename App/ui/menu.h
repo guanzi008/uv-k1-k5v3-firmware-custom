@@ -253,7 +253,12 @@ extern const char            gSubMenu_RXMode[4][16];
 #ifdef ENABLE_VOICE
     extern const char        gSubMenu_VOICE[3][4];
 #endif
-extern const char            gSubMenu_MDF[4][15];
+#ifdef K10PRO_PORT
+#define UI_CHOICE_WIDTH(other, chinese) (chinese)
+#else
+#define UI_CHOICE_WIDTH(other, chinese) (other)
+#endif
+extern const char            gSubMenu_MDF[4][UI_CHOICE_WIDTH(15, 12)];
 #ifdef ENABLE_DTMF_CALLING
 extern const char            gSubMenu_D_RSP[4][11];
 #endif
@@ -261,8 +266,8 @@ extern const char            gSubMenu_D_RSP[4][11];
 #ifdef ENABLE_FEAT_F4HWN
     extern const char        gSubMenu_SET_PWR[7][6];
     extern const char        gSubMenu_SET_PTT[2][8];
-    extern const char        gSubMenu_SET_TOT[4][7];
-    extern const char        gSubMenu_SET_LCK[][17];
+    extern const char        gSubMenu_SET_TOT[4][UI_CHOICE_WIDTH(7, 5)];
+    extern const char        gSubMenu_SET_LCK[][UI_CHOICE_WIDTH(17, 14)];
     extern const char        gSubMenu_SET_MET[2][8];
     #ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
         extern const char    gSubMenu_SET_SCN[2][7];
@@ -282,8 +287,10 @@ extern const char            gSubMenu_D_RSP[4][11];
     #endif
 #endif
 
-extern const char gSubMenu_PTT_ID[5][15];
-#ifdef ENABLE_FEAT_F4HWN
+extern const char gSubMenu_PTT_ID[5][UI_CHOICE_WIDTH(15, 9)];
+#ifdef K10PRO_PORT
+    extern const char        gSubMenu_PONMSG[5][5];
+#elif defined(ENABLE_FEAT_F4HWN)
     #ifdef ENABLE_FEAT_F4HWN_LOGO
         extern const char    gSubMenu_PONMSG[6][8];
     #else
@@ -295,18 +302,23 @@ extern const char gSubMenu_PTT_ID[5][15];
 
 extern const char            gSubMenu_ROGER[3][7];
 extern const char            gSubMenu_RESET[2][5];
-extern const char            gSubMenu_F_LOCK[F_LOCK_LEN][25];
+extern const char            gSubMenu_F_LOCK[F_LOCK_LEN][UI_CHOICE_WIDTH(25, 24)];
 extern const char            gSubMenu_RX_TX[4][6];
 extern const char            gSubMenu_BAT_TXT[3][8];
 extern const char            gSubMenu_BATTYP[5][11];
-extern const char            gSubMenu_SET_NAV[2][17];
+extern const char            gSubMenu_SET_NAV[2][UI_CHOICE_WIDTH(17, 16)];
 
 #ifndef ENABLE_FEAT_F4HWN
     extern const char        gSubMenu_SCRAMBLER[11][7];
 #endif
 
 #define SIDEFUNCTION_COUNT ACTION_OPT_LEN
-extern const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14];
+#ifdef K10PRO_PORT
+#define SIDEFUNCTION_NAME_WIDTH 9u
+#else
+#define SIDEFUNCTION_NAME_WIDTH 14u
+#endif
+extern const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][SIDEFUNCTION_NAME_WIDTH];
                          
 extern bool              gIsInSubMenu;
                          
