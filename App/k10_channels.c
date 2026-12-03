@@ -229,7 +229,7 @@ void K10_CHANNEL_SetWeatherSelection(unsigned side, uint16_t channel)
     gEeprom.ScreenChannel[side] = channel;
     if (IS_NOAA_CHANNEL(channel))
         gEeprom.NoaaChannel[side] = channel;
-    else if (IS_MR_CHANNEL(channel))
+    else if (channel < MR_CHANNELS_MAX)
         gEeprom.MrChannel[side] = channel;
     weather_pending |= 1u << side;
 }
@@ -251,7 +251,7 @@ bool K10_CHANNEL_ToggleWeather(unsigned side)
         uint16_t channel = gEeprom.FreqChannel[side];
         if (!(weather_from_vfo & bit)) {
             const uint16_t memory = RADIO_FindNextChannel(gEeprom.MrChannel[side], RADIO_CHANNEL_UP, false, side);
-            if (IS_MR_CHANNEL(memory))
+            if (memory < MR_CHANNELS_MAX)
                 channel = memory;
         }
         K10_CHANNEL_SetWeatherSelection(side, channel);

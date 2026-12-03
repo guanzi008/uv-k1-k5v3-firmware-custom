@@ -156,7 +156,9 @@ def verify(elf):
     assert (mr_address, RECORD_SIZE) in app.reads and (vfo_b, RECORD_SIZE) in app.reads
     assert app.call("RADIO_FindNextChannel", 0, 1, 0, 0) == mr
     assert app.call("RADIO_FindNextChannel", 0xffff, -1, 0, 0) == mr
-    assert all(size in (1, 2, 4, 10, 12, 13, RECORD_SIZE) or (addr, size) == (0x13000, 0x27)
+    original_settings = {(0x13000, 0x30), (BOOKMARK_BASE, 16)}
+    assert original_settings <= set(app.reads)
+    assert all(size in (1, 2, 4, 10, 12, 13, RECORD_SIZE) or (addr, size) in original_settings
                for addr, size in app.reads), app.reads
 
     settings_address, _ = app.symbols["gEeprom"]
