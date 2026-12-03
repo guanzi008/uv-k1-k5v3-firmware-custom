@@ -39,6 +39,7 @@
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
 #include "k10_channels.h"
+#include "k10_clock.h"
 #include "k10_font.h"
 #include "k10_scan.h"
 #include "k10_signaling.h"
@@ -1890,6 +1891,12 @@ void UI_DisplayMain(void)
                 UI_PrintString(String, 35, 0, line, 8);
             }
         }
+#ifdef K10PRO_PORT
+        else if (!isMainVFO && !gInputBoxIndex && K10_ClockText(String))
+        {
+            UI_PrintString(String, 32, 0, line, 8);
+        }
+#endif
         else if (gInputBoxIndex > 0 && IS_FREQ_CHANNEL(displayChannel) && gEeprom.TX_VFO == vfo_num)
         {   // user entering a frequency
             const char * ascii = INPUTBOX_GetAscii();

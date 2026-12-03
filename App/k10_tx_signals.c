@@ -209,6 +209,23 @@ static bool end_tail(uint32_t now)
     return true;
 }
 
+void K10_TXSignals_Alarm(void)
+{
+    setup_tones(true, false, false);
+    BK4819_WriteRegister(BK4819_REG_47, 0x6342);
+    BK4819_WriteRegister(BK4819_REG_50, 0xbb18);
+    BK4819_WriteRegister(BK4819_REG_71, 5162);
+    BK4819_ExitTxMute();
+}
+
+void K10_TXSignals_AlarmTail(uint32_t now)
+{
+    if (!end_tail(now)) {
+        sound.phase = TAIL;
+        sound.due = now;
+    }
+}
+
 static bool end_symbols(uint32_t now)
 {
     if (!sound.length[1])

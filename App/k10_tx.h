@@ -6,6 +6,7 @@
 
 bool K10_TX_PttEdge(bool raw);
 void K10_TX_StartPtt(void);
+bool K10_TX_StartAlarm(void);
 bool K10_TX_SendBeacon(void);
 bool K10_TX_SendMessage(const char *recipient, const char *text);
 #ifdef K10PRO_APRS_REPLY

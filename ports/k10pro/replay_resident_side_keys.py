@@ -5,6 +5,7 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+import struct
 import sys
 
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2
@@ -18,7 +19,7 @@ GENERAL = 0x13000
 GPS, BT = 0x27, 0x1c
 SLOTS = (0x11, 0x12, 0x13, 0x14, 0x2e, 0x2f)
 MAPPING = (0x200023f9, 0x200023fa, 0x200023fb, 0x200023fc, 0x20002416, 0x20002417)
-NATIVE_TO_ACTION = (0, 2, 3, 4, 5, 0, 6, 7, 23, 0, 25, 26, 0)
+NATIVE_TO_ACTION = (0, 2, 3, 4, 5, 29, 6, 7, 23, 27, 25, 26, 28)
 PHASES = ((1, 0), (0, 0), (1, 1), (0, 1))
 
 
@@ -120,6 +121,45 @@ def verify_accessories(elf, archive):
     assert not app.registers[0x33] & 3 and not app.writes
 
 
+def verify_clock(elf, raw, fixture):
+    from replay_rx_tones import Original
+
+    rtc, backup, power = 0x40002800, 0x4002105c, 0x40007000
+    text = 0x20003800
+    comparisons = 0
+    for zone in (0, 1, 23, 39, 47, 48, 65535):
+        nor = fixture()
+        nor[GENERAL + 0x11] = 12
+        struct.pack_into("<H", nor, GENERAL + 0x1e, zone)
+        stock = Original(raw, nor)
+        app = Panel(elf, nor)
+        app.write32(backup, 0x8103)
+        app.key_event(SK1, 0, 0)
+        for seconds in (0, 3599, 86399, 86400, 0x0123ffff, 0x01240000, 0x4a3b08af, 0xffffffff):
+            for address, word in ((rtc + 0x18, seconds >> 16), (rtc + 0x1c, seconds & 0xffff)):
+                stock.uc.mem_write(address, struct.pack("<I", word))
+                app.write32(address, word)
+            stock.run(0x0801a124)
+            stock.run(0x0801a068, 0x0801a096,
+                      ((UC_ARM_REG_R0, stock.uc.reg_read(UC_ARM_REG_R0)), (UC_ARM_REG_R1, 0x20001400)))
+            h, m, s = stock.uc.mem_read(0x20001404, 3)
+            assert app.call("K10_ClockText", text)
+            assert bytes(app.cpu.mem_read(text, 9)) == f"{h:02}:{m:02}:{s:02}".encode() + b"\0"
+            comparisons += 1
+        app.key_event(SK1, 0, 0)
+        assert not app.call("K10_ClockText", text)
+
+    app = Panel(elf, nor)
+    app.key_event(SK1, 0, 0)
+    assert app.call("K10_ClockText", text) and bytes(app.cpu.mem_read(text, 9)) == b"--:--:--\0"
+    app.write32(backup, 3)  # LSE ready.
+    app.call("K10_ClockText", text)
+    app.write32(rtc + 4, 0x28)  # Synchronized, configuration permitted.
+    app.call("K10_ClockText", text)
+    assert app.read32(rtc + 0xc) == 32767 and not app.read32(power) & 0x100
+    print(f"Stock RTC: {comparisons} timezone/counter cases, cold start and backup protection passed")
+
+
 def verify(elf, stock, nor, research):
     sys.path.insert(0, str(research / "v7/tools"))
     from compare_stock import STOCK_HASH
@@ -130,6 +170,7 @@ def verify(elf, stock, nor, research):
     assert sha256(raw).hexdigest() == STOCK_HASH
     count = compare_mappings(elf, raw, fixture, StockStartup)
     verify_accessories(elf, nor.read_bytes())
+    verify_clock(elf, raw, fixture)
     print(f"Stock side keys: {count} selection and event-phase comparisons passed")
     print("Resident side keys: GNSS USART1, BLE USART3/DMA, stock NOR reload, occupied DMA and failed-write rollback passed")
 

@@ -43,13 +43,17 @@
 #include "misc.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_alarm.h"
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
+#include "k10_clock.h"
 #include "k10_gnss.h"
 #include "k10_memory.h"
 #endif
 #ifdef K10PRO_TX
+#include "k10_aprs_editor.h"
 #include "k10_tx.h"
+#include "ui/menu.h"
 #endif
 #include "ui/inputbox.h"
 #include "ui/main.h"
@@ -119,6 +123,18 @@ static void ACTION_K10Beacon(void)
     if (!K10_TX_SendBeacon())
         gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
 }
+
+static void ACTION_K10Message(void)
+{
+    if (gScreenToDisplay != DISPLAY_MAIN)
+        return;
+    GUI_SelectNextDisplay(DISPLAY_MENU);
+    UI_MENU_BuildView();
+    gMenuCursor = UI_MENU_GetViewPos(MENU_K10_APRS_SEND);
+    gMenuCountdown = menu_timeout_500ms;
+    gIsInSubMenu = true;
+    K10_APRS_EditorOpen();
+}
 #endif
 
 void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
@@ -177,12 +193,15 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #endif
 #ifdef K10PRO_TX
     [ACTION_OPT_BEACON] = &ACTION_K10Beacon,
+    [ACTION_OPT_K10_SMS] = &ACTION_K10Message,
 #elif defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_BEACON] = &ACTION_Beacon,
 #endif
 #ifdef K10PRO_PORT
     [ACTION_OPT_K10_GPS] = &ACTION_K10Gps,
     [ACTION_OPT_K10_BT] = &ACTION_K10Bluetooth,
+    [ACTION_OPT_K10_CLOCK] = &K10_ClockToggle,
+    [ACTION_OPT_K10_ALARM] = &K10_AlarmStart,
 #endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     [ACTION_OPT_TONECALL] = &ACTION_ToneCall,

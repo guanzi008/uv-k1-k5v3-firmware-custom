@@ -67,11 +67,13 @@
 #include "functions.h"
 #include "helper/battery.h"
 #ifdef K10PRO_PORT
+    #include "k10_alarm.h"
     #include "k10_aprs.h"
     #include "k10_audio.h"
     #include "k10_bluetooth.h"
     #include "k10_broadcast.h"
     #include "k10_channels.h"
+    #include "k10_clock.h"
     #include "k10_cps.h"
     #include "k10_cw.h"
     #include "k10_decode_source.h"
@@ -1582,6 +1584,8 @@ void APP_Update(void)
 #endif
 
 #ifdef K10PRO_PORT
+    if (K10_AlarmActive())
+        return;
     if (!K10_Broadcast_Active() && !K10_CW_Active()
 #ifdef K10PRO_FT8
         && !K10_FT8_Active()
@@ -2110,6 +2114,9 @@ void CheckKeys(void)
 void APP_TimeSlice10ms(void)
 {
     gNextTimeslice = false;
+#ifdef K10PRO_PORT
+    K10_AlarmTick();
+#endif
 #ifdef K10PRO_TX
     K10_TX_Service();
 #endif
@@ -2314,7 +2321,7 @@ void cancelUserInputModes(void)
 void APP_TimeSlice500ms(void)
 {
 #ifdef K10PRO_PORT
-    if (K10_DecodeSourceIsSi4732())
+    if (K10_DecodeSourceIsSi4732() || K10_ClockVisible())
         gUpdateDisplay = true;
 #endif
     gNextTimeslice_500ms = false;
@@ -2706,6 +2713,8 @@ static void TX1750_Off(void)
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
 #ifdef K10PRO_PORT
+    if (K10_AlarmKey(Key, bKeyPressed))
+        return;
     if (Key == KEY_EXIT && bKeyPressed && !bKeyHeld && K10_WeatherAcknowledge()) {
         BACKLIGHT_TurnOn();
         return;

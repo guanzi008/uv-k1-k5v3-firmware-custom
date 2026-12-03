@@ -90,6 +90,9 @@ def run(args):
             aprs = re.search(r"(\d+) APRS append and (\d+) APRS overwrite", result.stdout)
             if aprs:
                 checks[name].update(aprs_append_power_cuts=int(aprs[1]), aprs_overwrite_power_cuts=int(aprs[2]))
+            picture = re.search(r"K10 memory picture: (\d+) full/torn power interruptions", result.stdout)
+            if picture:
+                checks[name]["picture_power_cuts"] = int(picture[1])
         if name in ("arm_aprs_tx", "arm_aprs_tx_specialized"):
             bits = re.search(r"(\d+) AX.25/NRZI timer bits", result.stdout)
             if bits:
@@ -208,6 +211,7 @@ def run(args):
             if args.stock:
                 replay("_weather", tx_replay, *stock_arg, "--research", args.research)
                 replay("_weather_alert", tx_replay, *stock_arg, "--research", args.research)
+                replay("_alarm", tx_replay, *stock_arg, "--research", args.research)
                 if args.nor:
                     replay("_side_keys", tx_replay, *stock_arg, *nor_arg, "--research", args.research)
             if args.nor:

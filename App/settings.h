@@ -139,6 +139,9 @@ enum ACTION_OPT_t {
 #ifdef K10PRO_PORT
     ACTION_OPT_K10_GPS,
     ACTION_OPT_K10_BT,
+    ACTION_OPT_K10_SMS,
+    ACTION_OPT_K10_CLOCK,
+    ACTION_OPT_K10_ALARM,
 #endif
     ACTION_OPT_LEN
 };
@@ -312,6 +315,7 @@ typedef struct {
     bool                  NOAA_AUTO_SCAN;
 #endif
     uint8_t               NOAA_REPLY_SECONDS;
+    uint8_t               K10_TIME_ZONE;
 #endif
 } EEPROM_Config_t;
 

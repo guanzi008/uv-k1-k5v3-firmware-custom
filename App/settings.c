@@ -65,8 +65,8 @@ static uint8_t k10_side_action(uint8_t action, uint8_t fallback)
 {
     static const uint8_t actions[] = {
         ACTION_OPT_NONE, ACTION_OPT_POWER, ACTION_OPT_MONITOR, ACTION_OPT_SCAN,
-        ACTION_OPT_VOX, ACTION_OPT_NONE, ACTION_OPT_FM, ACTION_OPT_1750,
-        ACTION_OPT_BEACON, ACTION_OPT_NONE, ACTION_OPT_K10_GPS, ACTION_OPT_K10_BT, ACTION_OPT_NONE
+        ACTION_OPT_VOX, ACTION_OPT_K10_ALARM, ACTION_OPT_FM, ACTION_OPT_1750,
+        ACTION_OPT_BEACON, ACTION_OPT_K10_SMS, ACTION_OPT_K10_GPS, ACTION_OPT_K10_BT, ACTION_OPT_K10_CLOCK
     };
     return action < sizeof actions ? actions[action] : fallback;
 }
@@ -96,7 +96,9 @@ void SETTINGS_LoadK10RadioSettings(void)
     gEeprom.KEY_2_SHORT_PRESS_ACTION = k10_side_action(general[0x13], ACTION_OPT_FM);
     gEeprom.KEY_2_LONG_PRESS_ACTION = k10_side_action(general[0x14], ACTION_OPT_K10_BT);
     gEeprom.KEY_3_ACTION[0] = k10_side_action(general[0x2e], ACTION_OPT_BEACON);
-    gEeprom.KEY_3_ACTION[1] = k10_side_action(general[0x2f], ACTION_OPT_NONE);
+    gEeprom.KEY_3_ACTION[1] = k10_side_action(general[0x2f], ACTION_OPT_K10_ALARM);
+    const unsigned zone = general[0x1e] | (unsigned)general[0x1f] << 8;
+    gEeprom.K10_TIME_ZONE = zone < 48u ? zone : 39u;
     gEeprom.AUTO_KEYPAD_LOCK = general[0x16] == 1;
     gEeprom.TAIL_TONE_ELIMINATION = general[0x1b] != 0;
 #ifdef ENABLE_FEAT_F4HWN

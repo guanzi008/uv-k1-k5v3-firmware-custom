@@ -238,10 +238,13 @@ class Beacon(Transceiver):
 def verify_message(elf):
     nor = beacon_nor()
     nor[0x1e004] = 1
+    nor[0x1302e] = 9
     app = Beacon(elf, nor)
     model_nor_writes(app)
-    app.set_value("gScreenToDisplay", 1)
-    GPS.menu(app, 0, "发短信")
+    app.call("ProcessKey", 23, 1, 0)
+    assert app.value("gScreenToDisplay") == 0 and not app.pa_enabled
+    app.call("ProcessKey", 23, 0, 0)
+    assert app.value("gScreenToDisplay") == 1 and app.value("gIsInSubMenu") and not app.pa_enabled
 
     def keys(*sequence):
         for key in sequence:

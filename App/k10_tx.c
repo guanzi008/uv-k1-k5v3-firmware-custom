@@ -48,7 +48,7 @@ enum {
     TX_PACKET_LIMIT_TICKS = 800,
 };
 
-enum source { TX_NONE, TX_PTT, TX_VOX, TX_REPLY, TX_REPLY_WAIT, TX_END, TX_APRS };
+enum source { TX_NONE, TX_PTT, TX_VOX, TX_REPLY, TX_REPLY_WAIT, TX_END, TX_APRS, TX_ALARM };
 
 static struct {
     bool raw, ready, pressed, used;
@@ -311,7 +311,7 @@ static VfoState_t start(enum source owner, const char *dial)
 
     struct BK4819_K10TxProfile rf = {
         .narrow = vfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW,
-        .mic_muted = cw || reply || packet,
+        .mic_muted = cw || reply || packet || owner == TX_ALARM,
     };
     unsigned power = K10_CHANNEL_PowerLevel(vfo->OUTPUT_POWER);
     uint32_t tone = cw ? 0 : K10_CHANNEL_Tone(vfo->pTX);
@@ -364,7 +364,8 @@ static VfoState_t start(enum source owner, const char *dial)
             scrambler = raw[0x0f];
     }
     if (!packet)
-        K10_TXSignals_Prepare((vfo->StockSignaling & K10_SIGNAL_FIVE) != 0, vfo->DTMF_PTT_ID_TX_MODE, scrambler,
+        K10_TXSignals_Prepare((vfo->StockSignaling & K10_SIGNAL_FIVE) != 0,
+                             owner == TX_ALARM ? 0 : vfo->DTMF_PTT_ID_TX_MODE, scrambler,
                              cw, tone, rf.frequency != vfo->pRX->Frequency, owner == TX_PTT, reply, dial);
 
 #ifdef K10PRO_APRS_REPLY
@@ -400,7 +401,7 @@ static VfoState_t start(enum source owner, const char *dial)
     tx.next_battery = tx.start + BATTERY_RECHECK_TICKS;
     if (packet)
         K10_APRS_BeginPacket(tx.start);
-    else
+    else if (owner != TX_ALARM)
         K10_TXSignals_Begin(tx.start);
     gTxTimerCountdown_500ms = tx.duration / 50u;
     gTxTimeoutReached = false;
@@ -427,6 +428,11 @@ void K10_TX_StartPtt(void)
     const VfoState_t status = start(TX_PTT, dial);
     if (status != VFO_STATE_NORMAL)
         RADIO_SetVfoState(status);
+}
+
+bool K10_TX_StartAlarm(void)
+{
+    return ptt.ready && start(TX_ALARM, NULL) == VFO_STATE_NORMAL;
 }
 
 static bool packet_available(uint8_t menu)
@@ -576,6 +582,8 @@ void K10_TX_Tick10ms(void)
                 finish(VFO_STATE_NORMAL);
             return;
         }
+        if (tx.owner == TX_ALARM)
+            return;
         if (!K10_TXSignals_Poll(now, tx.owner == TX_PTT)) {
             finish(VFO_STATE_NORMAL);
             return;

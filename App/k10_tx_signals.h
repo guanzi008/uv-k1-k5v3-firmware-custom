@@ -12,5 +12,7 @@ bool K10_TXSignals_End(uint32_t now);
 bool K10_TXSignals_Poll(uint32_t now, bool dial);
 bool K10_TXSignals_Voice(void);
 void K10_TXSignals_Stop(void);
+void K10_TXSignals_Alarm(void);
+void K10_TXSignals_AlarmTail(uint32_t now);
 
 #endif
