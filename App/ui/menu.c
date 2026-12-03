@@ -384,6 +384,14 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     #endif
 #endif
 
+#ifdef K10PRO_PORT
+#define K10_SIDEFUNCTION_NAMES(X) \
+    X(ACTION_OPT_K10_GPS, UI_LABEL("GPS", "定位")) \
+    X(ACTION_OPT_K10_BT, UI_LABEL("BLUETOOTH", "蓝牙"))
+#else
+#define K10_SIDEFUNCTION_NAMES(X)
+#endif
+
 #define SIDEFUNCTION_NAMES(X) \
     X(ACTION_OPT_NONE,           UI_LABEL("NONE", "无")) \
     X(ACTION_OPT_FLASHLIGHT,     UI_LABEL("FLASH\nLIGHT", "手电筒")) \
@@ -409,7 +417,8 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     X(ACTION_OPT_REMOVE_OFFSET,  UI_LABEL("REMOVE\nOFFSET", "取消差频")) \
     X(ACTION_OPT_FOXHUNT,        UI_LABEL("FOX HUNT", "测向")) \
     X(ACTION_OPT_BEACON,         UI_LABEL("BEACON", "信标")) \
-    X(ACTION_OPT_TONECALL,       UI_LABEL("TONE CALL", "选呼"))
+    X(ACTION_OPT_TONECALL,       UI_LABEL("TONE CALL", "选呼")) \
+    K10_SIDEFUNCTION_NAMES(X)
 
 #define SIDEFUNCTION_NAME_ENTRY(action, name) [action] = name,
 const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14] FW_ASSET =
@@ -428,6 +437,7 @@ enum
 #undef SIDEFUNCTION_COUNT_ENTRY
 #undef SIDEFUNCTION_MASK_ENTRY
 #undef SIDEFUNCTION_NAMES
+#undef K10_SIDEFUNCTION_NAMES
 
 static_assert(ACTION_OPT_LEN < 32u);
 static_assert((int)SIDEFUNCTION_NAME_COUNT == (int)ACTION_OPT_LEN);

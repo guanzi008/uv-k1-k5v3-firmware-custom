@@ -658,11 +658,7 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     uint8_t state = bKeyPressed + 2 * bKeyHeld;
 
 #ifdef K10PRO_PORT
-    const bool side_radio = Key == KEY_SIDE1 ?
-        (bKeyHeld ? gEeprom.KEY_1_LONG_PRESS_ACTION : gEeprom.KEY_1_SHORT_PRESS_ACTION) == ACTION_OPT_FM :
-        Key == KEY_SIDE2 &&
-        (bKeyHeld ? gEeprom.KEY_2_LONG_PRESS_ACTION : gEeprom.KEY_2_SHORT_PRESS_ACTION) == ACTION_OPT_FM;
-    if (side_radio) {
+    if (ACTION_SideFunction(Key, bKeyHeld) == ACTION_OPT_FM) {
         ACTION_Handle(Key, bKeyPressed, bKeyHeld);
         return;
     }

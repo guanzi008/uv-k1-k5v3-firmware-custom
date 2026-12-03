@@ -43,7 +43,13 @@
 #include "misc.h"
 #include "settings.h"
 #ifdef K10PRO_PORT
+#include "k10_bluetooth.h"
 #include "k10_broadcast.h"
+#include "k10_gnss.h"
+#include "k10_memory.h"
+#endif
+#ifdef K10PRO_TX
+#include "k10_tx.h"
 #endif
 #include "ui/inputbox.h"
 #include "ui/main.h"
@@ -78,6 +84,42 @@ static void ACTION_1750(void);
 #endif
 
 inline static void ACTION_ScanRestart() { ACTION_Scan(true); };
+
+#ifdef K10PRO_PORT
+static void ACTION_K10ToggleAccessory(bool gps)
+{
+    if (gScreenToDisplay != DISPLAY_MAIN)
+        return;
+    const bool active = gps ? K10_GNSS_Enabled() : K10_Bluetooth_State() != K10_BT_OFF;
+    const uint8_t enabled = !active;
+    bool (*start)(void) = gps ? K10_GNSS_Start : K10_Bluetooth_Start;
+    void (*stop)(void) = gps ? K10_GNSS_Stop : K10_Bluetooth_Stop;
+    if (enabled && !start()) {
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        return;
+    }
+    if (!K10_MEMORY_WriteConfig(gps ? 0x13027u : 0x1301cu, &enabled, 1)) {
+        if (enabled)
+            stop();
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        return;
+    }
+    if (!enabled)
+        stop();
+    gUpdateStatus = true;
+}
+
+static void ACTION_K10Gps(void) { ACTION_K10ToggleAccessory(true); }
+static void ACTION_K10Bluetooth(void) { ACTION_K10ToggleAccessory(false); }
+#endif
+
+#ifdef K10PRO_TX
+static void ACTION_K10Beacon(void)
+{
+    if (!K10_TX_SendBeacon())
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+}
+#endif
 
 void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_NONE] = &FUNCTION_NOP,
@@ -133,8 +175,14 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_FOXHUNT] = &ACTION_FoxHunt,
 #endif
-#if defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+#ifdef K10PRO_TX
+    [ACTION_OPT_BEACON] = &ACTION_K10Beacon,
+#elif defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_BEACON] = &ACTION_Beacon,
+#endif
+#ifdef K10PRO_PORT
+    [ACTION_OPT_K10_GPS] = &ACTION_K10Gps,
+    [ACTION_OPT_K10_BT] = &ACTION_K10Bluetooth,
 #endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     [ACTION_OPT_TONECALL] = &ACTION_ToneCall,
@@ -450,6 +498,22 @@ bool ACTION_PickerProcessKey(KEY_Code_t key, bool isPressed, bool isHeld)
 }
 #endif
 
+uint8_t ACTION_SideFunction(KEY_Code_t key, bool held)
+{
+    switch (key) {
+        case KEY_SIDE1:
+            return held ? gEeprom.KEY_1_LONG_PRESS_ACTION : gEeprom.KEY_1_SHORT_PRESS_ACTION;
+        case KEY_SIDE2:
+            return held ? gEeprom.KEY_2_LONG_PRESS_ACTION : gEeprom.KEY_2_SHORT_PRESS_ACTION;
+#ifdef K10PRO_PORT
+        case KEY_SIDE3:
+            return gEeprom.KEY_3_ACTION[held];
+#endif
+        default:
+            return ACTION_OPT_NONE;
+    }
+}
+
 void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
     HideFKeyIcon();
@@ -483,35 +547,13 @@ void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
-    enum ACTION_OPT_t func = ACTION_OPT_NONE;
-    switch(Key) {
-        case KEY_SIDE1:
-            if (bKeyHeld)
-                func = gEeprom.KEY_1_LONG_PRESS_ACTION;
-            else
-                func = gEeprom.KEY_1_SHORT_PRESS_ACTION;
-            break;
-        case KEY_SIDE2:
-            if (bKeyHeld)
-                func = gEeprom.KEY_2_LONG_PRESS_ACTION;
-            else
-                func = gEeprom.KEY_2_SHORT_PRESS_ACTION;
-            break;
-        case KEY_MENU:
-            if (bKeyHeld)
-                func = gEeprom.KEY_M_LONG_PRESS_ACTION;
-            break;
-        default:
-            break;
-    }
-
     if (bKeyHeld != bKeyPressed) { // button pushed or released after hold 
                                    // (!bKeyHeld && bKeyPressed) or (bKeyHeld && !bKeyPressed)
         return;
     }
 
     // held or released after short press
-    ACTION_Execute(func);
+    ACTION_Execute(Key == KEY_MENU && bKeyHeld ? gEeprom.KEY_M_LONG_PRESS_ACTION : ACTION_SideFunction(Key, bKeyHeld));
 }
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS

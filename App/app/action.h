@@ -23,6 +23,7 @@
 #include "driver/keyboard.h"
 
 void ACTION_Power(void);
+uint8_t ACTION_SideFunction(KEY_Code_t key, bool held);
 void ACTION_Monitor(void);
 void ACTION_Scan(bool bRestart);
 #ifdef ENABLE_VOX

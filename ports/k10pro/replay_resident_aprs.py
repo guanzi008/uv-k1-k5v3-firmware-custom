@@ -222,6 +222,8 @@ class Beacon(Transceiver):
 
     def request(self):
         self.call("MAIN_ProcessKeys", 23, 1, 0)
+        assert not self.call("K10_TX_Active")
+        self.call("MAIN_ProcessKeys", 23, 0, 0)
 
     def interrupt(self):
         self.write_word(TIM16 + 0x10, 1)
@@ -290,6 +292,19 @@ def verify_message(elf):
 
 
 def verify_tx(elf):
+    nor = beacon_nor()
+    nor[0x1302e:0x13030] = b"\0\x08"
+    app = Beacon(elf, nor)
+    app.request()
+    app.no_pa()
+    app.call("MAIN_ProcessKeys", 23, 1, 1)
+    assert app.pa_enabled
+    app.call("MAIN_ProcessKeys", 23, 0, 1)
+    assert app.pa_enabled
+    app.ptt(True)
+    app.call("APP_Update")
+    app.restored()
+
     app = Beacon(elf, beacon_nor())
     app.request()
     assert app.pa_enabled and app.registers[0x30] == 0xc3fa and app.registers[0x50] == 0xbb18

@@ -136,7 +136,11 @@ enum ACTION_OPT_t {
     ACTION_OPT_BEACON         = 23,
     ACTION_OPT_TONECALL       = 24,
 
-    ACTION_OPT_LEN            = 25
+#ifdef K10PRO_PORT
+    ACTION_OPT_K10_GPS,
+    ACTION_OPT_K10_BT,
+#endif
+    ACTION_OPT_LEN
 };
 
 #ifdef ENABLE_VOICE
@@ -301,6 +305,9 @@ typedef struct {
 #endif
 #if defined(K10PRO_PORT) && !defined(ENABLE_NOAA)
     uint16_t              NoaaChannel[2];
+#endif
+#ifdef K10PRO_PORT
+    uint8_t               KEY_3_ACTION[2];
 #endif
 } EEPROM_Config_t;
 
