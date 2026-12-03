@@ -102,7 +102,7 @@ static uint32_t crc_sector(uint32_t address)
     return ~crc;
 }
 
-static bool target_sector(uint32_t sector)
+bool K10_MEMORY_TargetSector(uint32_t sector)
 {
     return !(sector & (SECTOR - 1u)) &&
            (sector < 0x10000u || sector == ATTRIBUTES || sector == 0x14000u || sector == K10_PICTURE_BASE ||
@@ -135,7 +135,7 @@ static bool recover_owned(void)
 
     bool complete = true;
     for (unsigned i = 0; i < saved.count; ++i) {
-        if (!target_sector(saved.sector[i]))
+        if (!K10_MEMORY_TargetSector(saved.sector[i]))
             return false;
         const uint32_t current = crc_sector(saved.sector[i]);
         if (current == saved.new_crc[i])

@@ -155,6 +155,11 @@ def run(args):
                                                                  "-DENABLE_FEAT_F4HWN_SLEEP=OFF", "-B", ft8_tx_replay])
         ft8_tx_replay_ready = ft8_tx_replay_ready and run_step("build_ft8_tx_replay",
                                                               ["cmake", "--build", ft8_tx_replay, "-j", args.jobs])
+        ft8_band = out / "ft8-band"
+        ft8_band_ready = args.nor and run_step("configure_ft8_band_replay", [
+            "cmake", "--preset", "K10ProFt8Tx", f"-DCMAKE_PROJECT_INCLUDE={PORT / 'radio-replay.cmake'}", "-B", ft8_band,
+        ])
+        ft8_band_ready = ft8_band_ready and run_step("build_ft8_band_replay", ["cmake", "--build", ft8_band, "-j", args.jobs])
         sat_build, sat_replay = out / "sat", out / "sat-replay"
         sat_ready = run_step("configure_sat", ["cmake", "--preset", "K10ProSat", "-B", sat_build])
         sat_ready = sat_ready and run_step("build_sat", ["cmake", "--build", sat_build, "-j", args.jobs])
@@ -237,6 +242,8 @@ def run(args):
                                            ft8_replay / "f4hwn.k10pro.elf", args.nor, "--pcm", pcm])
         if ft8_tx_ready:
             image("image_ft8_tx", ft8_tx)
+        if ft8_band_ready:
+            replay("_band_gpio", ft8_band, *nor_arg)
         if ft8_tx_replay_ready:
             run_step("arm_ft8_tx", [sys.executable, "-B", PORT / "replay_resident_ft8.py",
                                     ft8_tx_replay / "f4hwn.k10pro.elf", args.research / "v7/tests/ft8-1234-8k.pcm",

@@ -619,16 +619,16 @@ bool PY25Q16_K10DetectWritableNor(void)
     const uint8_t family = SPI_WriteByte(0xff);
     const uint8_t capacity = SPI_WriteByte(0xff);
     CS_Release();
+    /* The archived K10 Pro reports 68 40 16 (Boya 4 MiB). */
     writable_nor = capacity == 0x16 && ((manufacturer == 0x85 && family == 0x60) ||
-                   (manufacturer == 0xc8 && family == 0x40) ||
+                   ((manufacturer == 0x68 || manufacturer == 0xc8) && family == 0x40) ||
                    (manufacturer == 0xef && (family == 0x40 || family == 0x70)));
     return writable_nor;
 }
 
 static bool k10_write_area(uint32_t sector)
 {
-    return sector < 0x10000u || sector == 0x11000u ||
-           K10_MEMORY_ConfigSector(sector) || K10_MEMORY_AprsSector(sector) ||
+    return K10_MEMORY_TargetSector(sector) ||
            (sector >= 0xc4000u && sector < 0xc8000u);
 }
 

@@ -57,6 +57,7 @@ uint16_t          gFM_RestoreCountdown_10ms;
 #ifdef K10PRO_PORT
 static uint8_t radio_group;
 static bool radio_only;
+static const char *radio_notice;
 #endif
 
 const uint8_t BUTTON_STATE_PRESSED = 1 << 0;
@@ -152,6 +153,7 @@ void FM_TurnOff(void)
     K10_Broadcast_Shutdown();
     FM_K10StopDecode();
     radio_group = 0;
+    radio_notice = NULL;
 #endif
     gFmRadioMode              = false;
     gFM_ScanState             = FM_SCAN_OFF;
@@ -666,30 +668,38 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         if (state == BUTTON_EVENT_PRESSED && !gInputBoxIndex && !gAskToSave && !gAskToDelete &&
             gFM_ScanState == FM_SCAN_OFF) {
             const uint8_t next = (radio_group + 1u) & 3u;
+            radio_notice = NULL;
             if (!radio_group) {
                 AUDIO_AudioPathOff();
                 gEnableSpeaker = false;
                 if (!si4732_init()) {
                     if (si4732_power_down())
                         FM_AudioPathOn();
+                    radio_notice = "收音芯片未响应";
+                    gUpdateDisplay = true;
                     return;
                 }
             }
-            if (!FM_K10SaveSelection() || !FM_K10Suspend() ||
-                !K10_MEMORY_WriteConfig(0x12000u, &next, 1)) {
-                if (!radio_group)
-                    (void)si4732_power_down();
-                FM_Start();
+            const bool saved = FM_K10SaveSelection();
+            if (!FM_K10Suspend()) {
+                if (radio_group || si4732_power_down())
+                    FM_Start();
+                radio_notice = "收音切换失败";
+                gUpdateDisplay = true;
                 return;
             }
             radio_group = next;
+            bool opened;
             if (next) {
                 BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
-                (void)K10_Broadcast_OpenGroup(next);
+                opened = K10_Broadcast_OpenGroup(next);
             } else {
                 K10_Broadcast_Shutdown();
                 FM_Start();
+                opened = gFmRadioMode;
             }
+            if (opened && (!K10_MEMORY_WriteConfig(0x12000u, &next, 1) || !saved))
+                radio_notice = "波段未保存";
             gUpdateDisplay = true;
             gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
         }
@@ -838,6 +848,7 @@ void FM_Start(void)
     const bool resume = gFmRadioMode;
     if (!resume) {
         uint8_t priority, group;
+        radio_notice = NULL;
         PY25Q16_ReadBuffer(0x13020u, &priority, 1);
         PY25Q16_ReadBuffer(0x12000u, &group, 1);
         radio_only = priority != 0;
@@ -893,6 +904,11 @@ void FM_Start(void)
 unsigned FM_K10Group(void)
 {
     return radio_group;
+}
+
+const char *FM_K10Notice(void)
+{
+    return radio_notice;
 }
 
 bool FM_K10RadioOnly(void)

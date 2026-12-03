@@ -66,6 +66,7 @@ void    FM_Play(void);
 void    FM_Start(void);
 #ifdef K10PRO_PORT
 unsigned FM_K10Group(void);
+const char *FM_K10Notice(void);
 bool     FM_K10RadioOnly(void);
 bool     FM_K10Suspend(void);
 bool     FM_K10SaveSelection(void);

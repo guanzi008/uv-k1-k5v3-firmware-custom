@@ -72,7 +72,7 @@ class GPS(Receiver):
             return None
         return struct.unpack("<dddd", self.cpu.mem_read(FIX, 32))
 
-    def visible_text(self):
+    def visible_text(self, display="UI_DisplayMenu"):
         self.ignore("BACKLIGHT_TurnOn")
         self.ignore("ST7565_BlitFullScreen")
         text = []
@@ -86,7 +86,7 @@ class GPS(Receiver):
         for name in ("UI_PrintStringSmallNormal", "UI_PrintString"):
             offset = self.symbols[name][0] & ~1
             hooks.append(self.cpu.hook_add(UC_HOOK_CODE, capture, begin=offset, end=offset))
-        self.call("UI_DisplayMenu")
+        self.call(display)
         for hook in hooks:
             self.cpu.hook_del(hook)
         return text

@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 from unicorn import UC_HOOK_MEM_WRITE
 
+from replay_resident_band_gpio import NorSpi
 from replay_resident_cps import body, frame, hello, model_nor_writes, read, write
 from replay_resident_gnss import GPS, TC
 
@@ -47,7 +48,7 @@ class Bluetooth(GPS):
                 remaining = 200
                 self.write32(DMA, self.read32(DMA) | WRAP)
         self.write32(CHANNEL + 4, remaining)
-        self.call("APP_Update", limit=5000000)
+        self.call("APP_Update", limit=15000000)
 
     def take(self, count):
         self.bt_wire.clear()
@@ -138,7 +139,8 @@ def compare_android(elf, stock_path, nor_path, research, apk):
     app = Bluetooth(elf)
     app.nor[:] = snapshot
     stock = Factory(raw, bytearray(snapshot))
-    mutations = model_nor_writes(app)
+    mutations = NorSpi(app).addresses
+    app.call("PY25Q16_Init")
     app.menu(True, "蓝牙")
 
     def exchange(message):

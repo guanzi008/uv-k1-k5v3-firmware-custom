@@ -181,18 +181,12 @@ struct k10_keypad_row {
     uint8_t keys[5];
 };
 
-struct k10_side_key {
-    GPIO_TypeDef *port;
-    uint32_t pin;
-    KEY_Code_t key;
-};
-
 /* PB3/PA8 is the one matrix position the stock scanner does not sample. */
 static const struct k10_keypad_row k10_keypad_rows[] = {
-    { GPIOF, LL_GPIO_PIN_8,  { 17, 1, 4, 7, 10 } },
-    { GPIOB, LL_GPIO_PIN_4,  { 12, 2, 5, 8, 11 } },
-    { GPIOB, LL_GPIO_PIN_3,  { 13, 3, 6, 9, KEY_INVALID } },
-    { GPIOA, LL_GPIO_PIN_14, { 18, 14, 0, 15, 16 } },
+    { GPIOF, LL_GPIO_PIN_8,  { KEY_MENU, KEY_1, KEY_4, KEY_7, KEY_AB } },
+    { GPIOB, LL_GPIO_PIN_4,  { KEY_UP, KEY_2, KEY_5, KEY_8, KEY_VFO_MR } },
+    { GPIOB, LL_GPIO_PIN_3,  { KEY_DOWN, KEY_3, KEY_6, KEY_9, KEY_INVALID } },
+    { GPIOA, LL_GPIO_PIN_14, { KEY_EXIT, KEY_STAR, KEY_0, KEY_F, KEY_BAND } },
 };
 
 static const struct {
@@ -206,11 +200,7 @@ static const struct {
     { GPIOA, LL_GPIO_PIN_8 },
 };
 
-static const struct k10_side_key k10_side_keys[] = {
-    { GPIOB, LL_GPIO_PIN_15, KEY_SIDE1 },
-    { GPIOB, LL_GPIO_PIN_14, KEY_SIDE2 },
-    { GPIOB, LL_GPIO_PIN_13, KEY_SIDE3 },
-};
+static const uint8_t k10_side_keys[] = { KEY_SIDE1, KEY_SIDE2, KEY_SIDE3 };
 
 static inline void k10_rows_high(void)
 {
@@ -219,43 +209,15 @@ static inline void k10_rows_high(void)
     LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_14);
 }
 
-static KEY_Code_t k10_map_native(uint8_t native)
-{
-    switch (native) {
-        case 0 ... 9:
-            return (KEY_Code_t)native;
-        case 10:
-            return KEY_AB;
-        case 11:
-            return KEY_VFO_MR;
-        case 12:
-            return KEY_UP;
-        case 13:
-            return KEY_DOWN;
-        case 14:
-            return KEY_STAR;
-        case 15:
-            return KEY_F;
-        case 16:
-            return KEY_BAND;
-        case 17:
-            return KEY_MENU;
-        case 18:
-            return KEY_EXIT;
-        default:
-            return KEY_INVALID;
-    }
-}
-
 static KEY_Code_t k10_keypad_scan(void)
 {
     k10_rows_high();
     SYSTICK_DelayUs(1);
 
-    /* Dedicated side keys pull a column low while every row is idle-high. */
+    /* The side keys use the first three columns while the rows are idle-high. */
     for (unsigned int i = 0; i < ARRAY_SIZE(k10_side_keys); i++) {
-        if (!LL_GPIO_IsInputPinSet(k10_side_keys[i].port, k10_side_keys[i].pin))
-            return k10_side_keys[i].key;
+        if (!LL_GPIO_IsInputPinSet(k10_keypad_columns[i].port, k10_keypad_columns[i].pin))
+            return k10_side_keys[i];
     }
 
     for (unsigned int row = 0; row < ARRAY_SIZE(k10_keypad_rows); row++) {
@@ -267,9 +229,8 @@ static KEY_Code_t k10_keypad_scan(void)
              column < ARRAY_SIZE(k10_keypad_columns); column++) {
             if (!LL_GPIO_IsInputPinSet(k10_keypad_columns[column].port,
                                        k10_keypad_columns[column].pin)) {
-                const uint8_t native = k10_keypad_rows[row].keys[column];
-                k10_rows_high();
-                return k10_map_native(native);
+                LL_GPIO_SetOutputPin(k10_keypad_rows[row].port, k10_keypad_rows[row].pin);
+                return k10_keypad_rows[row].keys[column];
             }
         }
 
@@ -277,7 +238,6 @@ static KEY_Code_t k10_keypad_scan(void)
                              k10_keypad_rows[row].pin);
     }
 
-    k10_rows_high();
     return KEY_INVALID;
 }
 

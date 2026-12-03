@@ -107,12 +107,19 @@ void UI_DisplayFM(void)
 
 #ifdef K10PRO_PORT
     const unsigned group = FM_K10Group();
+    if (group && K10_DecodeSourceIsSi4732()) {
+        display_decode();
+        ST7565_BlitFullScreen();
+        return;
+    }
+    const char *notice = FM_K10Notice();
+#ifdef K10PRO_FT8
+    if (group && !notice)
+        notice = "换波段BAND";
+#endif
+    if (notice)
+        UI_PrintStringSmallNormal(notice, 1, 0, 5);
     if (group) {
-        if (K10_DecodeSourceIsSi4732()) {
-            display_decode();
-            ST7565_BlitFullScreen();
-            return;
-        }
         static const char *const labels[] = {"长波", "中波", "短波"};
         UI_PrintString(labels[group - 1u], 0, 127, 0, 8);
         if (gInputBoxIndex) {
@@ -125,7 +132,6 @@ void UI_DisplayFM(void)
         UI_PrintStringSmallNormal(mode == K10_BC_LSB ? "LSB" : mode == K10_BC_USB ? "USB" : "AM", 0, 0, 4);
         UI_PrintStringSmallNormal(K10_Broadcast_Status(), 26, 0, 4);
 #ifdef K10PRO_FT8
-        UI_PrintStringSmallNormal("换波段BAND", 1, 0, 5);
         UI_PrintStringSmallNormal("#3 CW  #4 FT8", 1, 0, 6);
 #else
         UI_PrintStringSmallNormal("换波段BAND  #3 CW", 1, 0, 6);
