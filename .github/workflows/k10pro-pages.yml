@@ -30,17 +30,27 @@ jobs:
           FIRMWARE_LABEL: ${{ inputs.firmware_label }}
         run: |
           python3 - <<'PY'
-          import json, os, re
+          import hashlib, json, os, re
           from pathlib import Path
           from urllib.parse import urlparse
+          from urllib.request import urlopen
           url = os.environ['FIRMWARE_URL']
-          digest = os.environ['FIRMWARE_SHA256']
+          digest = os.environ['FIRMWARE_SHA256'].lower()
           label = os.environ['FIRMWARE_LABEL']
           if url and (urlparse(url).scheme != 'https' or not urlparse(url).hostname):
               raise SystemExit('Supply an HTTPS firmware URL')
-          if digest and not re.fullmatch(r'[\da-fA-F]{64}', digest):
+          if digest and not re.fullmatch(r'[0-9a-f]{64}', digest):
               raise SystemExit('Supply a 64-digit SHA-256')
-          Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest, 'label': label}))
+          install = ''
+          if url and digest:
+              limit = 0x1df00 + 18  # Resident application window and CPS overhead.
+              with urlopen(url, timeout=20) as response:
+                  source = response.read(limit + 1)
+              if len(source) > limit or hashlib.sha256(source).hexdigest() != digest:
+                  raise SystemExit('The published CPS package did not match the expected size and SHA-256')
+              Path('pages/firmware.cps.bin').write_bytes(source)
+              install = './firmware.cps.bin'
+          Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest, 'label': label, 'install': install}))
           PY
           cp LICENSE NOTICE pages/
       - uses: actions/upload-pages-artifact@v3

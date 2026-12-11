@@ -17,7 +17,7 @@ function ensure(ok, message) {
   if (!ok) throw new Error(message);
 }
 
-function checksum(bytes) {
+export function checksum(bytes) {
   let crc = 0xffff;
   for (const byte of bytes) {
     crc ^= byte;
@@ -51,7 +51,7 @@ export function packApp(bytes) {
   return {name: text(bytes.subarray(20, 36)).trim(), image};
 }
 
-class Link {
+export class Link {
   constructor(port) {
     this.port = port;
     this.reader = port.readable.getReader();
@@ -70,21 +70,27 @@ class Link {
     }
   }
 
-  async reply(command) {
+  async readFrame(maxLength = 144) {
     for (;;) {
       await this.fill(4);
       if (this.buffer[0] === 0xab && this.buffer[1] === 0xcd) break;
       this.buffer = this.buffer.subarray(1);
     }
     const count = u16(this.buffer, 2);
-    ensure(count >= 4 && count <= 144, '应答帧长无效');
+    ensure(count >= 4 && count <= maxLength, '应答帧长无效');
     await this.fill(count + 8);
     const packet = this.buffer.subarray(0, count + 8);
     this.buffer = this.buffer.subarray(count + 8);
-    ensure(packet[count + 6] === 0xdc && packet[count + 7] === 0xba &&
-      u16(packet, count + 4) === 0xffff && u16(packet, 4) === command + 1 &&
-      u16(packet, 6) + 4 === count, '设备应答格式不匹配');
-    return packet.slice(8, count + 4);
+    ensure(packet[count + 6] === 0xdc && packet[count + 7] === 0xba, '应答帧尾无效');
+    return packet.slice(4, count + 6);
+  }
+
+  async reply(command) {
+    const body = await this.readFrame();
+    const size = body.length - 2;
+    ensure(u16(body, size) === 0xffff && u16(body, 0) === command + 1 &&
+      u16(body, 2) + 4 === size, '设备应答格式不匹配');
+    return body.subarray(4, size);
   }
 
   async request(command, payload, declared = payload.length) {

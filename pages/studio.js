@@ -1,15 +1,18 @@
 import {connect, packApp} from './radio.js';
+import {installFirmware, unpackFirmware} from './firmware.js';
 
 const get = id => document.getElementById(id);
 const status = message => { get('status').textContent = message; };
 const progress = get('progress');
+const firmwareProgress = get('firmware-progress');
 const choices = [];
-let radio, slots = [], busy = false;
+let radio, firmwarePackage, slots = [], busy = false;
 
 function controls() {
   get('connect').disabled = busy || !!radio;
   get('disconnect').disabled = busy || !radio;
   get('install').disabled = busy || !radio || !choices.some(row => row.input.checked);
+  get('flash').disabled = busy || !!radio || !firmwarePackage;
   for (const button of get('installed').querySelectorAll('button')) button.disabled = busy;
 }
 
@@ -74,13 +77,13 @@ function choice(title, load, selected = false) {
   controls();
 }
 
-async function artifact(url, sha256) {
+async function artifact(url, sha256, title = 'App') {
   const result = await fetch(url);
-  if (!result.ok) throw new Error('App 下载失败');
+  if (!result.ok) throw new Error(`${title}下载失败`);
   const bytes = new Uint8Array(await result.arrayBuffer());
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const hex = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
-  if (hex !== sha256) throw new Error('App SHA-256 校验失败');
+  if (hex !== sha256.toLowerCase()) throw new Error(`${title} SHA-256 校验失败`);
   return bytes;
 }
 
@@ -108,6 +111,26 @@ get('disconnect').onclick = () => job(async () => {
   slots = [];
   renderSlots();
   status('设备已断开');
+});
+
+get('flash').onclick = () => job(async () => {
+  if (!firmwarePackage || radio) return;
+  const message = get('firmware-status');
+  firmwareProgress.max = firmwarePackage.pages;
+  firmwareProgress.value = 0;
+  firmwareProgress.hidden = false;
+  status('');
+  try {
+    message.textContent = '请选择已经进入升级模式的手台';
+    await installFirmware(firmwarePackage, (done, total) => {
+      firmwareProgress.value = done;
+      message.textContent = `已确认 ${done} / ${total} 块，保持 USB 连接`;
+    });
+    message.textContent = '主固件各块已确认。等待手台重启，再进入「App 管理」。';
+  } catch (error) {
+    firmwareProgress.hidden = true;
+    message.textContent = error.name === 'NotFoundError' ? '未选择 USB 设备' : error.message;
+  }
 });
 
 get('local').onchange = event => {
@@ -152,16 +175,27 @@ fetch('./catalogue.json').then(response => {
   for (const app of catalogue.apps) choice(`${app.title} ${app.version}`, () => artifact(`${catalogue.artifacts}${app.sha256}.app`, app.sha256));
 }).catch(error => status(error.message));
 
-fetch('./firmware.json').then(response => response.ok ? response.json() : null).then(firmware => {
+fetch('./firmware.json').then(response => response.ok ? response.json() : null).then(async firmware => {
   const link = get('firmware-download');
+  const message = get('firmware-status');
   if (firmware?.url && new URL(firmware.url).protocol === 'https:') {
     link.href = firmware.url;
     if (firmware.label) link.textContent = firmware.label;
     link.hidden = false;
     get('firmware-version').textContent = firmware.sha256 ? `SHA-256 ${firmware.sha256}` : '';
+    if (!navigator.serial) {
+      message.textContent = '网页 USB 安装请使用支持 Web Serial 的 Chrome 或 Edge，也可以下载文件使用 CPS。';
+    } else if (firmware.install === './firmware.cps.bin' && /^[0-9a-f]{64}$/i.test(firmware.sha256)) {
+      message.textContent = '正在校验固件包';
+      firmwarePackage = unpackFirmware(await artifact(firmware.install, firmware.sha256, '固件'));
+      message.textContent = '固件包已校验，可安装';
+      controls();
+    } else {
+      message.textContent = '此固件包可下载并通过官方 CPS 安装。';
+    }
   } else {
-    get('firmware-version').textContent = '当前页面尚未提供已发布的固件包。';
+    message.textContent = '当前页面尚未提供已发布的固件包。';
   }
-}).catch(() => { get('firmware-version').textContent = '固件包目录无法加载。'; });
+}).catch(error => { get('firmware-status').textContent = error.message; });
 
 renderSlots();

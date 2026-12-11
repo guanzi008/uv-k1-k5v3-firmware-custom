@@ -65,7 +65,7 @@ def linked_symbols(elf_path, raw,
                 for name in names}
 
 
-def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4hwn_main"):
+def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4hwn_main", expected_vtor=APP):
     model = ApplicationBoot(snapshot[:APP - FLASH], snapshot[APP - FLASH:])
     model.run_reset()
     verify_ready(model, tools)
@@ -173,7 +173,7 @@ def flash_replay(snapshot, package, transport, tools, entry, *, entry_label="f4h
     cpu.reg_write(UC_ARM_REG_R6, STATE)
     model.outcome = None
     model.run(0x08001274, model.machine.u32(FLASH))
-    assert model.outcome == entry_label and model.machine.u32(SCB + 8) == APP
+    assert model.outcome == entry_label and model.machine.u32(SCB + 8) == expected_vtor
     assert cpu.reg_read(UC_ARM_REG_MSP) == struct.unpack_from("<I", package.raw)[0]
     return installed, {
         "transport": "USB" if transport == 1 else "USART1",

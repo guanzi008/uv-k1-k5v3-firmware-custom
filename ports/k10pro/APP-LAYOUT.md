@@ -1,6 +1,6 @@
 # K10 Pro 原厂数据与 App 布局
 
-`K10ProApps` 用当前 F4HWN K10 Pro 主程序、原厂 K8 信道布局和 TonTo K10 `.app` 接口。手台长按 `6` 进入 Apps。官方 CPS 运行在原有的 K8 会话上。GitHub Pages 工作台在正常开机时经 USB 管理逻辑槽号，主固件升级走原厂 BL 和官方 CPS。
+`K10ProApps` 用当前 F4HWN K10 Pro 主程序、原厂 K8 信道布局和 TonTo K10 `.app` 接口。手台长按 `6` 进入 Apps。官方 CPS 运行在原有的 K8 会话上。GitHub Pages 工作台在正常开机时经 USB 管理逻辑槽号。主固件可用网页的 USB 安装或官方 CPS，通过原厂 BL 升级。
 
 前 `0x200000` 字节保留给原厂数据。信道、VFO、属性、通用配置、广播、校准、开机图、字库、APRS 与 Si4732 补丁各自沿用原厂偏移。面板、CPS 和加载器的写入路径以实际支持的原厂字段为边界，局部写入保留同扇区相邻字节。CPS 通用读写沿用现有公开表和保护规则。
 
@@ -37,3 +37,11 @@ python -B ports/k10pro/replay_resident_apps.py \
 本次用 Arm GNU 14.2.1 验证。`K10ProApps` 的应用链接用量为 121,708 B，RAM 为 13,728 B。三个 TonTo 原包均通过安装、执行、退出和回读。App 提交后断电及恢复、删除和断连时，前 2 MiB 逐字节一致。官方 CPS 公共字段和机身 CH999 的读写、改名、逻辑删除通过回放。实机备份的 JEDEC `68 40 16` 与四波段切换通过真实 SPI2 指令回放。旧日志迁移通过 46 个完整或部分写入中断用例。原厂中文 BL 8.01.10 通过 USB 和 USART1 的 476 块升级及 PTT 重进回放。`K10ProSat` 链接占满 122,624 B 应用窗口，K1/K5 Fusion 也通过构建。
 
 本地可以通过 `python -m http.server --directory pages` 查看工作台。发布由 [GitHub Pages workflow](../../.github/workflows/k10pro-pages.yml) 手动触发。有正式 CPS 包时，可随站点配置其 HTTPS 下载地址和摘要。App 原包的来源和摘要记录于 [目录](../../pages/catalogue.json)。
+
+网页 USB 安装支持中文 BL 8.01.10。发布流程把已发布且 SHA-256 校验一致的 CPS 包镜像到同一个 Pages 站点。浏览器再次检查 SHA-256、CPS 校验和及应用入口，再等待升级就绪帧。每个 256 B 页的会话号、块号和状态均由 BL 确认后才发送下一页。
+
+```sh
+python -B ports/k10pro/replay_web_install.py "$k10_cps_package"
+```
+
+回放用网页代码生成 USB 升级帧，然后送入归档 BL 的真实 ARM 指令，检查应用读回、跳转向量和 BL 保留。浏览器选择端口和实机 USB 时序需机身验收。

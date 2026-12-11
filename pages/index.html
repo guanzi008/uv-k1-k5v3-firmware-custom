@@ -14,8 +14,13 @@
   <main>
     <section id="firmware" aria-labelledby="firmware-title">
       <h1 id="firmware-title">主固件</h1>
-      <p>使用官方 CPS 安装主固件。手台正常开机后，通过本页安装 App。</p>
-      <a id="firmware-download" class="button" hidden>下载 CPS 固件包</a>
+      <p>适用于中文 BL 8.01.10。备份手台后，关机并按住 PTT 开机，接好 USB 数据线。</p>
+      <div class="actions">
+        <button type="button" id="flash" disabled>USB 安装主固件</button>
+        <a id="firmware-download" class="button" hidden>下载 CPS 固件包</a>
+      </div>
+      <p id="firmware-status" class="muted" role="status">正在读取固件目录</p>
+      <progress id="firmware-progress" max="1" value="0" aria-label="主固件安装进度" hidden></progress>
       <p id="firmware-version" class="muted"></p>
     </section>
     <section id="apps" aria-labelledby="apps-title" hidden>
