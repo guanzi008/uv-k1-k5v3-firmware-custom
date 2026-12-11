@@ -20,6 +20,8 @@ from replay_resident_rx import CLOSE, OPEN
 LOCAL = "N0CALL-7"
 PEER = "K1XYZ-15"
 REPEAT_TICKS = 3000
+RETRY_TICKS = 3000
+RETRY_ATTEMPTS = 5
 DELIVERY_TICKS = 30000
 MESSAGE_INPUT = 0x20003600
 
@@ -144,6 +146,16 @@ def verify(elf):
     app.wait_for_packet(ticks=24)
     bits += app.send(auto_text)
 
+    app = ReplyRadio(elf, automatic=True)
+    app.hear(received)
+    app.close()
+    app.wait_for_packet()
+    bits += app.send(ack)
+    app.wait_for_packet()
+    bits += app.send(auto_text)
+    app.advance(RETRY_TICKS)
+    assert not app.pa_enabled
+
     for body, match, text in ((b"AA:HERE{5", b"ack5", b"HERE"),
                               (b"{5", b"ack5", b""),
                               (b"HELLO{5", b"ack5", b""),
@@ -212,17 +224,22 @@ def verify(elf):
     assert not app.pa_enabled
 
     print(f"Resident APRS replies: {bits} ACK/AA timer bits, 10 input filters, 8 conflicts, "
-          "durable inbox, same channel, 30 s repeat guard and reply timing passed")
+          "durable inbox, same channel, 30 s repeat guard, reply timing and no AA retry passed")
 
 
 def verify_delivery(elf):
-    def send_message(app):
+    def send_message(app, text=b"HELLO", number=0):
+        suffix = b"" if number is None else b"{%d" % number
+        body = text + suffix
         app.cpu.mem_write(MESSAGE_INPUT, PEER.encode() + b"\0")
-        app.cpu.mem_write(MESSAGE_INPUT + 16, b"HELLO\0")
+        app.cpu.mem_write(MESSAGE_INPUT + 16, text + b"\0")
         assert app.call("K10_TX_SendMessage", MESSAGE_INPUT, MESSAGE_INPUT + 16)
-        app.send(reply_frame(b"HELLO{0"))
+        wire = reply_frame(body)
+        app.send(wire)
         app.call("APP_Update")
-        assert read_history(app, 2) == (PEER.encode(), b":K1XYZ-15 :HELLO{0", 2)
+        info = b":" + PEER.encode().ljust(9) + b":" + body
+        assert read_history(app, 2) == (PEER.encode(), info, 2)
+        return wire
 
     def check_outbox(app, expected):
         app.set_value("gScreenToDisplay", 1)
@@ -230,8 +247,16 @@ def verify_delivery(elf):
         assert expected in app.visible_text(), expected
         app.set_value("gScreenToDisplay", 0)
 
+    def retry(app, wire, ticks=RETRY_TICKS):
+        app.advance(ticks)
+        app.wait_for_packet()
+        app.send(wire)
+
+    def idle(app):
+        assert not app.pa_enabled and not app.call("K10_TX_Active")
+
     app = ReplyRadio(elf)
-    send_message(app)
+    wire = send_message(app)
     check_outbox(app, "待回执")
     for packet in (incoming(b"ack0", sender="K1XYZ-14"), incoming(b"ack0", target="N0CALL-6"),
                    incoming(b"ack00"), incoming(b"ack1")):
@@ -241,21 +266,92 @@ def verify_delivery(elf):
     app.hear(incoming(b"ack0"))
     app.close()
     check_outbox(app, "已送达")
-    assert read_history(app, 1) is None
+    assert app.call("aprs_history_count", 2) == 1
+    app.advance(RETRY_TICKS)
+    idle(app)
 
     app = ReplyRadio(elf)
-    send_message(app)
+    wire = send_message(app)
+    retry(app, wire)
+    check_outbox(app, "待回执")
+    assert app.call("aprs_history_count", 2) == 1
     app.hear(incoming(b"rej0"))
     app.close()
     check_outbox(app, "对方拒收")
+    app.advance(RETRY_TICKS)
+    idle(app)
+
+    app = ReplyRadio(elf)
+    wire = send_message(app)
+    for _ in range(RETRY_ATTEMPTS - 1):
+        retry(app, wire)
+    assert app.call("aprs_history_count", 2) == 1
+    check_outbox(app, "未获回执")
+    app.advance(RETRY_TICKS)
+    idle(app)
+    app.advance(10000)
+    idle(app)
+    app.hear(incoming(b"ack0"))
+    app.close()
+    check_outbox(app, "已送达")
+    send_message(app, b"NEXT", 1)
+    assert app.call("aprs_history_count", 2) == 2
+    app.hear(incoming(b"ack1"))
+    app.close()
+    check_outbox(app, "已送达")
+
+    app = ReplyRadio(elf)
+    app.nor[0x1e004] = 0
+    send_message(app, number=None)
+    app.advance(RETRY_TICKS)
+    idle(app)
+    assert app.call("aprs_history_count", 2) == 1
+
+    app = ReplyRadio(elf)
+    wire = send_message(app)
+    app.advance(RETRY_TICKS - 10)
+    app.select(1)
+    app.advance(20)
+    idle(app)
+    app.select(0)
+    app.wait_for_packet()
+    app.send(wire)
+
+    app = ReplyRadio(elf)
+    wire = send_message(app)
+    app.set_value("gScreenToDisplay", 1)
+    app.advance(RETRY_TICKS)
+    idle(app)
+    app.set_value("gScreenToDisplay", 0)
+    app.advance(100)
+    app.wait_for_packet()
+    app.send(wire)
+
+    app = ReplyRadio(elf)
+    wire = send_message(app)
+    app.advance(RETRY_TICKS - 10)
+    app.ptt(True)
+    app.tick(20)
+    assert app.call("K10_TX_Active") and not app.read_word(TIM16)
+    app.ptt(False)
+    app.tick(10)
+    app.advance(100)
+    app.wait_for_packet()
+    app.send(wire)
 
     app = ReplyRadio(elf)
     send_message(app)
+    app.set_value("gScreenToDisplay", 1)
+    for _ in range(DELIVERY_TICKS // RETRY_TICKS):
+        app.advance(RETRY_TICKS)
+        idle(app)
+    app.set_value("gScreenToDisplay", 0)
     app.advance(DELIVERY_TICKS)
     app.hear(incoming(b"ack0"))
     app.close()
     check_outbox(app, "未获回执")
-    print("Resident APRS delivery: peer and SSID/number binding, ACK, REJ and late receipt passed")
+    print("Resident APRS delivery: same-frame retry, ACK/REJ stop, five-attempt limit, "
+          "late receipt, channel/PTT/menu hold, timeout and unnumbered bypass passed")
 
 
 if __name__ == "__main__":

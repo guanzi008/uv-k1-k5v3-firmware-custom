@@ -43,12 +43,14 @@ def tone_words(payload):
     flag = [(0x7e >> bit) & 1 for bit in range(8)]
     bits = flag * 45
     ones = 0
+    remaining = len(payload) * 8
     for byte in payload:
         for bit in range(8):
             one = (byte >> bit) & 1
             bits.append(one)
             ones = ones + 1 if one else 0
-            if ones == 5:
+            remaining -= 1
+            if ones == 5 and remaining:
                 bits.append(0)
                 ones = 0
     bits.extend(flag * 5)
