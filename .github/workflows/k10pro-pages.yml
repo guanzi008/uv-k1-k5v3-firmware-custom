@@ -10,22 +10,16 @@ on:
         type: string
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: k10pro-pages
   cancel-in-progress: false
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@v5
       - name: Prepare the static workbench
         env:
           FIRMWARE_URL: ${{ inputs.firmware_url }}
@@ -47,5 +41,28 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Wait for the Pages artifact to become visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..6}; do
+            if test -n "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id')"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'The Pages artifact is missing from the workflow run.' >&2
+          exit 1
       - id: deploy
         uses: actions/deploy-pages@v4
