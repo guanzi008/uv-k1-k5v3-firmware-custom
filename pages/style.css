@@ -28,6 +28,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .row button { margin-left: auto; background: white; color: #7e2d27; border-color: var(--line); }
 .file { display: grid; gap: .35rem; margin: .85rem 0; }
 .file input { width: 100%; }
+.file input[type="search"] { font: inherit; padding: .4rem; }
+.app-copy { display: grid; }
+#catalogue { margin-top: .5rem; }
 .muted { color: #4b6174; }
 progress { width: 100%; margin-top: 1rem; }
 #status:empty { display: none; }

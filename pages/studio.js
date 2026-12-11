@@ -5,7 +5,15 @@ const get = id => document.getElementById(id);
 const status = message => { get('status').textContent = message; };
 const progress = get('progress');
 const firmwareProgress = get('firmware-progress');
+const search = get('app-search');
 const choices = [];
+const byId = new Map();
+const missingFeature = new Map([
+  ['configProxy', '需要 App 共享配置接口'],
+  ['beam', '需要 Beam 接口'],
+  ['appTx', '需要 App 发射接口'],
+  ['vfo', '需要 App 切换主屏 VFO 的接口'],
+]);
 let radioPort, firmwarePackage, slots = [], busy = false;
 
 function controls() {
@@ -38,6 +46,9 @@ function renderSlots() {
   const list = get('installed');
   list.replaceChildren();
   const installed = slots.filter(entry => entry.installed);
+  get('slot-capacity').textContent = slots.length
+    ? `已装 ${installed.length} / ${slots.length}，空槽 ${slots.filter(entry => entry.empty).length}`
+    : '可同时安装 45 个 App';
   if (!installed.length) list.textContent = radioPort ? '暂无已安装 App' : '连接设备后显示';
   for (const entry of installed) {
     const row = document.createElement('div');
@@ -65,18 +76,44 @@ function renderSlots() {
   controls();
 }
 
-function choice(title, load, selected = false) {
+function choice(title, load, app) {
   const label = document.createElement('label');
   label.className = 'row';
   const input = document.createElement('input');
   input.type = 'checkbox';
-  input.checked = selected;
+  input.checked = !app;
+  input.disabled = Boolean(app?.requires);
   input.addEventListener('change', controls);
-  label.append(input, title);
+  const copy = document.createElement('span');
+  copy.className = 'app-copy';
+  copy.append(title);
+  const note = missingFeature.get(app?.requires) ?? app?.note ??
+    (app?.dependsOn ? '安装时同时添加配套 App' : '');
+  if (note) {
+    const help = document.createElement('small');
+    help.className = 'muted';
+    help.textContent = note;
+    copy.append(help);
+  }
+  label.append(input, copy);
   get('catalogue').append(label);
-  choices.push({input, load});
+  const row = {input, load, app, label, title};
+  choices.push(row);
+  if (app) byId.set(app.id, row);
   controls();
 }
+
+function filterChoices() {
+  const query = search.value.trim().toLowerCase();
+  let visible = 0;
+  for (const row of choices) {
+    row.label.hidden = !row.title.toLowerCase().includes(query);
+    if (!row.label.hidden) visible++;
+  }
+  get('app-search-empty').hidden = !query || visible !== 0;
+}
+
+search.oninput = filterChoices;
 
 async function artifact(url, sha256, title = 'App') {
   const result = await fetch(url);
@@ -134,14 +171,23 @@ get('flash').onclick = () => job(async () => {
 });
 
 get('local').onchange = event => {
-  for (const file of event.target.files) choice(file.name, async () => new Uint8Array(await file.arrayBuffer()), true);
+  for (const file of event.target.files) choice(file.name, async () => new Uint8Array(await file.arrayBuffer()));
+  search.value = '';
+  filterChoices();
   event.target.value = '';
 };
 
-get('install').onclick = () => job(async () => {
-  const selected = choices.filter(row => row.input.checked);
+async function planInstallation(selected) {
+  const requested = new Set(selected);
+  for (const row of requested) {
+    for (const id of row.app?.dependsOn ?? []) {
+      const dependency = byId.get(id);
+      if (!dependency || dependency.input.disabled) throw new Error(`${row.title} 的配套 App 不可用`);
+      if (!slots.some(slot => slot.installed && slot.name === dependency.app.title)) requested.add(dependency);
+    }
+  }
   const packages = [];
-  for (const row of selected) {
+  for (const row of requested) {
     const app = packApp(await row.load());
     if (!app.name || packages.some(other => other.name === app.name)) throw new Error('选中的 App 名称为空或重复');
     packages.push(app);
@@ -152,9 +198,21 @@ get('install').onclick = () => job(async () => {
     const matches = slots.filter(s => s.installed && s.name === app.name);
     if (matches.length > 1) throw new Error(`设备上有多个 ${app.name}`);
     const slot = matches[0] || slots.find(s => s.empty && !used.has(s.slot));
-    if (!slot) throw new Error('App 槽已满');
+    if (!slot) throw new Error(`空间不足，当前有 ${slots.filter(s => s.empty).length} 个空槽`);
     used.add(slot.slot);
     plan.push({slot, app});
+  }
+  return plan;
+}
+
+get('install').onclick = () => job(async () => {
+  const selected = choices.filter(row => row.input.checked && !row.input.disabled);
+  let plan;
+  try {
+    plan = await planInstallation(selected);
+  } catch (error) {
+    status(error.message);
+    return;
   }
   progress.hidden = false;
   slots = await useRadio(radioPort, async radio => {
@@ -170,11 +228,19 @@ get('install').onclick = () => job(async () => {
   status(`已安装 ${plan.length} 个 App，整槽回读通过`);
 });
 
-fetch('./catalogue.json').then(response => {
+fetch('./catalogue.json?v=6').then(response => {
   if (!response.ok) throw new Error('App 目录无法加载');
   return response.json();
 }).then(catalogue => {
-  for (const app of catalogue.apps) choice(`${app.title} ${app.version}`, () => artifact(`${catalogue.artifacts}${app.sha256}.app`, app.sha256));
+  for (const app of catalogue.apps)
+    choice(`${app.title} ${app.version}`,
+      () => artifact(`${catalogue.artifacts}${app.sha256}.app`, app.sha256, app.title), app);
+  const ready = catalogue.apps.filter(app => !app.requires).length;
+  get('catalogue-count').textContent = `${catalogue.apps.length} 个 App，${ready} 个可安装。`;
+  const source = get('catalogue-source');
+  source.href = catalogue.source;
+  source.hidden = false;
+  filterChoices();
 }).catch(error => status(error.message));
 
 fetch('./firmware.json', {cache: 'no-store'}).then(response => response.ok ? response.json() : null).then(async firmware => {
