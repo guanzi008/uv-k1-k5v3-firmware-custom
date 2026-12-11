@@ -30,6 +30,10 @@ uint32_t PY25Q16_K10JedecId(void);
 bool PY25Q16_K10DetectWritableNor(void);
 bool PY25Q16_K10EraseSector(uint32_t sector);
 bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t length);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+void PY25Q16_K10InitializePrivate(void (*show_progress)(void));
+bool PY25Q16_K10PrivateInitFailed(void);
+#endif
 #endif
 
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)

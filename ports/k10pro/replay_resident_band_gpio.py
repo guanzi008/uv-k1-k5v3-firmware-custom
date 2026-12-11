@@ -34,7 +34,7 @@ class NorSpi:
         self.identifications = 0
         self.addresses = []
         cpu = radio.cpu
-        radio.write32(SPI2_SR, 3)  # TXE and RXNE.
+        cpu.mem_write(SPI2_SR, struct.pack("<I", 3))  # TXE and RXNE.
         cpu.hook_add(UC_HOOK_MEM_WRITE, self.select, begin=GPIOA + SET, end=GPIOA + CLEAR)
         cpu.hook_add(UC_HOOK_MEM_WRITE, self.exchange, begin=SPI2_DR, end=SPI2_DR)
         cpu.hook_add(UC_HOOK_MEM_READ, self.read, begin=SPI2_DR, end=SPI2_DR)
@@ -49,16 +49,17 @@ class NorSpi:
             if command == 0x06:
                 assert not self.busy
                 self.enabled = not self.protected
-            elif command in (0x02, 0x20):
+            elif command in (0x02, 0x20, 0xd8):
                 assert self.enabled
                 self.enabled = False
                 self.busy = True
                 offset = int.from_bytes(packet[1:4], "big")
                 self.addresses.append(offset)
                 nor = self.radio.nor
-                if command == 0x20:
-                    assert offset % 4096 == 0
-                    nor[offset:offset + 4096] = b"\xff" * 4096
+                if command in (0x20, 0xd8):
+                    length = 0x1000 if command == 0x20 else 0x10000
+                    assert offset % length == 0 and offset + length <= len(nor)
+                    nor[offset:offset + length] = b"\xff" * length
                 else:
                     data = packet[4:]
                     assert 0 < len(data) <= 256 - offset % 256
@@ -80,8 +81,8 @@ class NorSpi:
             self.result = self.busy | (self.enabled << 1)
             self.busy = False
 
-    def read(self, _cpu, _event, _address, _size, _value, _context):
-        self.radio.write32(SPI2_DR, self.result)
+    def read(self, cpu, _event, _address, _size, _value, _context):
+        cpu.mem_write(SPI2_DR, struct.pack("<I", self.result))
 
 
 class Radio(Broadcast):

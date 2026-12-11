@@ -691,6 +691,82 @@ bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t leng
             (address == K10_NOR_JOURNAL_MIGRATED && length == 1u && *data == 0)) &&
            k10_modify(0x02, address, data, length);
 }
+
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#include "board.h"
+enum { K10_ERASE_BLOCK = 0x10000u };
+_Static_assert(!(K10_NOR_ORIGINAL_END % K10_ERASE_BLOCK) &&
+               !(K10_NOR_APP_END % K10_ERASE_BLOCK) &&
+               !(K10_NOR_SIZE % K10_ERASE_BLOCK),
+               "K10 first boot erase boundaries must be block-aligned");
+
+static bool private_init_failed;
+
+bool PY25Q16_K10PrivateInitFailed(void)
+{
+    return private_init_failed;
+}
+
+static bool k10_marker_matches(uint32_t address, const uint8_t signature[16])
+{
+    uint8_t stored[16];
+    PY25Q16_ReadBuffer(address, stored, sizeof(stored));
+    return memcmp(stored, signature, sizeof(stored)) == 0;
+}
+
+static bool k10_blank_region(uint32_t address, uint32_t size)
+{
+    /* Startup runs before any app uses this DMA buffer as its workspace. */
+    for (uint32_t offset = 0; offset < size; offset += SECTOR_SIZE) {
+        PY25Q16_ReadBuffer(address + offset, SectorCache, sizeof(SectorCache));
+        for (unsigned i = 0; i < sizeof(SectorCache); ++i)
+            if (SectorCache[i] != UINT8_MAX)
+                return false;
+    }
+    return true;
+}
+
+void PY25Q16_K10InitializePrivate(void (*show_progress)(void))
+{
+    static const uint8_t ready[16] = "K10F4-UPPER-1";
+    static const uint8_t apps[16] = K10_NOR_APP_SIGNATURE;
+    static const uint8_t journal[16] = K10_NOR_JOURNAL_SIGNATURE;
+    private_init_failed = true;
+    if (!k10_wait_ready() || !PY25Q16_K10DetectWritableNor())
+        return;
+    if (!k10_marker_matches(K10_NOR_PRIVATE_MARKER, ready)) {
+        show_progress();
+        /* An upgrade can already have our Apps and a live CPS transaction.
+         * Keep those ranges intact so their usual recovery can run next. */
+        uint32_t address = k10_marker_matches(K10_NOR_APP_DIRECTORY, apps) ?
+                           K10_NOR_APP_END : K10_NOR_ORIGINAL_END;
+        const bool keep_journal = k10_marker_matches(K10_NOR_JOURNAL_OWNER, journal);
+        while (address < K10_NOR_SIZE) {
+            if (BOARD_PowerSenseResetPending())
+                return;
+            if (keep_journal && address == K10_NOR_JOURNAL_OWNER) {
+                address = K10_NOR_JOURNAL_END;
+                continue;
+            }
+            /* Both protected ranges begin on block boundaries. Only sectors
+             * next to a retained journal require 4 KiB erases. */
+            const bool block = !(address % K10_ERASE_BLOCK);
+            const uint32_t length = block ? K10_ERASE_BLOCK : SECTOR_SIZE;
+            if (!k10_blank_region(address, length) &&
+                (!k10_modify(block ? 0xd8 : 0x20, address, NULL, 0) ||
+                 !k10_blank_region(address, length)))
+                return;
+            address += length;
+        }
+        /* Publish only after verifying the erased ranges. An interrupted
+         * initialization can continue at boot, skipping clean ranges. */
+        if (!k10_modify(0x02, K10_NOR_PRIVATE_MARKER, ready, sizeof(ready)) ||
+            !k10_marker_matches(K10_NOR_PRIVATE_MARKER, ready))
+            return;
+    }
+    private_init_failed = false;
+}
+#endif
 #endif
 
 #ifndef K10PRO_PORT

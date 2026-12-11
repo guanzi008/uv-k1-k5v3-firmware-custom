@@ -30,6 +30,8 @@
 #include "k10_memory.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 #include "k10_app_storage.h"
+#include "driver/st7565.h"
+#include "ui/helper.h"
 #endif
 #endif
 #include "version.h"
@@ -92,6 +94,17 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+static void show_nor_initialization(void)
+{
+    BACKLIGHT_SetBrightness(4);
+    UI_DisplayClear();
+    UI_PrintString("正在初始化", 0, 127, 1, 10);
+    UI_PrintString("请保持开机", 0, 127, 3, 10);
+    ST7565_BlitFullScreen();
+}
+#endif
+
 void Main(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
@@ -104,6 +117,9 @@ void Main(void)
     SYSTICK_Init();
     BOARD_Init();
 #ifdef K10PRO_PORT
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    PY25Q16_K10InitializePrivate(show_nor_initialization);
+#endif
     K10_MEMORY_Recover();
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     K10_APP_Recover();

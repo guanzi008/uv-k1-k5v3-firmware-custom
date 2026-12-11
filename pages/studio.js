@@ -1,4 +1,4 @@
-import {selectRadioPort, useRadio, packApp} from './radio.js?v=4';
+import {selectRadioPort, useRadio, packApp} from './radio.js?v=5';
 import {installFirmware, unpackFirmware} from './firmware.js?v=4';
 
 const get = id => document.getElementById(id);
@@ -126,7 +126,7 @@ get('flash').onclick = () => job(async () => {
       firmwareProgress.value = done;
       message.textContent = `已确认 ${done} / ${total} 块，保持 USB 连接`;
     });
-    message.textContent = '主固件各块已确认。等待手台重启，再进入「App 管理」。';
+    message.textContent = '主固件各块已确认。手台重启后请等待显示主屏，再进入「App 管理」。';
   } catch (error) {
     firmwareProgress.hidden = true;
     message.textContent = error.name === 'NotFoundError' ? '未选择 USB 设备' : error.message;

@@ -15,6 +15,7 @@
     <section id="firmware" aria-labelledby="firmware-title">
       <h1 id="firmware-title">主固件</h1>
       <p>适用于中文 BL 8.01.10。备份手台后，关机并按住 PTT 开机，接好 USB 数据线。</p>
+      <p>首次正常开机会清理外置 NOR 后 2 MiB 的旧固件残留。看到「正在初始化」时，请保持开机，等待主屏出现。</p>
       <div class="actions">
         <button type="button" id="flash" disabled>USB 安装主固件</button>
         <a id="firmware-download" class="button" hidden>下载 CPS 固件包</a>
@@ -47,5 +48,5 @@
     <p id="status" role="status" aria-live="polite"></p>
   </main>
 </div>
-<script type="module" src="./studio.js?v=4"></script>
+<script type="module" src="./studio.js?v=5"></script>
 </html>

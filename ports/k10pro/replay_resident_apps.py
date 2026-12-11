@@ -8,12 +8,17 @@ import struct
 
 from unicorn import UC_HOOK_CODE
 
-from replay_resident_cps import USB, body, frame, hello, model_nor_writes, read
-from replay_resident_rx import Receiver
+from replay_resident_band_gpio import BOYA, NorSpi
+from replay_resident_cps import USB, body, frame, hello, model_nor_writes, read, write
+from replay_resident_rx import GPIOA, Receiver
 
 
 ORIGINAL_END = 0x200000
 APP_END = 0x260000
+JOURNAL_END = 0x264000
+NOR_END = 0x400000
+INIT_MARKER = 0x3ff000
+INIT_SIGNATURE = b"K10F4-UPPER-1".ljust(16, b"\0")
 SLOT_BASE = 0x204000
 COMMIT_MARKER = 0x201010
 SLOT_SIZE = 8192
@@ -49,6 +54,93 @@ def connect(elf, nor, *, programmed=None, jedec=0x684016):
     reply = body(app.reply(), whiten=False)
     assert reply[4:9] == b"K10F4" and reply[20:22] == b"\1\0"
     return app, mutations
+
+
+class InitNor(NorSpi):
+    def __init__(self, *args, interrupted_at=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.interrupted_at = interrupted_at
+
+    def select(self, *event):
+        previous = len(self.addresses)
+        super().select(*event)
+        if len(self.addresses) != previous and self.addresses[-1] == self.interrupted_at:
+            # Model a cut in the command that leaves some bits unchanged.
+            address = self.interrupted_at + (8 if self.interrupted_at == INIT_MARKER else 0)
+            self.radio.nor[address] = 0xff if self.interrupted_at == INIT_MARKER else 0
+
+
+def initialize(elf, nor, **fault):
+    app = USB(elf, nor)
+    app.cpu.mem_map(0x40000000, 0x30000)
+    app.cpu.mem_map(GPIOA, 0x2000)
+    app.cpu.mem_map(0xe000e000, 0x1000)
+    app.ignore("SYSTEM_DelayMs")
+    messages = []
+    app.ignore("ST7565_BlitFullScreen", lambda: messages.append(1) or 0)
+    spi = InitNor(app, **fault)
+    app.call("PY25Q16_Init")
+    app.call("PY25Q16_K10InitializePrivate", app.symbols["show_nor_initialization"][0] | 1,
+             limit=30_000_000)
+    return app, spi.addresses, len(messages)
+
+
+def verify_first_boot(elf, snapshot):
+    original = bytes(snapshot[:ORIGINAL_END])
+    dirty = original + b"\x00" * (NOR_END - ORIGINAL_END)
+    cleaned = original + b"\xff" * (INIT_MARKER - ORIGINAL_END) + INIT_SIGNATURE + b"\xff" * (0x1000 - 16)
+    blocks = list(range(ORIGINAL_END, NOR_END, 0x10000))
+
+    nor = bytearray(dirty)
+    app, commands, messages = initialize(elf, nor)
+    assert messages == 1 and commands == [*blocks, INIT_MARKER] and nor == cleaned
+    assert app.call("PY25Q16_K10PrivateInitFailed") == 0
+    app.feed(frame(WORKBENCH_HELLO, whiten=False))
+    assert body(app.reply(), whiten=False)[4:9] == b"K10F4"
+    assert transmit(app, 0x0780, b"\0") == (0, b"\xff" * 64)
+    _, commands, messages = initialize(elf, nor)
+    assert not commands and not messages and nor == cleaned
+
+    for cut in (blocks[1], INIT_MARKER):
+        nor = bytearray(dirty)
+        app, commands, messages = initialize(elf, nor, interrupted_at=cut)
+        assert commands[-1] == cut and messages == 1 and nor[:ORIGINAL_END] == original
+        assert app.call("PY25Q16_K10PrivateInitFailed") == 1
+        assert nor[INIT_MARKER:INIT_MARKER + 16] != INIT_SIGNATURE
+        app.feed(frame(WORKBENCH_HELLO, whiten=False))
+        assert body(app.reply(), whiten=False)[4:9] == b"K10F4"
+        assert transmit(app, 0x0780, b"\0") == (11, b"\6\x68\x40\x16")
+        assert app.call("K10_MEMORY_Recover") == 0
+        _, commands, messages = initialize(elf, nor)
+        assert commands == ([*blocks[1:], INIT_MARKER] if cut != INIT_MARKER else [blocks[-1], INIT_MARKER])
+        assert messages == 1 and nor == cleaned
+
+    for fault in ({"jedec": b"\x68\x40\x15"}, {"protected": True}):
+        nor = bytearray(dirty)
+        app, commands, _ = initialize(elf, nor, **fault)
+        assert app.call("PY25Q16_K10PrivateInitFailed") == 1 and not commands and nor == dirty
+
+    # Capture a genuine stock-data transaction before it updates CH999.
+    nor = bytearray(snapshot)
+    pending = []
+    cps = USB(elf, nor, dtr=False)
+    model_nor_writes(cps, programmed=lambda addr: pending.append(bytearray(nor)) if addr == 0x261024 else None)
+    cps.feed(frame(hello()))
+    assert body(cps.reply())[4:14] == b"8.01.F4HWN"
+    record = struct.pack("<I", 43507500) + bytes(60)
+    cps.feed(frame(write(998 * 64, record)))
+    assert body(cps.reply()) == struct.pack("<HHI", 0x02c6, 4, 998 * 64)
+    nor, = pending
+    assert nor[:ORIGINAL_END] == original
+    journal = bytes(nor[APP_END:JOURNAL_END])
+    nor[JOURNAL_END:INIT_MARKER] = b"\0" * (INIT_MARKER - JOURNAL_END)
+    app, commands, _ = initialize(elf, nor)
+    assert commands[:12] == list(range(JOURNAL_END, 0x270000, 0x1000))
+    assert nor[:ORIGINAL_END] == original and nor[APP_END:JOURNAL_END] == journal
+    assert all(addr >= JOURNAL_END for addr in commands)
+    assert app.call("K10_MEMORY_Recover", limit=10_000_000) == 1
+    assert nor[998 * 64:999 * 64] == record
+    print("K10 first boot: full upper-half erase, untouched factory half, power cuts, protected or 2 MiB NOR and CPS recovery passed")
 
 
 def install(app, index, image):
@@ -112,6 +204,10 @@ def verify(elf, nor, packages):
 
     pending, = interrupted
     assert pending[SLOT_BASE:SLOT_BASE + SLOT_SIZE] == b"\xff" * SLOT_SIZE
+    saved = bytes(pending[ORIGINAL_END:APP_END])
+    pending[0x280000] = 0
+    _, commands, _ = initialize(elf, pending)
+    assert commands == [0x280000, INIT_MARKER] and pending[ORIGINAL_END:APP_END] == saved
     restart, recovery_writes = connect(elf, pending)
     assert restart.call("K10_APP_Recover", limit=5_000_000) == 1
     assert pending[SLOT_BASE:SLOT_BASE + SLOT_SIZE] == image_for(packages[0])
@@ -169,4 +265,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     snapshot = bytearray(args.nor.read_bytes())
     verify_faults(args.elf, snapshot)
+    verify_first_boot(args.elf, snapshot)
     verify(args.elf, snapshot, args.apps)

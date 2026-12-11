@@ -25,7 +25,7 @@ enum {
     READ = 0x078a,
 };
 
-static const uint8_t owner_signature[16] = "K10F4-APPS-1";
+static const uint8_t owner_signature[16] = K10_NOR_APP_SIGNATURE;
 static struct {
     uint32_t session;
     uint16_t next;
@@ -132,6 +132,8 @@ static bool finish_transaction(void)
 
 bool K10_APP_Recover(void)
 {
+    if (PY25Q16_K10PrivateInitFailed())
+        return false;
     uint8_t owner[sizeof(owner_signature)];
     PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
     if (memcmp(owner, owner_signature, sizeof(owner)))
@@ -147,7 +149,7 @@ void K10_APP_Cancel(void)
 static bool acquire(void)
 {
     uint8_t owner[sizeof(owner_signature)];
-    if (!PY25Q16_K10DetectWritableNor())
+    if (PY25Q16_K10PrivateInitFailed() || !PY25Q16_K10DetectWritableNor())
         return false;
     PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
     if (!memcmp(owner, owner_signature, sizeof(owner)))
@@ -223,6 +225,8 @@ static void storage_diagnostic(uint8_t *data)
         data[0] = 1; /* 2 MiB, upper-half addresses may alias stock data. */
     } else if (!PY25Q16_K10DetectWritableNor()) {
         data[0] = 2; /* JEDEC did not match a supported writable chip. */
+    } else if (PY25Q16_K10PrivateInitFailed()) {
+        data[0] = 6; /* Upper-half initialization did not complete. */
     } else {
         uint8_t owner[sizeof(owner_signature)];
         PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));

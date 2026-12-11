@@ -1260,6 +1260,10 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
 {
     if (slot >= APP_SLOT_COUNT)
         return APP_ERR_SLOT;
+#ifdef K10PRO_PORT
+    if (PY25Q16_K10PrivateInitFailed())
+        return APP_ERR_STORAGE;
+#endif
     PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), h, sizeof(*h));
     return APP_CheckHeader(h);
 }

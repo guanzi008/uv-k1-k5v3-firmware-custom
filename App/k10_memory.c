@@ -22,7 +22,7 @@ enum {
     LEGACY_IMAGE = 0xc6000,
     MAGIC = 0x344b3130,
 };
-static const uint8_t signature[16] = "K10F4-MEMORY-1";
+static const uint8_t signature[16] = K10_NOR_JOURNAL_SIGNATURE;
 static const uint8_t zero;
 static const void *picture_owner;
 static uint16_t picture_next;
@@ -187,6 +187,10 @@ static bool read_legacy_journal(struct journal *saved)
 
 static bool recover_storage(bool claim)
 {
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (PY25Q16_K10PrivateInitFailed())
+        return false;
+#endif
     uint8_t owner[sizeof(signature) + 1u];
     struct journal legacy;
     PY25Q16_ReadBuffer(OWNER, owner, sizeof(owner));
