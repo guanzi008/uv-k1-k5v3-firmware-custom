@@ -225,14 +225,16 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
     if (slot >= K10_NOR_APP_FONT_SLOT) {
         status = APP_ERR_SLOT;
     } else if (command == LIST && length == 1) {
-        if (!K10_APP_Recover())
-            return 0;
-        PY25Q16_ReadBuffer(address, body + 6, sizeof(app_header_t));
-        reply += sizeof(app_header_t);
-        status = APP_OK;
+        status = APP_ERR_STORAGE;
+        if (K10_APP_Recover()) {
+            PY25Q16_ReadBuffer(address, body + 6, sizeof(app_header_t));
+            reply += sizeof(app_header_t);
+            status = APP_OK;
+        }
     } else if (command == BEGIN && length == 1) {
         app_header_t header;
         transfer.active = false;
+        status = APP_ERR_STORAGE;
         if (acquire() && (APP_SlotInfo(slot, &header) == APP_OK || blank(address, SLOT_SIZE)) && reset_stage()) {
             transfer.session = session;
             transfer.slot = slot;
@@ -258,12 +260,15 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
         transfer.active = false;
         if (acquire() && APP_SlotInfo(slot, NULL) == APP_OK && reset_stage() && publish(slot))
             status = APP_OK;
-    } else if (command == READ && length == 3 && K10_APP_Recover()) {
+    } else if (command == READ && length == 3) {
         const unsigned offset = u16(body + 5);
         if (offset + APP_SLOT_READ_MAX <= SLOT_SIZE) {
-            PY25Q16_ReadBuffer(address + offset, body + 6, APP_SLOT_READ_MAX);
-            reply += APP_SLOT_READ_MAX;
-            status = APP_OK;
+            status = APP_ERR_STORAGE;
+            if (K10_APP_Recover()) {
+                PY25Q16_ReadBuffer(address + offset, body + 6, APP_SLOT_READ_MAX);
+                reply += APP_SLOT_READ_MAX;
+                status = APP_OK;
+            }
         }
     }
     put16(body, command + 1u);

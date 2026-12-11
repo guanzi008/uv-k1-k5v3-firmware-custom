@@ -7,6 +7,9 @@
 
 bool K10_APRS_PrepareBeacon(uint32_t now, bool automatic);
 bool K10_APRS_PrepareMessage(const char *recipient, const char *text, bool automatic);
+#ifdef K10PRO_CPS_APRS
+bool K10_APRS_PrepareCpsPacket(const uint8_t *packet, unsigned length);
+#endif
 #ifdef K10PRO_APRS_REPLY
 bool K10_APRS_PrepareRetry(const uint8_t *saved, unsigned length);
 #endif

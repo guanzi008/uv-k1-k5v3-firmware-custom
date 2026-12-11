@@ -18,6 +18,7 @@ SLOT_BASE = 0x204000
 COMMIT_MARKER = 0x201010
 SLOT_SIZE = 8192
 CHUNK = 128
+WORKBENCH_HELLO = hello()[:-4] + b"K10A"
 
 
 def image_for(package):
@@ -44,8 +45,9 @@ def transmit(app, command, payload):
 def connect(elf, nor, *, programmed=None):
     app = USB(elf, nor)
     mutations = model_nor_writes(app, programmed=programmed)
-    app.feed(frame(hello(), whiten=False))
-    assert body(app.reply(), whiten=False)[4:9] == b"K10F4"
+    app.feed(frame(WORKBENCH_HELLO, whiten=False))
+    reply = body(app.reply(), whiten=False)
+    assert reply[4:9] == b"K10F4" and reply[20:22] == b"\1\0"
     return app, mutations
 
 
@@ -136,10 +138,32 @@ def verify(elf, nor, packages):
     print("K10 Apps USB: delete, session reset, committed upload recovery and original NOR isolation passed")
 
 
+def verify_faults(elf, nor):
+    protected = bytearray(nor)
+    protected[0x18000] = 0
+    app = USB(elf, protected)
+    app.feed(frame(hello()))
+    assert not app.transfers
+    app.feed(frame(WORKBENCH_HELLO, whiten=False))
+    reply = body(app.reply(), whiten=False)
+    assert reply[4:9] == b"K10F4" and reply[20:22] == b"\1\1"
+    app.feed(frame(read(0, 128), whiten=False))
+    assert not app.transfers
+
+    owned = bytearray(nor)
+    owned[0x200000] = 0
+    app, mutations = connect(elf, owned)
+    assert transmit(app, 0x0780, b"\0") == (11, b"")
+    assert not mutations
+    print("K10 workbench: programming protection and foreign App directory reported explicitly")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("nor", type=Path)
     parser.add_argument("apps", nargs="+", type=Path)
     args = parser.parse_args()
-    verify(args.elf, bytearray(args.nor.read_bytes()), args.apps)
+    snapshot = bytearray(args.nor.read_bytes())
+    verify_faults(args.elf, snapshot)
+    verify(args.elf, snapshot, args.apps)

@@ -5,6 +5,9 @@
 #include "radio.h"
 
 bool K10_TX_PttEdge(bool raw);
+#ifdef K10PRO_CPS_APRS
+bool K10_TX_SendCpsPacket(const uint8_t *packet, unsigned length);
+#endif
 void K10_TX_StartPtt(void);
 bool K10_TX_StartAlarm(void);
 bool K10_TX_SendBeacon(void);

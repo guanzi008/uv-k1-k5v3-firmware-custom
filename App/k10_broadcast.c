@@ -519,7 +519,7 @@ static bool radio_recall(unsigned first, int direction)
     return false;
 }
 
-static bool open_radio_group(unsigned group, bool start_am)
+bool K10_Broadcast_OpenGroup(unsigned group)
 {
     if (!group || group > 3 || !K10_Broadcast_Pause())
         return false;
@@ -530,36 +530,15 @@ static bool open_radio_group(unsigned group, bool start_am)
     radio_steps[0] = header.am_step < 3 ? steps[header.am_step] : 1;
     radio_steps[1] = header.ssb_step < 3 ? steps[header.ssb_step] : 1;
     selection_changed = false;
-    if (!start_am && header.memory == 1 && radio_recall(header.index + 1u, 1))
+    if (header.memory == 1 && radio_recall(header.index + 1u, 1))
         return true;
     if (stage == FAILED)
         return false;
     struct broadcast_record record = header.vfo;
     if (!K10_CONFIG_BroadcastFrequency(group, record.frequency))
         record = (struct broadcast_record){.frequency = bands[group + 1u].start * 100u};
-    if (start_am)
-        record.demodulator = SI4732_AM;
     return radio_station(&record, 0);
 }
-
-bool K10_Broadcast_OpenGroup(unsigned group) { return open_radio_group(group, false); }
-
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-bool K10_Broadcast_OpenAmGroup(unsigned group) { return open_radio_group(group, true); }
-
-bool K10_Broadcast_NextSideband(void)
-{
-    if (stage != PLAYING || !storage_group || selected == K10_BC_USB)
-        return false;
-    const bool reuse = selected == K10_BC_LSB;
-    selected = reuse ? K10_BC_USB : K10_BC_LSB;
-    if (!reuse)
-        bfo = 0;
-    preset = 0;
-    selection_changed = true;
-    return reuse ? tune(frequency) : start_tuner();
-}
-#endif
 
 bool K10_Broadcast_ToggleMemory(void)
 {

@@ -168,6 +168,7 @@ enum {
     APP_ERR_AUTH,           /* host write refused: timestamp mismatch */
     APP_ERR_CAP,            /* required firmware capability missing   */
     APP_CHAIN_ABORTED,      /* runaway hand-off chain stopped safely  */
+    APP_ERR_STORAGE,        /* NOR layout/ownership or recovery failed */
 };
 
 /* Read + validate a slot header (no CRC of the code). */

@@ -656,7 +656,7 @@ Bail:
 }
 
 #ifdef K10PRO_PORT
-static void FM_K10ChangeGroup(uint8_t next, bool start_am)
+static void FM_K10ChangeGroup(uint8_t next)
 {
     radio_notice = NULL;
     if (!radio_group) {
@@ -682,12 +682,7 @@ static void FM_K10ChangeGroup(uint8_t next, bool start_am)
     bool opened;
     if (next) {
         BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-        opened = start_am ? K10_Broadcast_OpenAmGroup(next) : K10_Broadcast_OpenGroup(next);
-#else
-        (void)start_am;
         opened = K10_Broadcast_OpenGroup(next);
-#endif
     } else {
         K10_Broadcast_Shutdown();
         FM_Start();
@@ -712,26 +707,9 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     const bool idle = !gInputBoxIndex && !gAskToSave && !gAskToDelete && gFM_ScanState == FM_SCAN_OFF;
     if (Key == KEY_BAND) {
         if (idle && state == BUTTON_EVENT_PRESSED)
-            FM_K10ChangeGroup((radio_group + 1u) & 3u, false);
+            FM_K10ChangeGroup((radio_group + 1u) & 3u);
         return;
     }
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-    if (Key == KEY_3 && idle && !gWasFKeyPressed && !K10_DecodeSourceIsSi4732()) {
-        if (state == BUTTON_EVENT_SHORT) {
-            if (!radio_group)
-                FM_K10ChangeGroup(3, true);
-            else if (K10_Broadcast_Mode() == K10_BC_USB)
-                FM_K10ChangeGroup(0, false);
-            else if (!K10_Broadcast_NextSideband())
-                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
-            gUpdateDisplay = true;
-            return;
-        }
-        if (state != BUTTON_EVENT_LONG)
-            return;
-        state = radio_group ? BUTTON_EVENT_PRESSED : BUTTON_EVENT_SHORT;
-    }
-#endif
     if (Key == KEY_VFO_MR && !radio_group) {
         if (state == BUTTON_EVENT_PRESSED)
             Key_FUNC(KEY_3, BUTTON_EVENT_SHORT);

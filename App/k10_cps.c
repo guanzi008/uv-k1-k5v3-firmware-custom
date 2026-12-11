@@ -7,6 +7,9 @@
 #ifdef K10PRO_TX
 #include "k10_aprs_tx.h"
 #endif
+#ifdef K10PRO_CPS_APRS
+#include "k10_tx.h"
+#endif
 
 #include <string.h>
 
@@ -17,6 +20,7 @@
 #endif
 
 enum { BLOCK = 128, RECORD = 64, MEMORIES = 999, ATTRIBUTES = 0x11000 };
+enum { CPS_READ_END = 0x1ff000u };
 enum { HELLO = 0x02bc, READ = 0x02c3, WRITE = 0x02c5, MODULE_INFO = 0x0320, MODULE_READY = 0x0322, MODULE_LINK = 0x0323 };
 static const uint8_t whitening[] = {
     0x16, 0x6c, 0x14, 0xe6, 0x2e, 0x91, 0x0d, 0x40, 0x21, 0x35, 0xd5, 0x40, 0x13, 0x03, 0xe9, 0x80
@@ -92,16 +96,20 @@ static enum K10_ConfigGroup config_group(uint32_t address, unsigned count, bool 
 
 static bool read_allowed(uint32_t address, unsigned count, bool phone)
 {
+    /* CPS 0.56 reads the stock public window in up to 128-byte chunks. The
+     * programming-lock check at HELLO must succeed before this is reachable. */
+    if (!phone)
+        return count && count <= BLOCK && address <= CPS_READ_END - count;
     if (address < MEMORIES * RECORD && address % RECORD == 0 && count == RECORD)
         return true;
     if (address >= ATTRIBUTES && address < ATTRIBUTES + MEMORIES) {
         const unsigned offset = address - ATTRIBUTES;
         const unsigned left = MEMORIES - offset;
-        return (phone && count == 1) || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
+        return count == 1 || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
     }
-    if (phone && (((address - 0x19001u < 3u || address - 0x19008u < 3u) && count == 1u) ||
+    if (((address - 0x19001u < 3u || address - 0x19008u < 3u) && count == 1u) ||
                   (count <= 8u * 272u && address - 0x1c000u <= 8u * 272u - count) ||
-                  (address == 0x17000u && count == 4u && K10_CPS_AccessAllowed())))
+                  (address == 0x17000u && count == 4u && K10_CPS_AccessAllowed()))
         return true;
     return config_group(address, count, phone) != CPS_NO_GROUP;
 }
@@ -191,27 +199,53 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
     if (phone && stream->bluetooth != K10_BT_LINKED)
         return 0;
 
-    if (command == HELLO && size == 28 && payload == (phone ? 24u : 4u)) {
+    if (command == HELLO && size == 28 && (payload == 24u || (!phone && payload == 4u))) {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        /* Workbench-specific marker. A refused session can report its state
+         * without exposing any stock records or accepting slot commands. */
+        const bool workbench = !phone && le32(body + 24) == 0x4130314bu;
         if (!phone)
             K10_APP_Cancel();
 #endif
         stream->connected = K10_CPS_AccessAllowed();
         stream->session = stream->connected ? le32(body + 4) : 0;
-        if (!stream->connected)
+        if (!stream->connected
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+            && !workbench
+#endif
+        )
             return 0;
 #ifdef K10PRO_TX
-        K10_APRS_CompanionPosition(body);
+        if (stream->connected)
+            K10_APRS_CompanionPosition(body);
 #endif
         memset(body, 0, 56);
         put16(body, HELLO + 1);
         put16(body + 2, 52);
-        memcpy(body + 4, "K10F4", 5);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        if (workbench) {
+            memcpy(body + 4, "K10F4", 5);
+            body[20] = 1;
+            body[21] = !stream->connected;
+        } else
+#endif
+            memcpy(body + 4, "8.01.F4HWN", 10);
         return 56;
     }
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (!phone && stream->connected && command >= 0x0780 && command <= 0x078a)
         return K10_CPS_AccessAllowed() ? K10_APP_Command(stream->session, body, size) : 0;
+#endif
+#ifdef K10PRO_CPS_APRS
+    if (!phone && command == 0x02ddu && size == 136u && payload == 132u) {
+        const bool sent = stream->connected && K10_CPS_AccessAllowed() &&
+                          K10_TX_SendCpsPacket(body + 8, le16(body + 4));
+        put16(body, 0x02de);
+        put16(body + 2, 4);
+        body[4] = !sent;
+        memset(body + 5, 0, 3);
+        return 8;
+    }
 #endif
     const bool write = command == WRITE;
     if ((!write && command != READ) || !stream->connected ||

@@ -52,8 +52,9 @@ export function packApp(bytes) {
 }
 
 export class Link {
-  constructor(port) {
+  constructor(port, deassertOnClose = false) {
     this.port = port;
+    this.deassertOnClose = deassertOnClose;
     this.reader = port.readable.getReader();
     this.writer = port.writable.getWriter();
     this.buffer = new Uint8Array();
@@ -88,19 +89,21 @@ export class Link {
   async reply(command) {
     const body = await this.readFrame();
     const size = body.length - 2;
+    ensure(size !== 36 || u16(body, 0) !== 0x6ed6 || u16(body, 2) !== 0xe634,
+      '手台仍在升级模式。正常重启后再进入 App 管理。');
     ensure(u16(body, size) === 0xffff && u16(body, 0) === command + 1 &&
       u16(body, 2) + 4 === size, '设备应答格式不匹配');
     return body.subarray(4, size);
   }
 
-  async request(command, payload, declared = payload.length) {
+  async request(command, payload, declared = payload.length, {operation = '设备命令', timeoutMs = 10000} = {}) {
     const body = Uint8Array.from([...word(command), ...word(declared), ...payload]);
     const packet = Uint8Array.from([0xab, 0xcd, ...word(body.length), ...body, ...word(checksum(body)), 0xdc, 0xba]);
     let timeout;
     try {
       return await Promise.race([
         this.writer.write(packet).then(() => this.reply(command)),
-        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('设备应答超时，请重新连接')), 10000); }),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`${operation}超时`)), timeoutMs); }),
       ]);
     } catch (error) {
       await this.close();
@@ -114,39 +117,57 @@ export class Link {
     if (this.closed) return;
     this.closed = true;
     await this.reader.cancel().catch(() => {});
+    if (this.deassertOnClose)
+      await this.port.setSignals({dataTerminalReady: false, requestToSend: false}).catch(() => {});
     this.reader.releaseLock();
     this.writer.releaseLock();
     await this.port.close().catch(() => {});
   }
 }
 
-export async function connect() {
+export async function selectRadioPort() {
   ensure(navigator.serial, '请使用支持 Web Serial 的浏览器');
-  const port = await navigator.serial.requestPort({filters: [{usbVendorId: 0x36b7, usbProductId: 1}]});
+  return navigator.serial.requestPort({filters: [{usbVendorId: 0x36b7, usbProductId: 1}]});
+}
+
+export async function useRadio(port, work) {
   await port.open({baudRate: 38400});
-  const link = new Link(port);
+  const link = new Link(port, true);
   try {
     await port.setSignals({dataTerminalReady: true, requestToSend: true});
     const challenge = crypto.getRandomValues(new Uint8Array(24));
     challenge.fill(0, 4);
-    const reply = await link.request(0x02bc, challenge, 4);
+    challenge.set([0x4b, 0x31, 0x30, 0x41], 20); // Workbench, distinct from the stock CPS HELLO.
+    const reply = await link.request(0x02bc, challenge, 4, {operation: '正常开机握手'});
     ensure(text(reply.subarray(0, 16)) === 'K10F4', '请选择运行本项目 K10 Pro Apps 固件的手台');
-    return new Radio(link);
-  } catch (error) {
+    ensure(reply[16] !== 1 || reply[17] === 0, '手台的写频保护已开启，请通过原厂方式解除保护后再管理 App。');
+    return await work(new Radio(link));
+  } finally {
     await link.close();
-    throw error;
   }
 }
+
+const operations = new Map([
+  [LIST, '读取'], [BEGIN, '准备安装'], [WRITE, '传输'], [COMMIT, '提交安装'], [REMOVE, '删除'], [READ, '回读'],
+]);
+const failures = new Map([
+  [1, '槽位不存在'], [2, 'App 文件头无效'], [3, 'App 接口版本不兼容'], [4, 'App 安装未提交'],
+  [5, '请求无效或安装未完成'], [6, '写入或校验失败'], [7, 'App 装载地址不符'],
+  [8, '写频保护已开启、会话已失效或槽位已被其他 App 使用'], [9, '固件缺少该 App 所需功能'],
+  [11, 'App 存储区未就绪，或检测到未识别的数据'],
+]);
 
 class Radio {
   constructor(link) { this.link = link; }
 
-  close() { return this.link.close(); }
-
   async ask(command, slot, tail = []) {
-    const result = await this.link.request(command, [slot, ...tail]);
-    ensure(result.length >= 2 && result[0] === slot && result[1] === 0,
-      `槽 ${slot} 操作失败（状态 ${result[1] ?? '未知'}）`);
+    const operation = `槽 ${slot} ${operations.get(command)}`;
+    const payload = [slot, ...tail];
+    const result = await this.link.request(command, payload, payload.length, {
+      operation, timeoutMs: command === BEGIN || command === COMMIT || command === REMOVE ? 30000 : 10000,
+    });
+    ensure(result.length >= 2 && result[0] === slot, `${operation}应答无效`);
+    ensure(result[1] === 0, `${operation}失败：${failures.get(result[1]) ?? `状态 ${result[1]}`}`);
     return result.subarray(2);
   }
 

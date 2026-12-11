@@ -57,11 +57,13 @@
 #ifdef K10PRO_PORT
     MENU_ITEM("GPS",         "定位", MENU_K10_GPS)
     MENU_ITEM("BT",          "蓝牙", MENU_K10_BT)
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     MENU_ITEM("BcMode",      "广播", MENU_K10_BC_MODE)
     MENU_ITEM("BcFreq",      "广播频", MENU_K10_BC_FREQ)
     MENU_ITEM("BcBFO",       "边带调", MENU_K10_BC_BFO)
     MENU_ITEM("BcCh",        "选电台", MENU_K10_BC_PRESET)
     MENU_ITEM("BcSave",      "存电台", MENU_K10_BC_SAVE)
+#endif
     MENU_ITEM("RxADC",       "音频采", MENU_K10_AUDIO)
     MENU_ITEM("RxCode",      "收信令", MENU_K10_RX_SIGNAL)
     MENU_ITEM("WxAuto",      "搜气象", MENU_K10_WX_AUTO)

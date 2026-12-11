@@ -149,14 +149,17 @@ def verify(elf):
     app.feed(frame(read(0, 64)) + frame(hello(), corrupt=True))
     assert not app.transfers
     app.feed(frame(hello()))
-    assert body(app.reply())[4:9] == b"K10F4"
+    assert body(app.reply())[4:14] == b"8.01.F4HWN"
     app.feed(frame(read(0, 64), corrupt=True) + frame(read(0, 64, session=0)))
     assert not app.transfers
 
     app.feed(frame(read(0, 64)) + frame(read(0x11380, 103)))
     assert body(app.reply())[12:] == bytes(range(64))
     assert body(app.reply())[12:] == bytes(range(103))
-    app.feed(frame(read(0x11380, 128)) + frame(read(0x17000, 16)) + frame(read(0x20000, 128)))
+    app.feed(frame(read(0, 128)) + frame(read(0x20000, 128)))
+    assert body(app.reply())[12:] == nor[:128]
+    assert body(app.reply())[12:] == nor[0x20000:0x20080]
+    app.feed(frame(read(0x1ff000, 16)) + frame(read(0x1fefc0, 128)))
     assert not app.transfers
 
     app.feed(frame(hello()) + frame(read(0, 64)))
@@ -168,7 +171,7 @@ def verify(elf):
     app.feed(frame(read(0, 64)))
     assert not app.transfers
     app.feed(frame(hello(), whiten=False))
-    assert body(app.reply(), whiten=False)[4:9] == b"K10F4"
+    assert body(app.reply(), whiten=False)[4:14] == b"8.01.F4HWN"
     app.feed(frame(read(0, 64), whiten=False))
     assert body(app.reply(), whiten=False)[12:] == bytes(range(64))
     app.feed(b"\0" * 300, poll=False)
@@ -183,7 +186,7 @@ def verify(elf):
     nor[0x18000] = 0xff
     mutations = model_nor_writes(app)
     app.feed(frame(hello()))
-    assert body(app.reply())[4:9] == b"K10F4"
+    assert body(app.reply())[4:14] == b"8.01.F4HWN"
     new = struct.pack("<I", 43507500) + bytes(60)
     app.feed(frame(write(998 * 64, new)))
     assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, 998 * 64)

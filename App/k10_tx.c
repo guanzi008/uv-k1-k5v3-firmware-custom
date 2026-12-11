@@ -59,6 +59,10 @@ static struct {
     struct BK4819_K10TxProfile rf;
     enum source owner;
     bool reply;
+#ifdef K10PRO_CPS_APRS
+    bool usb_packet;
+    uint32_t usb_generation;
+#endif
     uint16_t low_battery, high_battery;
     uint32_t start, duration, next_battery, ending_at;
 } tx;
@@ -114,7 +118,12 @@ static bool controls_available(uint8_t menu)
         K10_Broadcast_Active() || K10_Bluetooth_State() == K10_BT_LINKED || K10_Bluetooth_HasInput())
         return false;
 #ifdef ENABLE_USB
+#ifdef K10PRO_CPS_APRS
+    if (cdc_acm_k10_open != tx.usb_packet ||
+        (tx.usb_packet && cdc_acm_k10_generation != tx.usb_generation))
+#else
     if (cdc_acm_k10_open)
+#endif
         return false;
 #endif
 #ifdef ENABLE_DTMF_CALLING
@@ -467,6 +476,20 @@ bool K10_TX_SendMessage(const char *recipient, const char *text)
            K10_APRS_PrepareMessage(recipient, text, false) && start_packet();
 }
 
+#ifdef K10PRO_CPS_APRS
+bool K10_TX_SendCpsPacket(const uint8_t *packet, unsigned length)
+{
+    if (K10_TX_Active() || !cdc_acm_k10_open)
+        return false;
+    tx.usb_packet = true;
+    tx.usb_generation = cdc_acm_k10_generation;
+    if (packet_available(UINT8_MAX) && K10_APRS_PrepareCpsPacket(packet, length) && start_packet())
+        return true;
+    tx.usb_packet = false;
+    return false;
+}
+#endif
+
 #ifdef K10PRO_APRS_REPLY
 bool K10_TX_AprsReplyAllowed(void)
 {
@@ -516,6 +539,9 @@ void K10_TX_Shutdown(void)
     BK4819_K10TxStop();
     K10_TXSignals_Stop();
     tx.owner = TX_NONE;
+#ifdef K10PRO_CPS_APRS
+    tx.usb_packet = false;
+#endif
     gTxTimerCountdown_500ms = 0;
     gTxTimeoutReached = false;
 }

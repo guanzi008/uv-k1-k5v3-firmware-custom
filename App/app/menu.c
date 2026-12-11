@@ -290,6 +290,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_K10_RX_SIGNAL:
             *pMax = 2;
             break;
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_K10_BC_MODE:
             *pMax = K10_Broadcast_LastMode();
             break;
@@ -304,6 +305,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMin = -16000;
             *pMax = 16000;
             break;
+#endif
 #ifdef K10PRO_APRS_HISTORY
         case MENU_K10_APRS_REPORTS:
         case MENU_K10_APRS_INBOX:
@@ -736,6 +738,7 @@ void MENU_AcceptSetting(void)
             }
             break;
         }
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_K10_BC_MODE:
             K10_Broadcast_SetMode(gSubMenuSelection);
             break;
@@ -752,6 +755,7 @@ void MENU_AcceptSetting(void)
         case MENU_K10_BC_BFO:
             K10_Broadcast_SetBfo(gSubMenuSelection);
             break;
+#endif
         case MENU_K10_BT:
             if (gSubMenuSelection)
                 gSubMenuSelection = K10_Bluetooth_Start();
@@ -1336,6 +1340,7 @@ void MENU_ShowCurrentSetting(void)
         case MENU_K10_WX_AUTO:
             gSubMenuSelection = gEeprom.NOAA_AUTO_SCAN;
             break;
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_K10_BC_MODE:
             gSubMenuSelection = K10_Broadcast_Mode();
             break;
@@ -1349,6 +1354,7 @@ void MENU_ShowCurrentSetting(void)
         case MENU_K10_BC_BFO:
             gSubMenuSelection = K10_Broadcast_Bfo();
             break;
+#endif
         case MENU_K10_BT:
             gSubMenuSelection = K10_Bluetooth_State() != K10_BT_OFF;
             break;

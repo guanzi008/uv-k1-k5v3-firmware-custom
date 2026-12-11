@@ -1,18 +1,18 @@
-import {connect, packApp} from './radio.js';
-import {installFirmware, unpackFirmware} from './firmware.js';
+import {selectRadioPort, useRadio, packApp} from './radio.js?v=3';
+import {installFirmware, unpackFirmware} from './firmware.js?v=3';
 
 const get = id => document.getElementById(id);
 const status = message => { get('status').textContent = message; };
 const progress = get('progress');
 const firmwareProgress = get('firmware-progress');
 const choices = [];
-let radio, firmwarePackage, slots = [], busy = false;
+let radioPort, firmwarePackage, slots = [], busy = false;
 
 function controls() {
-  get('connect').disabled = busy || !!radio;
-  get('disconnect').disabled = busy || !radio;
-  get('install').disabled = busy || !radio || !choices.some(row => row.input.checked);
-  get('flash').disabled = busy || !!radio || !firmwarePackage;
+  get('connect').disabled = busy;
+  get('disconnect').disabled = busy || !radioPort;
+  get('install').disabled = busy || !radioPort || !choices.some(row => row.input.checked);
+  get('flash').disabled = busy || !firmwarePackage;
   for (const button of get('installed').querySelectorAll('button')) button.disabled = busy;
 }
 
@@ -24,8 +24,7 @@ async function job(work) {
     await work();
   } catch (error) {
     status(error.message);
-    if (radio) await radio.close();
-    radio = undefined;
+    radioPort = undefined;
     slots = [];
     renderSlots();
   } finally {
@@ -39,7 +38,7 @@ function renderSlots() {
   const list = get('installed');
   list.replaceChildren();
   const installed = slots.filter(entry => entry.installed);
-  if (!installed.length) list.textContent = radio ? '暂无已安装 App' : '连接设备后显示';
+  if (!installed.length) list.textContent = radioPort ? '暂无已安装 App' : '连接设备后显示';
   for (const entry of installed) {
     const row = document.createElement('div');
     row.className = 'row';
@@ -52,8 +51,10 @@ function renderSlots() {
       if (!window.confirm(`删除槽 ${entry.slot} 的 ${entry.name}？`)) return;
       job(async () => {
         status(`正在删除 ${entry.name}`);
-        await radio.remove(entry);
-        slots = await radio.list();
+        slots = await useRadio(radioPort, async radio => {
+          await radio.remove(entry);
+          return radio.list();
+        });
         renderSlots();
         status(`已删除 ${entry.name}，整槽回读通过`);
       });
@@ -99,22 +100,21 @@ for (const button of document.querySelectorAll('[data-panel]')) {
 
 get('connect').onclick = () => job(async () => {
   status('正在读取 App 槽位');
-  radio = await connect();
-  slots = await radio.list();
+  radioPort = await selectRadioPort();
+  slots = await useRadio(radioPort, radio => radio.list());
   renderSlots();
-  status('设备已连接');
+  status('槽位已读取，USB 写频会话已结束');
 });
 
 get('disconnect').onclick = () => job(async () => {
-  await radio.close();
-  radio = undefined;
+  radioPort = undefined;
   slots = [];
   renderSlots();
-  status('设备已断开');
+  status('已取消设备选择');
 });
 
 get('flash').onclick = () => job(async () => {
-  if (!firmwarePackage || radio) return;
+  if (!firmwarePackage) return;
   const message = get('firmware-status');
   firmwareProgress.max = firmwarePackage.pages;
   firmwareProgress.value = 0;
@@ -157,13 +157,15 @@ get('install').onclick = () => job(async () => {
     plan.push({slot, app});
   }
   progress.hidden = false;
-  for (const {slot, app} of plan) {
-    status(`正在安装并读回 ${app.name}`);
-    progress.value = 0;
-    await radio.install(slot, app, value => { progress.value = value; });
-  }
+  slots = await useRadio(radioPort, async radio => {
+    for (const {slot, app} of plan) {
+      status(`正在安装并读回 ${app.name}`);
+      progress.value = 0;
+      await radio.install(slot, app, value => { progress.value = value; });
+    }
+    return radio.list();
+  });
   for (const row of selected) row.input.checked = false;
-  slots = await radio.list();
   renderSlots();
   status(`已安装 ${plan.length} 个 App，整槽回读通过`);
 });

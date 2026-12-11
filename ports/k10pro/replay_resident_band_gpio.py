@@ -4,6 +4,7 @@
 
 import argparse
 from pathlib import Path
+import struct
 
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 
@@ -17,7 +18,7 @@ BOYA = bytes.fromhex("68 40 16")
 ROWS = ((GPIOF, 8), (GPIOB, 4), (GPIOB, 3), (GPIOA, 14))
 CONTACTS = {
     0: (3, GPIOB, 13), 3: (2, GPIOB, 14), 13: (3, GPIOB, 15),
-    15: (3, GPIOB, 12), 22: (3, GPIOA, 8),
+    10: (0, GPIOB, 15), 15: (3, GPIOB, 12), 21: (1, GPIOA, 8), 22: (3, GPIOA, 8),
 }
 
 
@@ -201,21 +202,27 @@ def verify(elf, snapshot, expect_old_rejection):
 
 def verify_shortcuts(elf, snapshot):
     app = Radio(elf, snapshot)
+    assert not {"广播", "广播频", "边带调", "选电台", "存电台"}.intersection(app.menu_names())
     app.nor[0x12000] = 3
+    app.nor[0x12310:0x12318] = struct.pack("<IBBh", 27000, 1, 0, 0)
     app.press(0)
     assert app.value("gScreenToDisplay") == 3 and app.call("FM_K10Group") == 0 and app.gate
     assert app.nor[0x12000] == 3  # Direct FM leaves the stock last-band field intact.
-    for mode in (4, 5, 6):
-        app.press(3)
-        finish_patch(app)
-        assert app.call("FM_K10Group") == 3 and app.call("K10_Broadcast_Mode") == mode and app.gate
-    app.press(3)
-    assert app.call("FM_K10Group") == 0 and app.gate
+    app.press(22)
+    finish_patch(app)
+    assert app.call("FM_K10Group") == 1 and app.gate
+    for key in (3, 0, 0, 10):
+        app.press(key)
+    assert app.call("K10_Broadcast_Frequency") == 300 and app.gate
+    app.press(21)
+    assert app.call("K10_Broadcast_Frequency") == 270
+    app.press(21)
+    assert app.call("K10_Broadcast_Frequency") == 300
     app.press(13)
     assert app.value("gScreenToDisplay") == 0 and not app.value("gFmRadioMode")
     app.press(0, hold_ticks=75)
     assert app.value("gScreenToDisplay") == 0 and not app.value("gFmRadioMode")
-    print("Resident Apps shortcuts: short 0 opens FM, 3 cycles AM/LSB/USB/FM, EXIT returns, long 0 enters digits")
+    print("Resident Apps broadcast: short 0 opens FM, BAND opens LW, number 3 tunes, VFO/MR recalls and EXIT returns")
 
 
 if __name__ == "__main__":

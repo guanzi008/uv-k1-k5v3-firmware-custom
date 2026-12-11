@@ -568,8 +568,10 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef K10PRO_PORT
-    MENU_K10_GPS, MENU_K10_BT, MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_AUDIO,
-    MENU_K10_BC_PRESET, MENU_K10_BC_SAVE,
+    MENU_K10_GPS, MENU_K10_BT, MENU_K10_AUDIO,
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    MENU_K10_BC_MODE, MENU_K10_BC_FREQ, MENU_K10_BC_BFO, MENU_K10_BC_PRESET, MENU_K10_BC_SAVE,
+#endif
     MENU_K10_RX_SIGNAL, MENU_K10_WX_AUTO, MENU_K10_CW, MENU_K10_CW_WPM,
     MENU_K10_APRS, MENU_K10_APRS_CH,
 #ifdef K10PRO_TX
@@ -1217,6 +1219,7 @@ void UI_DisplayMenu(void)
             }
             already_printed = true;
             break;
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_K10_BC_MODE:
             UI_PrintString(K10_Broadcast_Label(gSubMenuSelection), menu_item_x1, menu_item_x2, 0, 8);
             UI_PrintStringSmallNormal(K10_Broadcast_Status(), menu_item_x1, menu_item_x2, 3);
@@ -1241,6 +1244,7 @@ void UI_DisplayMenu(void)
         case MENU_K10_BC_BFO:
             sprintf(String, "%+d Hz", gSubMenuSelection);
             break;
+#endif
         case MENU_K10_BT: {
             static const char *const state[] = {"关", "启动中", "已就绪", "已连接"};
             UI_PrintString(gSubMenuSelection ? "开" : "关", menu_item_x1, menu_item_x2, 0, 8);

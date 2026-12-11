@@ -2,7 +2,7 @@
 
 `K10ProAppsTx` 是工作台发布用的收发版。它用当前 F4HWN K10 Pro 主程序、原厂 K8 信道布局和 TonTo K10 `.app` 接口。手台长按 `6` 进入 Apps。官方 CPS 运行在原有的 K8 会话上。GitHub Pages 工作台在正常开机时经 USB 管理逻辑槽号。主固件可用网页的 USB 安装或官方 CPS，通过原厂 BL 升级。
 
-主屏按 PTT 使用原厂频段策略和本机校准发射。主屏短按 `0` 打开 FM 并恢复 FM 台位，长按 `0` 可开始输入带前导零的数字。收音页的 `3` 循环 FM、AM、LSB、USB，`BAND` 切换 FM／长波／中波／短波，`EXIT` 返回主屏。已有的 `# → 0` 和收音机侧键继续恢复上次使用的波段。
+主屏按 PTT 使用原厂频段策略和本机校准发射。主屏短按 `0` 打开 FM 并恢复 FM 台位，长按 `0` 可开始输入带前导零的数字。收音页用 `BAND` 切换 FM／长波／中波／短波，用 `VFO/MR` 切换台位，用原厂数字操作调台，按 `EXIT` 返回主屏。已有的 `# → 0` 和收音机侧键继续恢复上次使用的波段。收音操作集中在收音页。
 
 此预设保留常规收发、APRS 收发和 App 加载空间。由于片内应用容量限制，内置频谱、APRS 历史菜单及定时睡眠使用其他原有预设。
 
@@ -43,6 +43,8 @@ python -B ports/k10pro/replay_resident_apps.py \
 本地可以通过 `python -m http.server --directory pages` 查看工作台。发布由 [GitHub Pages workflow](../../.github/workflows/k10pro-pages.yml) 手动触发，入口配置正式 CPS 包的 HTTPS 地址和摘要。App 原包的来源和摘要记录于 [目录](../../pages/catalogue.json)。
 
 网页 USB 安装支持中文 BL 8.01.10。发布流程把已发布且 SHA-256 校验一致的 CPS 包镜像到同一个 Pages 站点。浏览器再次检查 SHA-256、CPS 校验和及应用入口，再等待升级就绪帧。每个 256 B 页的会话号、块号和状态均由 BL 确认后才发送下一页。
+
+App 工作台读槽位、安装和删除完成后关闭 USB 写频会话并撤下 DTR。官方 CPS 握手返回项目版本 `8.01.F4HWN`，正常会话按原厂窗口读取每块最多 128 B，信道写入继续走原厂记录校验与掉电日志。独立写频网页可识别该版本、读取配置和通过 USB 提交 APRS；官方 CPS 负责写频。APRS 的接收应答只表示设备已接受这次请求。
 
 ```sh
 python -B ports/k10pro/replay_web_install.py "$k10_cps_package"

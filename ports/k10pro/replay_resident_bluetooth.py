@@ -90,7 +90,7 @@ def verify(elf):
     assert app.call("K10_Bluetooth_State") == 2
     send(0x0323, b"\1")
     app.packets(frame(hello(phone=True), whiten=False))
-    assert app.take(64)[4:9] == b"K10F4"
+    assert app.take(64)[4:14] == b"8.01.F4HWN"
     model_nor_writes(app)
     new = struct.pack("<I", 43322500) + bytes(60)
     app.packets(frame(write(998 * 64, new, phone=True), whiten=False))
@@ -117,7 +117,7 @@ def verify(elf):
     app.call("APP_Update")
     assert not app.bt_wire
     app.packets(frame(hello(phone=True), whiten=False))
-    assert app.take(64)[4:9] == b"K10F4"
+    assert app.take(64)[4:14] == b"8.01.F4HWN"
     send(0x0323, b"\0")
     assert app.call("K10_Bluetooth_State") == 2
     app.menu(False, "蓝牙")

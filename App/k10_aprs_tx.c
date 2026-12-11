@@ -154,6 +154,19 @@ bool K10_APRS_PrepareMessage(const char *recipient, const char *text, bool autom
     return true;
 }
 
+#ifdef K10PRO_CPS_APRS
+bool K10_APRS_PrepareCpsPacket(const uint8_t *packet, unsigned length)
+{
+    struct aprs_packet decoded;
+    if (stage != IDLE || length > 128u || !aprs_unpack(&decoded, packet, length))
+        return false;
+    struct aprs_config config;
+    aprs_load_config(&config);
+    memcpy(frame, packet, length);
+    return prepare_packet(length, &config);
+}
+#endif
+
 #ifdef K10PRO_APRS_REPLY
 bool K10_APRS_PrepareRetry(const uint8_t *saved, unsigned length)
 {
