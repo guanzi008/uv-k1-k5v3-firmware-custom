@@ -614,7 +614,7 @@ static void WaitWIP()
 #include "k10_nor_layout.h"
 static bool writable_nor;
 
-bool PY25Q16_K10DetectWritableNor(void)
+uint32_t PY25Q16_K10JedecId(void)
 {
     CS_Assert();
     SPI_WriteByte(0x9f);
@@ -622,6 +622,13 @@ bool PY25Q16_K10DetectWritableNor(void)
     const uint8_t family = SPI_WriteByte(0xff);
     const uint8_t capacity = SPI_WriteByte(0xff);
     CS_Release();
+    return (uint32_t)manufacturer << 16 | (uint32_t)family << 8 | capacity;
+}
+
+bool PY25Q16_K10DetectWritableNor(void)
+{
+    const uint32_t id = PY25Q16_K10JedecId();
+    const uint8_t manufacturer = id >> 16, family = id >> 8, capacity = id;
     /* The archived K10 Pro reports 68 40 16 (Boya 4 MiB). */
     writable_nor = capacity == 0x16 && ((manufacturer == 0x85 && family == 0x60) ||
                    ((manufacturer == 0x68 || manufacturer == 0xc8) && family == 0x40) ||

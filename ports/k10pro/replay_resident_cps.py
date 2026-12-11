@@ -54,7 +54,7 @@ def write(address, data, *, phone=False):
     return struct.pack("<HHIHHI", 0x02c5, 140 if phone else 12, address, len(data), int(phone), SESSION) + data.ljust(128, b"\0")
 
 
-def model_nor_writes(app, *, programmed=None):
+def model_nor_writes(app, *, programmed=None, jedec=0x684016):
     app.nor.extend(b"\xff" * max(0, 0x264000 - len(app.nor)))
     mutations = []
 
@@ -64,6 +64,10 @@ def model_nor_writes(app, *, programmed=None):
 
     def ready(cpu, *_):
         returned(cpu)
+
+    def identify(cpu, *_):
+        returned(cpu)
+        cpu.reg_write(UC_ARM_REG_R0, jedec)
 
     def erase(cpu, *_):
         address = cpu.reg_read(UC_ARM_REG_R0)
@@ -88,11 +92,14 @@ def model_nor_writes(app, *, programmed=None):
                            ("PY25Q16_K10ProgramPage", program)):
         address = app.symbols[name][0] & ~1
         app.cpu.hook_add(UC_HOOK_CODE, callback, begin=address, end=address)
+    if "PY25Q16_K10JedecId" in app.symbols:
+        address = app.symbols["PY25Q16_K10JedecId"][0] & ~1
+        app.cpu.hook_add(UC_HOOK_CODE, identify, begin=address, end=address)
     return mutations
 
 
 class USB(Resident):
-    def __init__(self, elf, nor):
+    def __init__(self, elf, nor, *, dtr=True):
         super().__init__(elf, nor)
         self.transfers = []
         for name in ("usbd_initialize", "usbd_ep_start_read", "usbd_ep_open", "usbd_set_address",
@@ -103,7 +110,7 @@ class USB(Resident):
         descriptor, _ = self.symbols["cdc_descriptor"]
         assert bytes(self.cpu.mem_read(descriptor + 8, 4)) == b"\xb7\x36\x01\0"
         self.call("usbd_configure_done_callback")
-        self.call("usbd_cdc_acm_set_dtr", 0, 1)
+        self.call("usbd_cdc_acm_set_dtr", 0, dtr)
 
     def hook(self, name, callback):
         address = self.symbols[name][0] & ~1
@@ -145,7 +152,7 @@ def verify(elf):
     nor = bytearray(b"\xff" * 0x40000)
     nor[:64] = bytes(range(64))
     nor[0x11380:0x113e7] = bytes(range(103))
-    app = USB(elf, nor)
+    app = USB(elf, nor, dtr=False)
     app.feed(frame(read(0, 64)) + frame(hello(), corrupt=True))
     assert not app.transfers
     app.feed(frame(hello()))
@@ -181,7 +188,7 @@ def verify(elf):
     nor[0x18000] = 0
     app.feed(frame(hello()))
     assert not app.transfers
-    print("Resident ARM CPS: VID/PID, CDC fragments, ZLP, XOR/plain CRC, public reads, protection and session reset passed")
+    print("Resident ARM CPS: DTR-off HELLO, VID/PID, CDC fragments, ZLP, XOR/plain CRC, reads and protection passed")
 
     nor[0x18000] = 0xff
     mutations = model_nor_writes(app)

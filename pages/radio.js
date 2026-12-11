@@ -156,6 +156,13 @@ const failures = new Map([
   [8, '写频保护已开启、会话已失效或槽位已被其他 App 使用'], [9, '固件缺少该 App 所需功能'],
   [11, 'App 存储区未就绪，或检测到未识别的数据'],
 ]);
+const storageFailures = new Map([
+  [1, '芯片容量为 2 MiB，没有规划中的 App 上半片'],
+  [2, '芯片未通过固件的写入识别'],
+  [3, '0x200000 的 App 目录已有其他数据'],
+  [4, 'App 目录已识别，事务恢复或写入确认失败'],
+  [5, 'App 目录为空，暂存区或目标槽未通过初始化检查'],
+]);
 
 class Radio {
   constructor(link) { this.link = link; }
@@ -167,6 +174,10 @@ class Radio {
       operation, timeoutMs: command === BEGIN || command === COMMIT || command === REMOVE ? 30000 : 10000,
     });
     ensure(result.length >= 2 && result[0] === slot, `${operation}应答无效`);
+    if (result[1] === 11 && result.length === 6) {
+      const id = Array.from(result.subarray(3), byte => byte.toString(16).padStart(2, '0')).join(' ');
+      throw new Error(`${operation}失败：${storageFailures.get(result[2]) ?? failures.get(11)}（JEDEC ${id}）`);
+    }
     ensure(result[1] === 0, `${operation}失败：${failures.get(result[1]) ?? `状态 ${result[1]}`}`);
     return result.subarray(2);
   }

@@ -42,9 +42,9 @@ def transmit(app, command, payload):
     return packet[5], packet[6:]
 
 
-def connect(elf, nor, *, programmed=None):
+def connect(elf, nor, *, programmed=None, jedec=0x684016):
     app = USB(elf, nor)
-    mutations = model_nor_writes(app, programmed=programmed)
+    mutations = model_nor_writes(app, programmed=programmed, jedec=jedec)
     app.feed(frame(WORKBENCH_HELLO, whiten=False))
     reply = body(app.reply(), whiten=False)
     assert reply[4:9] == b"K10F4" and reply[20:22] == b"\1\0"
@@ -153,9 +153,12 @@ def verify_faults(elf, nor):
     owned = bytearray(nor)
     owned[0x200000] = 0
     app, mutations = connect(elf, owned)
-    assert transmit(app, 0x0780, b"\0") == (11, b"")
+    assert transmit(app, 0x0780, b"\0") == (11, b"\3\x68\x40\x16")
     assert not mutations
-    print("K10 workbench: programming protection and foreign App directory reported explicitly")
+    alias, changes = connect(elf, owned, jedec=0xef4015)
+    assert transmit(alias, 0x0780, b"\0") == (11, b"\1\xef\x40\x15")
+    assert not changes
+    print("K10 workbench: protection, foreign App directory and 2 MiB capacity reported without mutation")
 
 
 if __name__ == "__main__":

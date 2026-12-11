@@ -213,6 +213,24 @@ static void put16(uint8_t *data, unsigned value)
     data[1] = value >> 8;
 }
 
+static void storage_diagnostic(uint8_t *data)
+{
+    const uint32_t id = PY25Q16_K10JedecId();
+    data[1] = id >> 16;
+    data[2] = id >> 8;
+    data[3] = id;
+    if (data[3] == 0x15u) {
+        data[0] = 1; /* 2 MiB, upper-half addresses may alias stock data. */
+    } else if (!PY25Q16_K10DetectWritableNor()) {
+        data[0] = 2; /* JEDEC did not match a supported writable chip. */
+    } else {
+        uint8_t owner[sizeof(owner_signature)];
+        PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
+        data[0] = !memcmp(owner, owner_signature, sizeof(owner)) ? 4 :
+                  blank(APP_OWNER, sizeof(owner)) ? 5 : 3;
+    }
+}
+
 unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
 {
     const unsigned command = u16(body), length = u16(body + 2);
@@ -258,6 +276,7 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
             status = APP_ERR_CRC;
     } else if (command == REMOVE && length == 1) {
         transfer.active = false;
+        status = APP_ERR_STORAGE;
         if (acquire() && APP_SlotInfo(slot, NULL) == APP_OK && reset_stage() && publish(slot))
             status = APP_OK;
     } else if (command == READ && length == 3) {
@@ -270,6 +289,10 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
                 status = APP_OK;
             }
         }
+    }
+    if (status == APP_ERR_STORAGE) {
+        storage_diagnostic(body + 6);
+        reply += 4u;
     }
     put16(body, command + 1u);
     put16(body + 2, reply);

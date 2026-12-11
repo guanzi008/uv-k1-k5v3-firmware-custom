@@ -35,6 +35,7 @@ bool K10_CPS_TakeMemoryChanges(void);
 uint8_t K10_CPS_TakeConfigChanges(void);
 #ifdef ENABLE_USB
 void K10_CPS_PollUsb(void);
+bool K10_CPS_UsbHasInput(void);
 #endif
 
 #endif

@@ -197,9 +197,9 @@ def verify(elf):
         elif reason == "channel":
             app.select(1)
         elif reason == "usb":
-            app.set_value("cdc_acm_k10_open", 1)
+            app.set_value("gSerialConfigCountDown_500ms", 1)
             app.call("APP_Update")
-            app.set_value("cdc_acm_k10_open", 0)
+            app.set_value("gSerialConfigCountDown_500ms", 0)
         elif reason == "ptt":
             app.ptt(True)
             app.call("APP_Update")

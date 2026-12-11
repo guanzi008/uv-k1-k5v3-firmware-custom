@@ -215,14 +215,20 @@ def test_interlocks(elf):
     app = Transceiver(elf, tx_fixture())
     app.set_value("cdc_acm_k10_open", 1)
     app.press()
-    app.no_pa()
+    assert app.pa_enabled   # Idle USB does not reserve the transmitter.
     app.ptt(False)
-    app.set_value("cdc_acm_k10_open", 0)
+    app.tick(5)
     app.press()
     assert app.pa_enabled
-    app.set_value("cdc_acm_k10_open", 1)
+    app.set_value("cdc_acm_rx_total", 3)
     app.call("APP_Update")
     app.receive_restored()
+
+    nor = tx_fixture()
+    nor[0x260000] = 0x7a  # A foreign private area blocks writes, not stock RF.
+    app = Transceiver(elf, nor)
+    app.press()
+    assert app.pa_enabled
 
     app = Transceiver(elf, tx_fixture())
     app.tick(5)
@@ -464,7 +470,7 @@ def test_auto_reply(elf):
         receive_call(app, "123" if direct else "1A3", five)
         before = len(app.rf_writes)
         if connected:
-            app.set_value("cdc_acm_k10_open", 1)
+            app.set_value("gSerialConfigCountDown_500ms", 1)
         app.event(CLOSE)
         if not direct or connected:
             app.no_pa()

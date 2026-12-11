@@ -17,6 +17,7 @@
 #include "k10_bluetooth.h"
 #include "k10_broadcast.h"
 #include "k10_channels.h"
+#include "k10_cps.h"
 #ifdef K10PRO_FT8
 #include "k10_ft8.h"
 #endif
@@ -115,14 +116,14 @@ static bool controls_available(uint8_t menu)
 #endif
         gMonitor || (gScreenToDisplay != DISPLAY_MAIN && !in_packet_menu) || gScanStateDir != SCAN_OFF ||
         gCssBackgroundScan || SCANNER_IsScanning() || audio_busy ||
-        K10_Broadcast_Active() || K10_Bluetooth_State() == K10_BT_LINKED || K10_Bluetooth_HasInput())
+        K10_Broadcast_Active() || K10_Bluetooth_HasInput())
         return false;
 #ifdef ENABLE_USB
 #ifdef K10PRO_CPS_APRS
-    if (cdc_acm_k10_open != tx.usb_packet ||
-        (tx.usb_packet && cdc_acm_k10_generation != tx.usb_generation))
+    if (tx.usb_packet ? (!cdc_acm_k10_open || cdc_acm_k10_generation != tx.usb_generation)
+                      : K10_CPS_UsbHasInput())
 #else
-    if (cdc_acm_k10_open)
+    if (K10_CPS_UsbHasInput())
 #endif
         return false;
 #endif
@@ -297,7 +298,7 @@ static VfoState_t start(enum source owner, const char *dial)
     const bool packet = owner == TX_APRS;
     const uint8_t menu = packet ? K10_APRS_TxMenu() : UINT8_MAX;
     if (K10_TX_Active() || !controls_available(menu) ||
-        !K10_RX_Ready() || !K10_MEMORY_Recover())
+        !K10_RX_Ready() || !K10_MEMORY_TransmitReady())
         return VFO_STATE_TX_DISABLE;
 
     const VFO_Info_t *vfo = gTxVfo;

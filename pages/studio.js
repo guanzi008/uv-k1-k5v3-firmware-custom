@@ -1,5 +1,5 @@
-import {selectRadioPort, useRadio, packApp} from './radio.js?v=3';
-import {installFirmware, unpackFirmware} from './firmware.js?v=3';
+import {selectRadioPort, useRadio, packApp} from './radio.js?v=4';
+import {installFirmware, unpackFirmware} from './firmware.js?v=4';
 
 const get = id => document.getElementById(id);
 const status = message => { get('status').textContent = message; };

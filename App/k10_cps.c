@@ -15,6 +15,7 @@
 
 #include "driver/py25q16.h"
 #include "k10_memory.h"
+#include "misc.h"
 #ifdef ENABLE_USB
 #include "driver/vcp.h"
 #endif
@@ -94,24 +95,11 @@ static enum K10_ConfigGroup config_group(uint32_t address, unsigned count, bool 
     return group;
 }
 
-static bool read_allowed(uint32_t address, unsigned count, bool phone)
+static bool read_allowed(uint32_t address, unsigned count)
 {
-    /* CPS 0.56 reads the stock public window in up to 128-byte chunks. The
-     * programming-lock check at HELLO must succeed before this is reachable. */
-    if (!phone)
-        return count && count <= BLOCK && address <= CPS_READ_END - count;
-    if (address < MEMORIES * RECORD && address % RECORD == 0 && count == RECORD)
-        return true;
-    if (address >= ATTRIBUTES && address < ATTRIBUTES + MEMORIES) {
-        const unsigned offset = address - ATTRIBUTES;
-        const unsigned left = MEMORIES - offset;
-        return count == 1 || (offset % BLOCK == 0 && count == (left < BLOCK ? left : BLOCK));
-    }
-    if (((address - 0x19001u < 3u || address - 0x19008u < 3u) && count == 1u) ||
-                  (count <= 8u * 272u && address - 0x1c000u <= 8u * 272u - count) ||
-                  (address == 0x17000u && count == 4u && K10_CPS_AccessAllowed()))
-        return true;
-    return config_group(address, count, phone) != CPS_NO_GROUP;
+    /* Both programming transports read the stock window after a successful
+     * protection check at HELLO. An individual READ never crosses its end. */
+    return count && count <= BLOCK && address <= CPS_READ_END - count;
 }
 
 void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth)
@@ -171,7 +159,8 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
     const bool phone = stream->bluetooth != K10_BT_OFF;
     const unsigned command = le16(body);
     const unsigned payload = le16(body + 2);
-    if (phone && size != payload + 4u)
+    const bool hello = command == HELLO && size == 28 && (payload == 24u || payload == 4u);
+    if (phone && size != payload + 4u && !hello)
         return 0;
     if (phone && command == MODULE_INFO && (size == 26 || size == 28)) {
         unsigned i = 0;
@@ -196,10 +185,14 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         stream->bluetooth = state;
         return 0;
     }
-    if (phone && stream->bluetooth != K10_BT_LINKED)
+    if (phone && stream->bluetooth != K10_BT_LINKED && !hello)
         return 0;
 
-    if (command == HELLO && size == 28 && (payload == 24u || (!phone && payload == 4u))) {
+    if (hello) {
+        /* Some PHY module revisions deliver the first App HELLO before the
+         * connection notification. A validated HELLO also starts a session. */
+        if (phone)
+            stream->bluetooth = K10_BT_LINKED;
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         /* Workbench-specific marker. A refused session can report its state
          * without exposing any stock records or accepting slot commands. */
@@ -209,7 +202,7 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
 #endif
         stream->connected = K10_CPS_AccessAllowed();
         stream->session = stream->connected ? le32(body + 4) : 0;
-        if (!stream->connected
+        if (!stream->connected && !phone
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
             && !workbench
 #endif
@@ -229,7 +222,13 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
             body[21] = !stream->connected;
         } else
 #endif
+        if (phone) {
+            /* Numeric K8 wire version for the factory Android client. */
+            memcpy(body + 4, "8.01.49", 7);
+            body[20] = !stream->connected;
+        } else {
             memcpy(body + 4, "8.01.F4HWN", 10);
+        }
         return 56;
     }
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
@@ -262,11 +261,12 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         } else if (!write_config(address, count, body + 16, phone, stream)) {
             return 0;
         }
+        gSerialConfigCountDown_500ms = 1;
         put16(body, WRITE + 1);
         put16(body + 2, 4);
         return 8;
     }
-    if (!read_allowed(address, count, phone))
+    if (!read_allowed(address, count))
         return 0;
     PY25Q16_ReadBuffer(address, body + 12, count);
     put16(body, READ + 1);
@@ -324,15 +324,22 @@ void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte)
 }
 
 #ifdef ENABLE_USB
+static uint32_t usb_generation, usb_tail;
+
+bool K10_CPS_UsbHasInput(void)
+{
+    const uint32_t tail = cdc_acm_k10_generation == usb_generation ? usb_tail : cdc_acm_k10_session_start;
+    return cdc_acm_k10_open && cdc_acm_rx_total != tail;
+}
+
 void K10_CPS_PollUsb(void)
 {
     static struct k10_cps_stream stream;
-    static uint32_t generation, tail;
     static bool submitted;
     const uint32_t current = cdc_acm_k10_generation;
-    if (current != generation) {
-        generation = current;
-        tail = cdc_acm_k10_session_start;
+    if (current != usb_generation) {
+        usb_generation = current;
+        usb_tail = cdc_acm_k10_session_start;
         K10_CPS_Reset(&stream, K10_BT_OFF);
         submitted = false;
     }
@@ -346,19 +353,19 @@ void K10_CPS_PollUsb(void)
     }
     const uint32_t head = cdc_acm_rx_total;
     __COMPILER_BARRIER();
-    if (head - tail > VCP_RX_BUF_SIZE) {
-        tail = head;
+    if (head - usb_tail > VCP_RX_BUF_SIZE) {
+        usb_tail = head;
         K10_CPS_Reset(&stream, K10_BT_OFF);
         return;
     }
-    while (tail != head && !stream.reply_length && generation == cdc_acm_k10_generation)
-        K10_CPS_Receive(&stream, VCP_RxBuf[tail++ % VCP_RX_BUF_SIZE]);
-    if (cdc_acm_rx_total - tail > VCP_RX_BUF_SIZE) {
-        tail = cdc_acm_rx_total;
+    while (usb_tail != head && !stream.reply_length && usb_generation == cdc_acm_k10_generation)
+        K10_CPS_Receive(&stream, VCP_RxBuf[usb_tail++ % VCP_RX_BUF_SIZE]);
+    if (cdc_acm_rx_total - usb_tail > VCP_RX_BUF_SIZE) {
+        usb_tail = cdc_acm_rx_total;
         K10_CPS_Reset(&stream, K10_BT_OFF);
         return;
     }
-    if (stream.reply_length && generation == cdc_acm_k10_generation)
+    if (stream.reply_length && usb_generation == cdc_acm_k10_generation)
         submitted = cdc_acm_k10_submit(stream.frame, stream.reply_length);
 }
 #endif

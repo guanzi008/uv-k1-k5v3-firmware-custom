@@ -263,10 +263,10 @@ def verify_message(elf):
     keys(4, 4, 11, 4, 4, 4, 10)
     assert title() == "菜单键发送"
 
-    app.set_value("cdc_acm_k10_open", 1)
+    app.set_value("gSerialConfigCountDown_500ms", 1)
     keys(10)
     assert not app.pa_enabled and title() == "发射受限"
-    app.set_value("cdc_acm_k10_open", 0)
+    app.set_value("gSerialConfigCountDown_500ms", 0)
     keys(10)
     assert app.pa_enabled and title() == "发送中"
     app.tick(5)
@@ -344,7 +344,7 @@ def verify_tx(elf):
         elif fault == "exit":
             app.key = 13
         elif fault == "usb":
-            app.set_value("cdc_acm_k10_open", 1)
+            app.set_value("gSerialConfigCountDown_500ms", 1)
         else:
             app.set_value("gGlobalSysTickCounter", app.value("gGlobalSysTickCounter") + 800)
         app.tick()

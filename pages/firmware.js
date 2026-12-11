@@ -1,4 +1,4 @@
-import {Link, checksum} from './radio.js?v=3';
+import {Link, checksum} from './radio.js?v=4';
 
 const VERSION_OFFSET = 0x2000;
 const VERSION_SIZE = 16;

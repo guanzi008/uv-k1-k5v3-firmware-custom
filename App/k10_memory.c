@@ -221,6 +221,24 @@ bool K10_MEMORY_Recover(void)
     return recover_storage(false);
 }
 
+#ifdef K10PRO_TX
+bool K10_MEMORY_TransmitReady(void)
+{
+    if (K10_MEMORY_Recover())
+        return true;
+
+    uint8_t owner[sizeof(signature)];
+    struct journal saved;
+    PY25Q16_ReadBuffer(OWNER, owner, sizeof(owner));
+    if (!memcmp(owner, signature, sizeof(owner)) || read_legacy_journal(&saved))
+        return false;
+    /* Foreign private storage blocks writes. Still use the stock records
+     * for RF unless there is evidence of an interrupted stock-data update. */
+    PY25Q16_ReadBuffer(HEADER, &saved, sizeof(saved));
+    return saved.committed != 0 || saved.done == 0 || !valid_journal(&saved);
+}
+#endif
+
 static bool prepare_image(const struct change *change, struct journal *saved, unsigned index)
 {
     uint8_t page[PAGE];

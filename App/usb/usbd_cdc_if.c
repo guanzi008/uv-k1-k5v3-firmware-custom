@@ -118,7 +118,8 @@ volatile uint32_t cdc_acm_k10_generation, cdc_acm_k10_session_start;
 
 static void update_cps_session(void)
 {
-    cdc_acm_k10_open = configured && dtr_enable;
+    /* Factory CPS can exchange bulk frames with DTR deasserted. */
+    cdc_acm_k10_open = configured;
     cdc_acm_k10_session_start = cdc_acm_rx_total;
     ++cdc_acm_k10_generation;
 }

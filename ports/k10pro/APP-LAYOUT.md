@@ -46,6 +46,8 @@ python -B ports/k10pro/replay_resident_apps.py \
 
 App 工作台读槽位、安装和删除完成后关闭 USB 写频会话并撤下 DTR。官方 CPS 握手返回项目版本 `8.01.F4HWN`，正常会话按原厂窗口读取每块最多 128 B，信道写入继续走原厂记录校验与掉电日志。独立写频网页可识别该版本、读取配置和通过 USB 提交 APRS；官方 CPS 负责写频。APRS 的接收应答只表示设备已接受这次请求。
 
+v1.0.2 接受 USB 已配置但 DTR 为低的官方 CPS 客户端。Android CPS 使用原厂 K8 握手字段，版本字段为 `8.01.49`，机身仍显示项目版本。蓝牙模块通知晚于首帧时，校验正确的 HELLO 可建立会话。空闲 USB 或蓝牙连接允许 PTT，待处理的写频请求与原厂频段、调制及校准联锁仍生效。槽位读失败时，网页会显示 JEDEC 与上半片目录状态。该诊断只读，已有未知数据时会保留该区域。
+
 ```sh
 python -B ports/k10pro/replay_web_install.py "$k10_cps_package"
 ```
