@@ -296,6 +296,14 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   duplicates share a 30-second interval between completed ACK frames.
   A numbered manual message shows its matched ACK or REJ on the newest
   outbox row for this boot. Receipt matching times out after five minutes.
+  A completed numbered message waiting for a receipt is retransmitted from
+  its saved wire frame without rebuilding it or advancing the message
+  sequence: after 30 seconds without ACK/REJ, with up to five total
+  transmissions. ACK or REJ stops the retry loop immediately; a late ACK
+  within five minutes still updates the outbox. Carrier, PTT, an active
+  menu/editor or another transmit interlock defers a retry without consuming
+  an attempt. Retries do not append a second outbox record. After the fifth
+  transmission the newest row reports that no receipt was received.
   This preset uses the application space set aside for spectrum on the
   regular transmit build. [APRS protocol reference, chapter 14](https://www.aprs.org/doc/APRS101.PDF#page=81)
 - `K10ProFt8` adds `FT8Rx` and `FT8Win`. Use USB on the current receive
@@ -355,8 +363,7 @@ recorded research revision. All four linked resident images fit their
 143,852 bytes and the linker rejected it. The report records the inputs,
 build settings and measured usage. [Pre-localization replay report](verification/mainline-2026-12-02-extended.json)
 
-Open work includes automatic retransmission of unconfirmed APRS messages,
-protected CPS operations, F4HWN extension storage and hardware
+Open work includes protected CPS operations, F4HWN extension storage and hardware
 validation of the USB, RF and analog paths. The test
 record covers the implemented F4HWN entry points and the independent
 reference builds. [Earlier receive baseline](verification/mainline-2026-12-02.json)
