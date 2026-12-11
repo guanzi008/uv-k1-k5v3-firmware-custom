@@ -14,6 +14,7 @@
 #include "k10_channels.h"
 #include "k10_cw.h"
 #include "k10_rx.h"
+#include "k10_tx.h"
 #include "radio.h"
 #include "scheduler.h"
 #include "ui/ui.h"
@@ -120,6 +121,7 @@ bool K10_APRS_Poll(bool in_menu)
 
 #ifdef K10PRO_APRS_REPLY
     const bool reply_due = K10_APRS_ReplyDue(now, available && (monitor || background), carrier);
+    const bool delivery_due = K10_APRS_DeliveryDue(now);
 #endif
 #ifdef K10PRO_APRS_HISTORY
     if (aprs_history_pending() && !carrier && !GPIO_IsPttPressed() && !BOARD_PowerSenseResetPending() &&
@@ -140,6 +142,11 @@ bool K10_APRS_Poll(bool in_menu)
         K10_APRS_StopCapture();
         K10_APRS_SendReply();
         return true;
+    }
+    if (delivery_due && !carrier && !GPIO_IsPttPressed()) {
+        K10_APRS_StopCapture();
+        if (K10_TX_RetryMessage())
+            return true;
     }
 #endif
     if (!receiving)

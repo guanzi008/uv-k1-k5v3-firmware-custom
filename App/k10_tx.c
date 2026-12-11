@@ -483,6 +483,19 @@ bool K10_TX_SendAprsReply(const char *recipient, const char *text)
            KEYBOARD_Poll() == KEY_INVALID &&
            K10_APRS_PrepareMessage(recipient, text, true) && start_packet();
 }
+
+bool K10_TX_RetryMessage(void)
+{
+    unsigned length;
+    const uint8_t *frame = K10_APRS_DeliveryFrame(&length);
+    if (!frame)
+        return false;
+    if (!packet_available(UINT8_MAX) || !K10_APRS_PrepareRetry(frame, length)) {
+        K10_APRS_DeliveryFinished(false);
+        return false;
+    }
+    return start_packet();
+}
 #endif
 
 bool K10_TX_PacketActive(void)

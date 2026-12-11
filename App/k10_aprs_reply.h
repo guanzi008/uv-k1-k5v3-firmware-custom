@@ -16,5 +16,8 @@ void K10_APRS_TrackDelivery(const char *recipient, const uint8_t *frame, unsigne
                             unsigned outbox_depth);
 void K10_APRS_ReceiveReceipt(const char *sender, const uint8_t *info, unsigned length);
 const char *K10_APRS_DeliveryStatus(const char *recipient);
+bool K10_APRS_DeliveryDue(uint32_t now);
+const uint8_t *K10_APRS_DeliveryFrame(unsigned *length);
+void K10_APRS_DeliveryFinished(bool completed);
 
 #endif

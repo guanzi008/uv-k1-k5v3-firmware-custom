@@ -12,6 +12,7 @@ bool K10_TX_SendMessage(const char *recipient, const char *text);
 #ifdef K10PRO_APRS_REPLY
 bool K10_TX_AprsReplyAllowed(void);
 bool K10_TX_SendAprsReply(const char *recipient, const char *text);
+bool K10_TX_RetryMessage(void);
 #endif
 bool K10_TX_PacketActive(void);
 bool K10_TX_Active(void);

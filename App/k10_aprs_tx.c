@@ -24,6 +24,9 @@ static uint16_t last_tone;
 static uint32_t ramp_at;
 static bool speaker, was_clocked, companion_valid;
 static bool message, numbered, automatic_reply;
+#ifdef K10PRO_APRS_REPLY
+static bool retry;
+#endif
 static uint16_t sequence;
 static char addressee[10];
 static const char *message_result;
@@ -135,6 +138,9 @@ bool K10_APRS_PrepareMessage(const char *recipient, const char *text, bool autom
 {
     if (stage != IDLE)
         return false;
+#ifdef K10PRO_APRS_REPLY
+    retry = false;
+#endif
     struct aprs_config config;
     aprs_load_config(&config);
     if (automatic)
@@ -148,8 +154,30 @@ bool K10_APRS_PrepareMessage(const char *recipient, const char *text, bool autom
     return true;
 }
 
+#ifdef K10PRO_APRS_REPLY
+bool K10_APRS_PrepareRetry(const uint8_t *saved, unsigned length)
+{
+    if (stage != IDLE || !saved || !length || length > sizeof frame || length > UINT8_MAX)
+        return false;
+    struct aprs_config config;
+    aprs_load_config(&config);
+    memcpy(frame, saved, length);
+    if (!prepare_packet(length, &config))
+        return false;
+    message = true;
+    numbered = false;
+    automatic_reply = false;
+    retry = true;
+    return true;
+}
+#endif
+
 uint8_t K10_APRS_TxMenu(void)
 {
+#ifdef K10PRO_APRS_REPLY
+    if (retry)
+        return UINT8_MAX;
+#endif
     return message ? MENU_K10_APRS_SEND : automatic_reply ? MENU_K10_APRS : UINT8_MAX;
 }
 const char *K10_APRS_MessageResult(void) { return message_result; }
@@ -169,6 +197,11 @@ void K10_APRS_BeginPacket(uint32_t now)
     BK4819_K10TxModulator(true);
     ramp_at = now;
     if (message) {
+#ifdef K10PRO_APRS_REPLY
+        if (retry)
+            message_result = "重发中";
+        else
+#endif
         message_result = "发送中";
         if (numbered)
             ++sequence;
@@ -219,18 +252,27 @@ void K10_APRS_StopPacket(void)
     /* Timer IRQ is the sole BK4829 bus writer while sending packet bits. */
     NVIC_DisableIRQ(TIM16_IRQn);
     TIM16->CR1 = TIM16->DIER = 0;
-    if (message && stage != PREPARED) {
-        message_result = stage == DONE ? "已发送" : "已取消";
-#ifdef K10PRO_APRS_HISTORY
-        if (stage == DONE) {
-            const unsigned depth = aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length);
-            if (!depth)
-                message_result = "发出未存档";
+    if (message) {
 #ifdef K10PRO_APRS_REPLY
-            K10_APRS_TrackDelivery(addressee, frame, modulator.length, numbered ? depth : 0);
+        if (retry) {
+            if (stage == DONE)
+                message_result = "已重发";
+            K10_APRS_DeliveryFinished(stage == DONE);
+        } else
+#endif
+        if (stage != PREPARED) {
+            message_result = stage == DONE ? "已发送" : "已取消";
+#ifdef K10PRO_APRS_HISTORY
+            if (stage == DONE) {
+                const unsigned depth = aprs_history_queue(APRS_OUTBOX, addressee, 2, frame, modulator.length);
+                if (!depth)
+                    message_result = "发出未存档";
+#ifdef K10PRO_APRS_REPLY
+                K10_APRS_TrackDelivery(addressee, frame, modulator.length, numbered ? depth : 0);
+#endif
+            }
 #endif
         }
-#endif
     }
 #ifdef K10PRO_APRS_REPLY
     if (automatic_reply)
@@ -238,6 +280,9 @@ void K10_APRS_StopPacket(void)
 #endif
     automatic_reply = false;
     message = false;
+#ifdef K10PRO_APRS_REPLY
+    retry = false;
+#endif
     stage = IDLE;
     TIM16->PSC = timer.psc;
     TIM16->ARR = timer.arr;
