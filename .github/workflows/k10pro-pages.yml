@@ -8,6 +8,9 @@ on:
       firmware_sha256:
         description: SHA-256 of the published package (optional)
         type: string
+      firmware_label:
+        description: Label for the published package (optional)
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -24,6 +27,7 @@ jobs:
         env:
           FIRMWARE_URL: ${{ inputs.firmware_url }}
           FIRMWARE_SHA256: ${{ inputs.firmware_sha256 }}
+          FIRMWARE_LABEL: ${{ inputs.firmware_label }}
         run: |
           python3 - <<'PY'
           import json, os, re
@@ -31,11 +35,12 @@ jobs:
           from urllib.parse import urlparse
           url = os.environ['FIRMWARE_URL']
           digest = os.environ['FIRMWARE_SHA256']
+          label = os.environ['FIRMWARE_LABEL']
           if url and (urlparse(url).scheme != 'https' or not urlparse(url).hostname):
               raise SystemExit('Supply an HTTPS firmware URL')
           if digest and not re.fullmatch(r'[\da-fA-F]{64}', digest):
               raise SystemExit('Supply a 64-digit SHA-256')
-          Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest}))
+          Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest, 'label': label}))
           PY
           cp LICENSE NOTICE pages/
       - uses: actions/upload-pages-artifact@v3

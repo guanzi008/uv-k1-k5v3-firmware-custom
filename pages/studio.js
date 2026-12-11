@@ -156,6 +156,7 @@ fetch('./firmware.json').then(response => response.ok ? response.json() : null).
   const link = get('firmware-download');
   if (firmware?.url && new URL(firmware.url).protocol === 'https:') {
     link.href = firmware.url;
+    if (firmware.label) link.textContent = firmware.label;
     link.hidden = false;
     get('firmware-version').textContent = firmware.sha256 ? `SHA-256 ${firmware.sha256}` : '';
   } else {
