@@ -65,6 +65,9 @@ void    FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
 void    FM_Play(void);
 void    FM_Start(void);
 #ifdef K10PRO_PORT
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+void     FM_StartBroadcast(void);
+#endif
 unsigned FM_K10Group(void);
 const char *FM_K10Notice(void);
 bool     FM_K10RadioOnly(void);

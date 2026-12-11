@@ -42,6 +42,8 @@ const char *K10_Broadcast_Status(void);
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 uint16_t K10_Broadcast_ReferenceClock(void);
 bool K10_Broadcast_AppPatch(void);
+bool K10_Broadcast_OpenAmGroup(unsigned group);
+bool K10_Broadcast_NextSideband(void);
 #endif
 
 #endif

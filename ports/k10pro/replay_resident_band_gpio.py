@@ -15,7 +15,10 @@ SPI2_DR, SPI2_SR = 0x4000380c, 0x40003808
 CHIP_SELECT = 1 << 3
 BOYA = bytes.fromhex("68 40 16")
 ROWS = ((GPIOF, 8), (GPIOB, 4), (GPIOB, 3), (GPIOA, 14))
-CONTACTS = {0: (GPIOB, 13), 15: (GPIOB, 12), 22: (GPIOA, 8)}
+CONTACTS = {
+    0: (3, GPIOB, 13), 3: (2, GPIOB, 14), 13: (3, GPIOB, 15),
+    15: (3, GPIOB, 12), 22: (3, GPIOA, 8),
+}
 
 
 class NorSpi:
@@ -117,9 +120,10 @@ class Radio(Broadcast):
         base = address - IDR
         level = 0xf080 if base == GPIOB else 1 << 8
         if self.contact:
-            port, bit = self.contact
-            if base == port and not self.rows[GPIOA] & (1 << 14):
-                assert self.read32(GPIOA) >> 28 & 3 == 1  # PA14 is an output.
+            row, port, bit = self.contact
+            row_port, row_bit = ROWS[row]
+            if base == port and not self.rows[row_port] & (1 << row_bit):
+                assert self.read32(row_port) >> (2 * row_bit) & 3 == 1
                 assert self.read32(port) >> (2 * bit) & 3 == 0
                 assert self.read32(port + 0xc) >> (2 * bit) & 3 == 1
                 level &= ~(1 << bit)
@@ -195,10 +199,32 @@ def verify(elf, snapshot, expect_old_rejection):
           "unknown/protected NOR playback, absent Si4732, and BK1080 shutdown failure passed")
 
 
+def verify_shortcuts(elf, snapshot):
+    app = Radio(elf, snapshot)
+    app.nor[0x12000] = 3
+    app.press(0)
+    assert app.value("gScreenToDisplay") == 3 and app.call("FM_K10Group") == 0 and app.gate
+    assert app.nor[0x12000] == 3  # Direct FM leaves the stock last-band field intact.
+    for mode in (4, 5, 6):
+        app.press(3)
+        finish_patch(app)
+        assert app.call("FM_K10Group") == 3 and app.call("K10_Broadcast_Mode") == mode and app.gate
+    app.press(3)
+    assert app.call("FM_K10Group") == 0 and app.gate
+    app.press(13)
+    assert app.value("gScreenToDisplay") == 0 and not app.value("gFmRadioMode")
+    app.press(0, hold_ticks=75)
+    assert app.value("gScreenToDisplay") == 0 and not app.value("gFmRadioMode")
+    print("Resident Apps shortcuts: short 0 opens FM, 3 cycles AM/LSB/USB/FM, EXIT returns, long 0 enters digits")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
+    parser.add_argument("--apps-shortcuts", action="store_true")
     parser.add_argument("--nor", type=Path, required=True)
     parser.add_argument("--expect-old-rejection", action="store_true")
     args = parser.parse_args()
     verify(args.elf, args.nor.read_bytes(), args.expect_old_rejection)
+    if args.apps_shortcuts:
+        verify_shortcuts(args.elf, args.nor.read_bytes())

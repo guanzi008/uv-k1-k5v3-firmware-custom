@@ -134,6 +134,8 @@ void UI_DisplayFM(void)
             UI_PrintStringSmallNormal(notice ? notice :
 #ifdef K10PRO_FT8
                                       "BAND #3CW #4FT8",
+#elif defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+                                      "3切模式 EXIT退出",
 #else
                                       "BAND  #3 CW",
 #endif
@@ -151,6 +153,9 @@ void UI_DisplayFM(void)
     UI_PrintString("FM", 2, 0, 0, 8);
 
     UI_PrintStringSmallNormal(BandNames[gEeprom.FM_Band], 1, 0, 6);
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    UI_PrintStringSmallNormal("3模式 EXIT", 53, 0, 6);
+#endif
 
     //uint8_t spacings[] = {20,10,5};
     //sprintf(String, "%d0k", spacings[gEeprom.FM_Space % 3]);

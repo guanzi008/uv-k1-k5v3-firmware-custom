@@ -21,7 +21,7 @@ if(K10PRO_PORT)
     # in a regular object so the linker can resolve the late references.
     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/k10/softfp_arithmetic.c"
                  TARGET_DIRECTORY "${EXE_NAME}" PROPERTY COMPILE_OPTIONS "-fno-lto")
-    if(NOT K10PRO_FT8 AND NOT K10PRO_DOPPLER)
+    if(K10PRO_APRS_HISTORY AND NOT K10PRO_FT8 AND NOT K10PRO_DOPPLER)
         target_compile_definitions(App INTERFACE K10PRO_APRS_HISTORY=1)
         target_sources(App INTERFACE k10/aprs/history.c)
     endif()

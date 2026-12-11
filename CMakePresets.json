@@ -221,6 +221,18 @@
             }
         },
         {
+            "name": "K10ProAppsTx",
+            "inherits": "K10ProApps",
+            "cacheVariables": {
+                "K10PRO_TX": true,
+                "K10PRO_APRS_HISTORY": false,
+                "ENABLE_SPECTRUM": false,
+                "ENABLE_FEAT_F4HWN_SLEEP": false,
+                "EDITION_STRING": "K10 Apps TX",
+                "VERSION_STRING_2": "v1.0.0"
+            }
+        },
+        {
             "name": "K10ProTx",
             "inherits": "K10Pro",
             "cacheVariables": {
@@ -283,6 +295,10 @@
         {
             "name": "K10ProApps",
             "configurePreset": "K10ProApps"
+        },
+        {
+            "name": "K10ProAppsTx",
+            "configurePreset": "K10ProAppsTx"
         },
         {
             "name": "K10ProTx",

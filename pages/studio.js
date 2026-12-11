@@ -175,7 +175,7 @@ fetch('./catalogue.json').then(response => {
   for (const app of catalogue.apps) choice(`${app.title} ${app.version}`, () => artifact(`${catalogue.artifacts}${app.sha256}.app`, app.sha256));
 }).catch(error => status(error.message));
 
-fetch('./firmware.json').then(response => response.ok ? response.json() : null).then(async firmware => {
+fetch('./firmware.json', {cache: 'no-store'}).then(response => response.ok ? response.json() : null).then(async firmware => {
   const link = get('firmware-download');
   const message = get('firmware-status');
   if (firmware?.url && new URL(firmware.url).protocol === 'https:') {
@@ -185,7 +185,8 @@ fetch('./firmware.json').then(response => response.ok ? response.json() : null).
     get('firmware-version').textContent = firmware.sha256 ? `SHA-256 ${firmware.sha256}` : '';
     if (!navigator.serial) {
       message.textContent = '网页 USB 安装请使用支持 Web Serial 的 Chrome 或 Edge，也可以下载文件使用 CPS。';
-    } else if (firmware.install === './firmware.cps.bin' && /^[0-9a-f]{64}$/i.test(firmware.sha256)) {
+    } else if (/^[0-9a-f]{64}$/i.test(firmware.sha256) &&
+        firmware.install === `./firmware-${firmware.sha256.toLowerCase()}.cps.bin`) {
       message.textContent = '正在校验固件包';
       firmwarePackage = unpackFirmware(await artifact(firmware.install, firmware.sha256, '固件'));
       message.textContent = '固件包已校验，可安装';

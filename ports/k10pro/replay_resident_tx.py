@@ -29,14 +29,20 @@ class Transceiver(Receiver):
         self.default_adc = 2400
         self.conversions = 0
         super().__init__(elf, nor)
+        counter = "gGlobalSysTickCounter"
+        if counter not in self.symbols:
+            symbol, = (name for name in self.symbols if name.startswith(counter + ".lto_priv."))
+            self.symbols[counter] = self.symbols[symbol]
         self.cpu.mem_map(0x40000000, 0x30000)
         self.write_word(ADC + 8, 1)
         self.write_word(ADC + 0x38, 8)
         self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.adc_start, begin=ADC + 8, end=ADC + 8)
+        self.ignore("SYSTICK_DelayUs")
         self.ignore("BACKLIGHT_TurnOn")
         self.ignore("BACKLIGHT_IsOn", 1)
         self.ignore("ST7565_ContrastAndInv")
         self.ignore("ST7565_FixInterfGlitch")
+        self.ignore("ST7565_WriteByte")
 
     def write_word(self, address, value):
         self.cpu.mem_write(address, struct.pack("<I", value))

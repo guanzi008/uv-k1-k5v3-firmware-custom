@@ -625,7 +625,11 @@ void ACTION_Beacon(void)
 
 
 #ifdef ENABLE_FMRADIO
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+static void action_fm(bool start_fm)
+#else
 void ACTION_FM(void)
+#endif
 {
 #if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) && !defined(K10PRO_PORT)
     ACTION_LaunchApp(APP_SHORTCUT_FM);
@@ -668,12 +672,22 @@ void ACTION_FM(void)
         RADIO_SelectVfos();
         RADIO_SetupRegisters(true);
 
-        FM_Start();
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+        if (start_fm)
+            FM_StartBroadcast();
+        else
+#endif
+            FM_Start();
 
         gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
     }
 #endif  /* !ENABLE_FEAT_F4HWN_OVERLAY_APPS */
 }
+
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void ACTION_FM(void) { action_fm(false); }
+void ACTION_K10OpenFm(void) { action_fm(true); }
+#endif
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
 static void ACTION_Scan_FM(bool bRestart)

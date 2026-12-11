@@ -155,14 +155,18 @@ enum {
 
 static struct {
     uint16_t asset_size;
+#ifndef K10PRO_PORT
     uint16_t cfg_target_offset;
     uint32_t cfg_target_magic;
+#endif
     uint16_t pending_channel;
     uint8_t run_slot;
     uint8_t cfg_len;       /* staged length; 0 = nothing to commit */
+#ifndef K10PRO_PORT
     uint8_t cfg_target_slot;
     uint8_t cfg_proxy_len;
     bool cfg_proxy;
+#endif
     bool allow_screen_saver;
     bool screen_saver_wake;
 #ifdef ENABLE_FMRADIO
@@ -181,8 +185,10 @@ static struct {
     /* Resume journal: read at power-on (off until then, or for good when its
      * register is locked); a staged config not logged yet. Kept below offset
      * 32, where a byte field costs one load. */
+#ifndef K10PRO_PORT
     bool    journal_ready;
     bool    journal_pending;
+#endif
 #ifdef APP_SERIAL
     /* USB serial port: the receive total at the app's read position, the
      * events serial_ctl has not reported yet, the host configuration count it
@@ -192,10 +198,16 @@ static struct {
     uint8_t  serial_enum;
     bool     serial_used;
 #endif
+#ifndef K10PRO_PORT
     uint16_t journal_off;  /* next free byte of the journal */
     uint32_t journal_tick; /* when the last config was logged */
+#endif
     uint8_t handoff_resume; /* slot + 1 whose next launch gets the message back */
+#ifdef K10PRO_PORT
+    uint8_t cfg_buf[APP_CONFIG_LOCAL_MAX];
+#else
     uint8_t cfg_buf[APP_CONFIG_PROXY_MAX];
+#endif
     /* The sender then the message: one block for the resume journal. */
     uint8_t handoff_from;
     uint8_t handoff_buf[APP_HANDOFF_MAX];
@@ -220,7 +232,9 @@ static void app_backlight_update(void)
     APP_ModalBacklightTick(app_state.allow_screen_saver);
 }
 
+#ifndef K10PRO_PORT
 static void app_journal_config(void);
+#endif
 
 static uint8_t app_get_key(void)
 {
@@ -233,7 +247,9 @@ static uint8_t app_get_key(void)
     K5VIEWER_ParseInput();
 #endif
     /* Every app polls keys: log a config cfg_save held back (see below). */
+#ifndef K10PRO_PORT
     app_journal_config();
+#endif
     const KEY_Code_t key = KEYBOARD_GetKey();
 
     if (app_state.screen_saver_wake) {
@@ -745,6 +761,7 @@ static uint32_t app_rx_freq(void)      { return gRxVfo->pRX->Frequency; }
 
 static void app_cfg_load(uint8_t *buf, uint8_t len)
 {
+#ifndef K10PRO_PORT
     if (app_state.cfg_proxy) {
         const uint8_t requested = len;
         if (app_state.cfg_target_slot < APP_SLOT_COUNT &&
@@ -757,6 +774,7 @@ static void app_cfg_load(uint8_t *buf, uint8_t len)
         }
         return;
     }
+#endif
 
     if (len > APP_CONFIG_LOCAL_MAX) len = APP_CONFIG_LOCAL_MAX;
     const uint32_t base = APP_SLOT_BASE(app_state.run_slot);
@@ -772,6 +790,7 @@ static void app_cfg_load(uint8_t *buf, uint8_t len)
 }
 static void app_cfg_save(const uint8_t *buf, uint8_t len)
 {
+#ifndef K10PRO_PORT
     if (app_state.cfg_proxy) {
         uint32_t magic;
         if (app_state.cfg_target_slot >= APP_SLOT_COUNT ||
@@ -780,15 +799,19 @@ static void app_cfg_save(const uint8_t *buf, uint8_t len)
         memcpy(&magic, buf, sizeof(magic));
         if (magic != app_state.cfg_target_magic)
             return;
-    } else if (len > APP_CONFIG_LOCAL_MAX) {
+    } else
+#endif
+    if (len > APP_CONFIG_LOCAL_MAX) {
         len = APP_CONFIG_LOCAL_MAX;
     }
     if (len == app_state.cfg_len && !memcmp(app_state.cfg_buf, buf, len))
         return;                /* already staged as is */
     memcpy(app_state.cfg_buf, buf, len);
     app_state.cfg_len = len;   /* mark dirty; the loader commits after the app returns */
+#ifndef K10PRO_PORT
     app_state.journal_pending = true;
     app_journal_config();
+#endif
 }
 
 _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
@@ -815,6 +838,7 @@ _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
  * would be left; a run that fills it anyway logs no more configs (they are
  * still committed on exit). Configs are logged at least
  * APP_JOURNAL_GAP_10MS apart: a later change waits in RAM for app_get_key. */
+#ifndef K10PRO_PORT
 #define APP_JOURNAL_BASE     PY25Q16_SECURITY_ADDR(1)
 #define APP_JOURNAL_MAGIC    0x314A5352u   /* "RSJ1", little endian */
 #define APP_JOURNAL_IDLE     0xFEu
@@ -868,6 +892,7 @@ static void app_journal_config(void)
     app_state.journal_tick = now;
     app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u);
 }
+#endif
 
 /* ---- API level 2: time, randomness, read-only assets ---- */
 static uint32_t app_rng_state = 0x2545F491u;
@@ -1242,6 +1267,7 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
 /* Resolve an optional configuration-proxy descriptor from the running app's
  * asset prefix.  The descriptor is declarative: resident code knows nothing
  * about APRS or any other editor/target pair. */
+#ifndef K10PRO_PORT
 static void app_config_proxy_resolve(void)
 {
     app_state.cfg_proxy        = false;
@@ -1288,6 +1314,7 @@ static void app_config_proxy_resolve(void)
         return;
     }
 }
+#endif
 
 /* ---- hand-off (API level 3) ----
  * handoff() only resolves the target and stages the message; the launch happens
@@ -1649,6 +1676,7 @@ static void app_cfg_commit(uint8_t slot, const char *name)
     if (!app_state.cfg_len)
         return;
 
+#ifndef K10PRO_PORT
     if (app_state.cfg_proxy && app_state.cfg_target_slot < APP_SLOT_COUNT) {
         app_header_t target;
         uint32_t magic;
@@ -1671,7 +1699,9 @@ static void app_cfg_commit(uint8_t slot, const char *name)
                                    &crc, sizeof(crc), false);
             }
         }
-    } else if (!app_state.cfg_proxy) {
+    } else if (!app_state.cfg_proxy)
+#endif
+    {
         const uint32_t base = APP_SLOT_BASE(slot);
 #ifdef K10PRO_PORT
         uint8_t *const workspace = PY25Q16_OverlayBuffer();
@@ -1743,7 +1773,9 @@ static uint8_t app_launch(uint8_t slot)
     app_state.run_slot   = slot;   /* for cfg_load / cfg_save / asset_read */
     app_state.asset_size = h.asset_size;
     app_state.cfg_len    = 0;
+#ifndef K10PRO_PORT
     app_config_proxy_resolve();
+#endif
     app_rng_mix();
 #ifdef ENABLE_FMRADIO
     app_state.fm_dirty = false;
@@ -1752,10 +1784,12 @@ static uint8_t app_launch(uint8_t slot)
 
     /* Log the launch, after making room for the run if little is left; a
      * hand-off launch with its sender and message, for a resume. */
+#ifndef K10PRO_PORT
     app_state.journal_pending = false;
     const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
     app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
                       &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
+#endif
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
     app_state.screen_saver_wake = false;
@@ -1837,7 +1871,9 @@ static uint8_t app_launch(uint8_t slot)
     }
 #endif
     /* Everything is committed: nothing left to resume. */
+#ifndef K10PRO_PORT
     app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
+#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif

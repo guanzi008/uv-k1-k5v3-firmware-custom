@@ -48,8 +48,9 @@ jobs:
                   source = response.read(limit + 1)
               if len(source) > limit or hashlib.sha256(source).hexdigest() != digest:
                   raise SystemExit('The published CPS package did not match the expected size and SHA-256')
-              Path('pages/firmware.cps.bin').write_bytes(source)
-              install = './firmware.cps.bin'
+              filename = f'firmware-{digest}.cps.bin'
+              Path('pages', filename).write_bytes(source)
+              install = f'./{filename}'
           Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest, 'label': label, 'install': install}))
           PY
           cp LICENSE NOTICE pages/

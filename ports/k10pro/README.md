@@ -1,9 +1,10 @@
 # UV-K10 Pro / K8 — F4HWN firmware port
 
-**Development snapshot. Do not flash.** This branch has a resident simulation
-suite for the radio, panel and data paths listed below. RF, analog audio,
-USB enumeration, BLE pairing and power-loss recovery still require hardware
-measurements.
+The published Apps build is `K10ProAppsTx`. It supports normal PTT from the
+main screen and opens FM directly with a short press of `0`. The resident
+simulation suite covers the radio, panel and data paths below. RF, analog
+audio, USB enumeration, BLE pairing and power-loss recovery still require
+hardware measurements.
 
 ## Mainline
 
@@ -48,8 +49,8 @@ engineering work item.
 
 ## Safety boundaries
 
-- The default `K10Pro` and the `K10ProApps` presets have transmit disabled. `K10ProTx` and
-  `K10ProAprs` enable the calibrated transmit path for bench verification.
+- `K10ProAppsTx`, `K10ProTx` and `K10ProAprs` enable the calibrated transmit
+  path. `K10Pro` and `K10ProApps` are receive-only profiles.
 - K10 channel and public settings writes use a bounded journal and explicit K8/panel operations.
   The legacy F4HWN initializer, generic writer and overlay allocator remain
   outside this path.

@@ -468,6 +468,21 @@ void channelMoveSwitch(void) {
 
 static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
+#if defined(K10PRO_PORT) && defined(ENABLE_FMRADIO_EMBEDDED) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    if (Key == KEY_0 && gScreenToDisplay == DISPLAY_MAIN && !gWasFKeyPressed &&
+        gScanStateDir == SCAN_OFF) {
+        if (!bKeyHeld && !bKeyPressed && !gInputBoxIndex) {
+            ACTION_K10OpenFm();
+            return;
+        }
+        if (bKeyHeld) {
+            if (!bKeyPressed || gInputBoxIndex)
+                return;
+            /* A long 0 still starts numeric entry with a leading zero. */
+            bKeyHeld = bKeyPressed = false;
+        }
+    }
+#endif
     if (bKeyHeld) { // key held down
         if (bKeyPressed) {
             if (gScreenToDisplay == DISPLAY_MAIN) {

@@ -32,6 +32,9 @@ void ACTION_Scan(bool bRestart);
 
 #ifdef ENABLE_FMRADIO
     void ACTION_FM(void);
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    void ACTION_K10OpenFm(void);
+#endif
 #endif
 void ACTION_SwitchDemodul(void);
 

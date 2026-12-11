@@ -655,6 +655,51 @@ Bail:
     gRequestDisplayScreen = DISPLAY_FM;
 }
 
+#ifdef K10PRO_PORT
+static void FM_K10ChangeGroup(uint8_t next, bool start_am)
+{
+    radio_notice = NULL;
+    if (!radio_group) {
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+        if (!si4732_init()) {
+            if (si4732_power_down())
+                FM_AudioPathOn();
+            radio_notice = "收音芯片未响应";
+            gUpdateDisplay = true;
+            return;
+        }
+    }
+    const bool saved = FM_K10SaveSelection();
+    if (!FM_K10Suspend()) {
+        if (radio_group || si4732_power_down())
+            FM_Start();
+        radio_notice = "收音切换失败";
+        gUpdateDisplay = true;
+        return;
+    }
+    radio_group = next;
+    bool opened;
+    if (next) {
+        BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        opened = start_am ? K10_Broadcast_OpenAmGroup(next) : K10_Broadcast_OpenGroup(next);
+#else
+        (void)start_am;
+        opened = K10_Broadcast_OpenGroup(next);
+#endif
+    } else {
+        K10_Broadcast_Shutdown();
+        FM_Start();
+        opened = gFmRadioMode;
+    }
+    if (opened && (!K10_MEMORY_WriteConfig(0x12000u, &next, 1) || !saved))
+        radio_notice = "波段未保存";
+    gUpdateDisplay = true;
+    gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
+}
+#endif
+
 void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
     uint8_t state = bKeyPressed + 2 * bKeyHeld;
@@ -664,47 +709,29 @@ void FM_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         ACTION_Handle(Key, bKeyPressed, bKeyHeld);
         return;
     }
+    const bool idle = !gInputBoxIndex && !gAskToSave && !gAskToDelete && gFM_ScanState == FM_SCAN_OFF;
     if (Key == KEY_BAND) {
-        if (state == BUTTON_EVENT_PRESSED && !gInputBoxIndex && !gAskToSave && !gAskToDelete &&
-            gFM_ScanState == FM_SCAN_OFF) {
-            const uint8_t next = (radio_group + 1u) & 3u;
-            radio_notice = NULL;
-            if (!radio_group) {
-                AUDIO_AudioPathOff();
-                gEnableSpeaker = false;
-                if (!si4732_init()) {
-                    if (si4732_power_down())
-                        FM_AudioPathOn();
-                    radio_notice = "收音芯片未响应";
-                    gUpdateDisplay = true;
-                    return;
-                }
-            }
-            const bool saved = FM_K10SaveSelection();
-            if (!FM_K10Suspend()) {
-                if (radio_group || si4732_power_down())
-                    FM_Start();
-                radio_notice = "收音切换失败";
-                gUpdateDisplay = true;
-                return;
-            }
-            radio_group = next;
-            bool opened;
-            if (next) {
-                BK4819_ToggleGpioOut(BK4819_GPIO4_PIN32_VHF_LNA, false);
-                opened = K10_Broadcast_OpenGroup(next);
-            } else {
-                K10_Broadcast_Shutdown();
-                FM_Start();
-                opened = gFmRadioMode;
-            }
-            if (opened && (!K10_MEMORY_WriteConfig(0x12000u, &next, 1) || !saved))
-                radio_notice = "波段未保存";
-            gUpdateDisplay = true;
-            gRequestDisplayScreen = gFmRadioMode ? DISPLAY_FM : DISPLAY_MAIN;
-        }
+        if (idle && state == BUTTON_EVENT_PRESSED)
+            FM_K10ChangeGroup((radio_group + 1u) & 3u, false);
         return;
     }
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (Key == KEY_3 && idle && !gWasFKeyPressed && !K10_DecodeSourceIsSi4732()) {
+        if (state == BUTTON_EVENT_SHORT) {
+            if (!radio_group)
+                FM_K10ChangeGroup(3, true);
+            else if (K10_Broadcast_Mode() == K10_BC_USB)
+                FM_K10ChangeGroup(0, false);
+            else if (!K10_Broadcast_NextSideband())
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            gUpdateDisplay = true;
+            return;
+        }
+        if (state != BUTTON_EVENT_LONG)
+            return;
+        state = radio_group ? BUTTON_EVENT_PRESSED : BUTTON_EVENT_SHORT;
+    }
+#endif
     if (Key == KEY_VFO_MR && !radio_group) {
         if (state == BUTTON_EVENT_PRESSED)
             Key_FUNC(KEY_3, BUTTON_EVENT_SHORT);
@@ -842,15 +869,22 @@ Display:
     GUI_SelectNextDisplay(DISPLAY_FM);
 }
 
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+static void fm_start(bool direct_fm)
+#else
 void FM_Start(void)
+#endif
 {
 #ifdef K10PRO_PORT
     const bool resume = gFmRadioMode;
     if (!resume) {
-        uint8_t priority, group;
+        uint8_t priority, group = 0;
         radio_notice = NULL;
         PY25Q16_ReadBuffer(0x13020u, &priority, 1);
-        PY25Q16_ReadBuffer(0x12000u, &group, 1);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        if (!direct_fm)
+#endif
+            PY25Q16_ReadBuffer(0x12000u, &group, 1);
         radio_only = priority != 0;
         radio_group = group <= 3u ? group : 0;
         FM_K10Load();
@@ -899,6 +933,11 @@ void FM_Start(void)
         SETTINGS_WriteCurrentState();
     #endif
 }
+
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void FM_Start(void) { fm_start(false); }
+void FM_StartBroadcast(void) { fm_start(true); }
+#endif
 
 #ifdef K10PRO_PORT
 unsigned FM_K10Group(void)
