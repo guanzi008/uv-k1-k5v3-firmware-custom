@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_memory.h"
+#include "k10_nor_layout.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
-enum { ATTR = 0x11000, APRS = 0x22000, OWNER = 0xc4000, SECTOR = 4096 };
-static uint8_t simulated[0xc8000], initial[sizeof(simulated)], expected[sizeof(simulated)];
+enum { ATTR = 0x11000, APRS = 0x22000, OWNER = K10_NOR_JOURNAL_OWNER, SECTOR = K10_NOR_SECTOR };
+static uint8_t simulated[K10_NOR_JOURNAL_END], initial[sizeof(simulated)], expected[sizeof(simulated)];
 static unsigned mutations, cut_at;
 static bool powered, writable, torn;
 
@@ -197,6 +198,60 @@ static void test_aprs(void)
     printf("K10 memory: 6 APRS append and %u APRS overwrite power interruption cases passed\n", 2 * points);
 }
 
+static uint32_t crc32(const uint8_t *data, unsigned size)
+{
+    uint32_t crc = UINT32_MAX;
+    while (size--) {
+        crc ^= *data++;
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+
+static void test_legacy_migration(void)
+{
+    enum { OLD_OWNER = 0xc4000, OLD_HEADER = 0xc5000, OLD_IMAGE = 0xc6000, TARGET = 0x13000 };
+    memcpy(initial + OLD_OWNER, "K10F4-MEMORY-1\0", 16);
+    memcpy(initial + OLD_IMAGE, initial + TARGET, SECTOR);
+    initial[OLD_IMAGE + 16] = 7;
+    uint32_t header[] = {0x344b3130, 1, TARGET, 0, crc32(initial + TARGET, SECTOR), 0,
+                         crc32(initial + OLD_IMAGE, SECTOR), 0, 0};
+    header[8] = crc32((const uint8_t *)header, sizeof(header) - sizeof(header[0]));
+    memcpy(initial + OLD_HEADER, header, sizeof(header));
+    initial[OLD_HEADER + sizeof(header)] = 0;
+    initial[OLD_HEADER + sizeof(header) + 1u] = 0;
+    memset(initial + TARGET + 512, 0xff, 512); /* Old build had already started. */
+    reset();
+    assert(K10_MEMORY_Recover());
+    const unsigned points = mutations;
+    assert(points > 16);
+    memcpy(expected, initial, sizeof(expected));
+    memcpy(expected + TARGET, initial + OLD_IMAGE, SECTOR);
+    assert(!memcmp(simulated, expected, OWNER));
+
+    for (unsigned partial = 0; partial <= 1; ++partial)
+        for (unsigned point = 1; point <= points; ++point) {
+            reset();
+            torn = partial;
+            cut_at = point;
+            assert(!K10_MEMORY_Recover());
+            powered = true;
+            cut_at = 0;
+            if (partial && point == 1)
+                assert(!K10_MEMORY_Recover() && !memcmp(simulated, initial, OWNER));
+            else
+                assert(K10_MEMORY_Recover() && !memcmp(simulated, expected, OWNER));
+        }
+    reset();
+    assert(K10_MEMORY_Recover());
+    const uint8_t later = 9;
+    assert(K10_MEMORY_WriteConfig(TARGET + 16, &later, 1));
+    assert(K10_MEMORY_Recover() && simulated[TARGET + 16] == later);
+    assert(!memcmp(simulated + OLD_OWNER, initial + OLD_OWNER, 4 * SECTOR));
+    printf("K10 legacy journal: %u migration power interruptions and one-time replay passed\n", 2 * points);
+}
+
 int main(void)
 {
     memset(initial, 0xff, sizeof(initial));
@@ -281,4 +336,5 @@ int main(void)
     printf("K10 memory FM: %u full/torn power interruptions recovered the complete old or new bank\n", bank_cuts);
     test_aprs();
     test_picture();
+    test_legacy_migration();
 }

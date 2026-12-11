@@ -1,0 +1,39 @@
+# K10 Pro 原厂数据与 App 布局
+
+`K10ProApps` 用当前 F4HWN K10 Pro 主程序、原厂 K8 信道布局和 TonTo K10 `.app` 接口。手台长按 `6` 进入 Apps。官方 CPS 运行在原有的 K8 会话上。GitHub Pages 工作台在正常开机时经 USB 管理逻辑槽号，主固件升级走原厂 BL 和官方 CPS。
+
+前 `0x200000` 字节保留给原厂数据。信道、VFO、属性、通用配置、广播、校准、开机图、字库、APRS 与 Si4732 补丁各自沿用原厂偏移。面板、CPS 和加载器的写入路径以实际支持的原厂字段为边界，局部写入保留同扇区相邻字节。CPS 通用读写沿用现有公开表和保护规则。
+
+| 外置 NOR 地址（含首尾） | 大小 | 用途 |
+| --- | ---: | --- |
+| `0x000000–0x1FFFFF` | 2 MiB | 原厂数据与保留区 |
+| `0x200000–0x201FFF` | 8 KiB | App 归属签名与安装事务头，已装列表由槽头读取 |
+| `0x202000–0x203FFF` | 8 KiB | 安装、更新或删除的整槽暂存 |
+| `0x204000–0x25DFFF` | 360 KiB | App 槽 0–44，一个 8 KiB |
+| `0x25E000–0x25FFFF` | 8 KiB | 槽 45，预留给 TonTo 兼容字库 |
+| `0x260000–0x263FFF` | 16 KiB | 原厂数据写入日志，支持同一事务的两个 4 KiB 扇区 |
+| `0x264000–0x265FFF` | 8 KiB | 本固件设置预留 |
+| `0x266000–0x267FFF` | 8 KiB | 扩展参数，当前首地址可读 `KDP1` |
+| `0x268000–0x3FFFFF` | 1,632 KiB | 预留 |
+
+首次初始化分别检查用于 App 和事务日志的区域以及 NOR 的 JEDEC 标识。旧版已提交的事务把事务头复制到上半片，校验旧日志里现成的扇区镜像，再补完原厂目标扇区。`0x0C4000` 的原日志只读，迁移标记在上半片。旧版自定义固件升级前应先让已有写入结束，以便保留其回退兼容。原厂 BL、原厂 CPS 和原厂数据地址继续按各自的映射工作。
+
+`.app` 安装检查 FAP1 头、ABI、API、能力位、`0x20000280` RAM 地址、代码 CRC 和资源 CRC。整槽暂存、提交标记和读回成功后才发布，已提交的写操作在重启时通过暂存镜像恢复。页面按槽号列出、安装和删除，并回读整槽。首批目录引用 TonTo 的 SystemInfo、SW Radio 和 BroadcastFM 原包。原厂 GB2312 渲染由主程序提供。槽 45 当前保留，网页的普通 App 范围为 0–44。
+
+## 构建和核验
+
+```sh
+cmake --preset K10ProApps -B /tmp/k10-app-release
+cmake --build /tmp/k10-app-release -j
+cmake --preset K10ProApps -B /tmp/k10-app-replay -DENABLE_LTO=OFF -DENABLE_SPECTRUM=OFF
+cmake --build /tmp/k10-app-replay -j
+python -B ports/k10pro/replay_resident_apps.py \
+  /tmp/k10-app-replay/f4hwn.k10pro.elf "$k10_nor" \
+  "$k10_apps/SystemInfo.app" "$k10_apps/SWRadio.app" "$k10_apps/BroadcastFM.app"
+```
+
+回放读取实机整片备份的副本。它通过 USB CDC 帧安装原包并回读整槽，在 ARM 模型中执行 App 并退出，检查删除和会话中断，随后比较前半片。广播芯片应答、LCD 传输和按键由模型提供。主固件发布按 [BL 约定](BOOT-CONTRACT.md) 完成对应封包与实机验收。
+
+本次用 Arm GNU 14.2.1 验证。`K10ProApps` 的应用链接用量为 121,708 B，RAM 为 13,728 B。三个 TonTo 原包均通过安装、执行、退出和回读。App 提交后断电及恢复、删除和断连时，前 2 MiB 逐字节一致。官方 CPS 公共字段和机身 CH999 的读写、改名、逻辑删除通过回放。实机备份的 JEDEC `68 40 16` 与四波段切换通过真实 SPI2 指令回放。旧日志迁移通过 46 个完整或部分写入中断用例。原厂中文 BL 8.01.10 通过 USB 和 USART1 的 476 块升级及 PTT 重进回放。`K10ProSat` 链接占满 122,624 B 应用窗口，K1/K5 Fusion 也通过构建。
+
+本地可以通过 `python -m http.server --directory pages` 查看工作台。发布由 [GitHub Pages workflow](../../.github/workflows/k10pro-pages.yml) 手动触发。有正式 CPS 包时，可随站点配置其 HTTPS 下载地址和摘要。App 原包的来源和摘要记录于 [目录](../../pages/catalogue.json)。

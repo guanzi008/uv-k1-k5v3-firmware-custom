@@ -1437,7 +1437,7 @@ void UART_HandleCommand(uint32_t Port)
 #endif // ENABLE_FEAT_F4HWN_EXT_FLASH_RW
 #endif
 
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) && !defined(K10PRO_PORT)
         // ---- overlay-app slot management ("Apps") -------------------------
         // Parallels the firmware-slot family (0x072x); targets the external-flash
         // Apps region. External flash only, never brick-critical.

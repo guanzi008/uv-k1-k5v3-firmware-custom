@@ -62,11 +62,17 @@
 #include "app_api.h"
 
 /* ---- external-flash Apps region ---- */
+#ifdef K10PRO_PORT
+#include "k10_nor_layout.h"
+#define APP_REGION_BASE   K10_NOR_APP_BASE
+#define APP_SLOT_COUNT    K10_NOR_APP_SLOT_COUNT
+#else
 #define APP_REGION_BASE   0x00102000u   /* first app slot                        */
+#define APP_SLOT_COUNT    64u
+#endif
 #define APP_SLOT_STRIDE   0x00002000u   /* 8 KiB per slot                        */
 #define APP_CODE_OFFSET   0x00001000u   /* code starts after the 4 KiB header sector */
 #define APP_SECTOR_SIZE   0x00001000u   /* external NOR erase granularity        */
-#define APP_SLOT_COUNT    64u
 #define APP_SLOT_READ_MAX 128u          /* largest host read of one slot          */
 #define APP_SLOT_BASE(s)  (APP_REGION_BASE + (uint32_t)(s) * APP_SLOT_STRIDE)
 
@@ -128,6 +134,9 @@
 /* Serial ports (serial_read / serial_write / serial_ctl, API level 3): the
  * USB-C port; serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
 #define APP_CAP_SERIAL        0x00000040u
+#define APP_CAP_K10_ZH        0x00000080u
+#define APP_CAP_UI_LANGUAGE   0x00000100u
+#define APP_CAP_SYSINFO_COLLECT 0x00000200u
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {
@@ -169,6 +178,9 @@ uint8_t APP_ValidateSlot(uint8_t slot, app_header_t *out_header);
  * APP_CHAIN_ABORTED means a runaway-chain guard stopped the sequence.  The
  * internal flash is never touched while an overlay is executing. */
 uint8_t APP_LaunchOverlay(uint8_t slot);
+#ifdef K10PRO_PORT
+uint8_t APP_CheckHeader(const app_header_t *header);
+#endif
 
 /* Once at power-on: read the resume journal (security register 1) and, when
  * the radio was switched off inside an app, commit the config that app last

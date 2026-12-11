@@ -1,0 +1,51 @@
+name: K10 Pro GitHub Pages
+on:
+  workflow_dispatch:
+    inputs:
+      firmware_url:
+        description: HTTPS URL of the published K10 Pro Apps CPS package (optional)
+        type: string
+      firmware_sha256:
+        description: SHA-256 of the published package (optional)
+        type: string
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: k10pro-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Prepare the static workbench
+        env:
+          FIRMWARE_URL: ${{ inputs.firmware_url }}
+          FIRMWARE_SHA256: ${{ inputs.firmware_sha256 }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          from urllib.parse import urlparse
+          url = os.environ['FIRMWARE_URL']
+          digest = os.environ['FIRMWARE_SHA256']
+          if url and (urlparse(url).scheme != 'https' or not urlparse(url).hostname):
+              raise SystemExit('Supply an HTTPS firmware URL')
+          if digest and not re.fullmatch(r'[\da-fA-F]{64}', digest):
+              raise SystemExit('Supply a 64-digit SHA-256')
+          Path('pages/firmware.json').write_text(json.dumps({'url': url, 'sha256': digest}))
+          PY
+          cp LICENSE NOTICE pages/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+      - id: deploy
+        uses: actions/deploy-pages@v4

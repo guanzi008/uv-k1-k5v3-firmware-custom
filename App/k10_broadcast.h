@@ -39,4 +39,9 @@ void K10_Broadcast_Limits(int32_t *minimum, int32_t *maximum);
 const char *K10_Broadcast_Label(unsigned mode);
 const char *K10_Broadcast_Status(void);
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+uint16_t K10_Broadcast_ReferenceClock(void);
+bool K10_Broadcast_AppPatch(void);
+#endif
+
 #endif

@@ -44,10 +44,10 @@
 
 #ifndef K10PRO_PORT
 static uint32_t SectorCacheAddr = 0x1000000;
-#ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY
-/* The restore-only RAM stub is copied over this cache immediately before it
- * erases internal flash. A reset always follows, so the cache is never needed
- * again after the overlay becomes active. */
+#endif
+#if !defined(K10PRO_PORT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+#if defined(ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY) || defined(K10PRO_PORT)
+/* Fixed-address SRAM for App code and the legacy restore stub. */
 static uint8_t SectorCache[SECTOR_SIZE]
     __attribute__((section(".bss.mb_workspace"), aligned(4), used));
 #else
@@ -501,6 +501,9 @@ void PY25Q16_InvalidateCache(void)
 }
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#ifdef K10PRO_PORT
+#include "k10_app_storage.h"
+#endif
 /* Expose the 4 KiB sector cache as the overlay-app workspace. It lives in
  * .bss.mb_workspace (the overlay VMA), so an app blob linked there runs in
  * place once copied in. The caller InvalidateCache()s around its use. */
@@ -516,8 +519,7 @@ uint8_t *PY25Q16_OverlayBuffer(void)
 void PY25Q16_OverlayWriteSector(uint32_t Address)
 {
 #ifdef K10PRO_PORT
-    (void)Address;
-    return;
+    (void)K10_APP_SaveHeader(Address, SectorCache);
 #else
     Address = BankMap(Address);
     WaitWIP();
@@ -609,6 +611,7 @@ static void WaitWIP()
 
 #ifdef K10PRO_PORT
 #include "k10_memory.h"
+#include "k10_nor_layout.h"
 static bool writable_nor;
 
 bool PY25Q16_K10DetectWritableNor(void)
@@ -629,7 +632,10 @@ bool PY25Q16_K10DetectWritableNor(void)
 static bool k10_write_area(uint32_t sector)
 {
     return K10_MEMORY_TargetSector(sector) ||
-           (sector >= 0xc4000u && sector < 0xc8000u);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+           (sector >= K10_NOR_APP_DIRECTORY && sector < K10_NOR_APP_END) ||
+#endif
+           (sector >= K10_NOR_JOURNAL_OWNER && sector < K10_NOR_JOURNAL_END);
 }
 
 static bool k10_wait_ready(void)
@@ -666,7 +672,7 @@ static bool k10_modify(uint8_t command, uint32_t address, const uint8_t *data, u
 
 bool PY25Q16_K10EraseSector(uint32_t sector)
 {
-    return !(sector & (SECTOR_SIZE - 1u)) && k10_write_area(sector) && sector != 0xc4000u &&
+    return !(sector & (SECTOR_SIZE - 1u)) && k10_write_area(sector) && sector != K10_NOR_JOURNAL_OWNER &&
            k10_modify(0x20, sector, NULL, 0);
 }
 
@@ -674,7 +680,8 @@ bool PY25Q16_K10ProgramPage(uint32_t address, const uint8_t *data, uint16_t leng
 {
     const uint32_t sector = address & ~(SECTOR_SIZE - 1u);
     return k10_write_area(sector) && data && length && length <= PAGE_SIZE - address % PAGE_SIZE &&
-           (sector != 0xc4000u || (address == sector && length == 16u)) &&
+           (sector != K10_NOR_JOURNAL_OWNER || (address == sector && length == 16u) ||
+            (address == K10_NOR_JOURNAL_MIGRATED && length == 1u && *data == 0)) &&
            k10_modify(0x02, address, data, length);
 }
 #endif

@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_cps.h"
 #include "k10_config_layout.h"
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#include "k10_app_storage.h"
+#endif
 #ifdef K10PRO_TX
 #include "k10_aprs_tx.h"
 #endif
@@ -105,6 +108,10 @@ static bool read_allowed(uint32_t address, unsigned count, bool phone)
 
 void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth)
 {
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (bluetooth == K10_BT_OFF)
+        K10_APP_Cancel();
+#endif
     memset(stream, 0, sizeof(*stream));
     stream->bluetooth = bluetooth;
 }
@@ -185,6 +192,10 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         return 0;
 
     if (command == HELLO && size == 28 && payload == (phone ? 24u : 4u)) {
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        if (!phone)
+            K10_APP_Cancel();
+#endif
         stream->connected = K10_CPS_AccessAllowed();
         stream->session = stream->connected ? le32(body + 4) : 0;
         if (!stream->connected)
@@ -198,6 +209,10 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
         memcpy(body + 4, "K10F4", 5);
         return 56;
     }
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (!phone && stream->connected && command >= 0x0780 && command <= 0x078a)
+        return K10_CPS_AccessAllowed() ? K10_APP_Command(stream->session, body, size) : 0;
+#endif
     const bool write = command == WRITE;
     if ((!write && command != READ) || !stream->connected ||
         size != (write ? 144u : 16u) || payload != (phone && write ? 140u : 12u) ||

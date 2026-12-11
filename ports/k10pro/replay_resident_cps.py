@@ -54,8 +54,8 @@ def write(address, data, *, phone=False):
     return struct.pack("<HHIHHI", 0x02c5, 140 if phone else 12, address, len(data), int(phone), SESSION) + data.ljust(128, b"\0")
 
 
-def model_nor_writes(app):
-    app.nor.extend(b"\xff" * max(0, 0xc8000 - len(app.nor)))
+def model_nor_writes(app, *, programmed=None):
+    app.nor.extend(b"\xff" * max(0, 0x264000 - len(app.nor)))
     mutations = []
 
     def returned(cpu):
@@ -80,6 +80,8 @@ def model_nor_writes(app):
         assert all(a & b == b for a, b in zip(old, data))
         app.nor[address:address + size] = data
         mutations.append(address)
+        if programmed is not None:
+            programmed(address)
         returned(cpu)
 
     for name, callback in (("PY25Q16_K10DetectWritableNor", ready), ("PY25Q16_K10EraseSector", erase),
@@ -197,7 +199,7 @@ def verify(elf):
     assert not app.transfers and count == len(mutations)
     print("Resident ARM CPS: CH999 write, acknowledge only after verified storage, protected ranges and logical deletion passed")
 
-    before = bytes(nor[:0xc4000])
+    before = bytes(nor[:0x260000])
     tables = (
         (0x10100, 128, 0, struct.pack("<I", 14552500)),
         (0x12100, 128, 8, struct.pack("<I", 8750000)),
@@ -223,7 +225,7 @@ def verify(elf):
         app.feed(frame(write(address, block)))
         assert body(app.reply()) == struct.pack("<HHI", 0x02c6, 4, address)
         assert len(mutations) == saved
-    assert nor[:0xc4000] == expected
+    assert nor[:0x260000] == expected
     assert app.call("K10_CPS_TakeConfigChanges") == 15
 
     for address, count, offset, value in (
@@ -243,7 +245,7 @@ def verify(elf):
         saved = len(mutations)
         app.feed(frame(write(address, block)))
         assert not app.transfers and len(mutations) == saved
-    assert nor[:0xc4000] == expected
+    assert nor[:0x260000] == expected
     print("Resident ARM CPS: 10 public configuration blocks, idempotent replay and reserved-field rejections passed")
 
 

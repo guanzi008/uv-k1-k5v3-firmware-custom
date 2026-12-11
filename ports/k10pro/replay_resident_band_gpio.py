@@ -145,7 +145,7 @@ class Radio(Broadcast):
 def verify(elf, snapshot, expect_old_rejection):
     app = Radio(elf, snapshot)
     app.open_radio()
-    previous = bytes(app.nor[:0xc4000])
+    previous = bytes(app.nor[:0x260000])
     if expect_old_rejection:
         app.press(22)
         assert not app.call("FM_K10Group") and not app.spi.addresses and app.spi.identifications and app.gate
@@ -161,9 +161,9 @@ def verify(elf, snapshot, expect_old_rejection):
             assert app.bk_frequency and not app.call("K10_Broadcast_Active")
         assert app.call("FM_K10Group") == app.nor[0x12000] == group and app.gate
     assert app.spi.identifications
-    assert bytes(app.nor[:0xc4000]) == previous
+    assert bytes(app.nor[:0x260000]) == previous
     assert any(0x12000 <= address < 0x13000 for address in app.spi.addresses)
-    assert all(0x12000 <= address < 0x13000 or 0xc4000 <= address < 0xc8000
+    assert all(0x12000 <= address < 0x13000 or 0x260000 <= address < 0x264000
                for address in app.spi.addresses)
 
     for jedec, protected in ((bytes.fromhex("ef 40 15"), False), (BOYA, True)):

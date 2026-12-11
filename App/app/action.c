@@ -227,7 +227,7 @@ bool ACTION_IsAvailable(uint8_t action)
      * its shortcut: the switch picks the shortcut ID. */
     uint8_t shortcut;
     switch (action) {
-#ifdef ENABLE_FMRADIO
+#if defined(ENABLE_FMRADIO) && !defined(K10PRO_PORT)
         case ACTION_OPT_FM:       shortcut = APP_SHORTCUT_FM;       break;
 #endif
 #ifndef ENABLE_FEAT_F4HWN_FOXHUNT
@@ -627,7 +627,7 @@ void ACTION_Beacon(void)
 #ifdef ENABLE_FMRADIO
 void ACTION_FM(void)
 {
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) && !defined(K10PRO_PORT)
     ACTION_LaunchApp(APP_SHORTCUT_FM);
     return;
 #else

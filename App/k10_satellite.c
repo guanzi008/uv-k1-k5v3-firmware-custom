@@ -14,6 +14,7 @@
 #include "k10_broadcast.h"
 #include "k10_cw.h"
 #include "k10_gnss.h"
+#include "k10_nor_layout.h"
 #include "k10_rx.h"
 #include "misc.h"
 #include "scheduler.h"
@@ -28,21 +29,21 @@ static const char *status;
 
 static bool load_profile(void)
 {
-    uint8_t profile[148];
-    uint32_t units;
-    PY25Q16_ReadBuffer(0x0bff00u, profile, sizeof(profile));
-    if (memcmp(profile, "KDP1", 4))
+    struct {
+        uint32_t magic, frequency;
+        char line1[70], line2[70];
+    } profile;
+    _Static_assert(sizeof(profile) == 148, "KDP1 profile size");
+    PY25Q16_ReadBuffer(K10_NOR_SATELLITE, &profile, sizeof(profile));
+    if (profile.magic == UINT32_MAX)
+        PY25Q16_ReadBuffer(0x0bff00u, &profile, sizeof(profile));
+    if (profile.magic != 0x3150444bu || RX_freq_check(profile.frequency))
         return false;
-    memcpy(&units, profile + 4, sizeof(units));
-    if (RX_freq_check(units))
-        return false;
-    char *line1 = (char *)profile + 8;
-    char *line2 = line1 + 70;
-    line1[69] = line2[69] = 0;
+    profile.line1[69] = profile.line2[69] = 0;
     struct doppler_satellite elements;
-    if (!doppler_read_tle(line1, line2, &elements) || !doppler_prepare_orbit(&elements, &orbit))
+    if (!doppler_read_tle(profile.line1, profile.line2, &elements) || !doppler_prepare_orbit(&elements, &orbit))
         return false;
-    nominal = units;
+    nominal = profile.frequency;
     return true;
 }
 

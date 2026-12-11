@@ -232,9 +232,9 @@ def band_cycles(elf, snapshot):
                              "frequency": frequency if group else frequency / 100, "unit": "kHz" if group else "MHz"})
     assert app.spi.addresses and app.spi.identifications
     assert app.nor[:0x12000] == snapshot[:0x12000]
-    assert app.nor[0x12001:0xc4000] == snapshot[0x12001:0xc4000]
-    assert app.nor[0xc8000:] == snapshot[0xc8000:]
-    assert all(0x12000 <= address < 0x13000 or 0xc4000 <= address < 0xc8000 for address in app.spi.addresses)
+    assert app.nor[0x12001:0x260000] == snapshot[0x12001:0x260000]
+    assert app.nor[0x264000:] == snapshot[0x264000:]
+    assert all(0x12000 <= address < 0x13000 or 0x260000 <= address < 0x264000 for address in app.spi.addresses)
     for group, saved_nor in saved.items():
         restarted = Panel(elf, saved_nor)
         restarted.enter()

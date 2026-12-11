@@ -45,6 +45,12 @@ by fagci:
 Third-party components
 ----------------------
 
+The K10 Pro Apps build uses the K10 overlay ABI and a modified SystemInfo
+collector from iittu/TonTo-uvk10pro (289705d), licensed under Apache-2.0.
+The workbench links to the original App artifacts and pins their SHA-256 sums.
+
+  https://github.com/iittu/TonTo-uvk10pro
+
 This product includes CherryUSB by sakumisu, licensed under the
 Apache License, Version 2.0. Its license is included at:
 

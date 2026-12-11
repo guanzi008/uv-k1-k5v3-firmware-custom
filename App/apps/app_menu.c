@@ -22,6 +22,10 @@
 #include "apps/app_menu.h"
 #include "app/app.h"
 #include "app/uart.h"
+#ifdef K10PRO_PORT
+#include "board.h"
+#include "k10_cps.h"
+#endif
 #include "driver/backlight.h"
 #include "driver/st7565.h"
 #include "driver/keyboard.h"
@@ -87,7 +91,12 @@ static KEY_Code_t app_get_key(uint32_t *pressed_at)
         K5VIEWER_ParseInput();
 #endif
 #if defined(ENABLE_UART) || defined(ENABLE_USB)
+#ifdef K10PRO_PORT
+        BOARD_PowerSenseService();
+        K10_CPS_PollUsb();
+#else
         UART_ServiceCommands();
+#endif
         if (APP_SlotRevision() != slot_revision)
             return KEY_INVALID;
 #endif
@@ -223,7 +232,11 @@ static void app_show_error(const app_header_t *header, uint8_t rc)
 
 /* Five visible apps; line 0 holds the separator and line 6 the key hints. */
 #define APP_MENU_ROWS 5u
+#ifdef K10PRO_PORT
+#define APP_MENU_SLOT_COUNT K10_NOR_APP_FONT_SLOT
+#else
 #define APP_MENU_SLOT_COUNT APP_SLOT_COUNT
+#endif
 #define APP_MENU_DIGIT_TIMEOUT 100u  /* 10 ms ticks: one second */
 
 _Static_assert(APP_MENU_SLOT_COUNT <= APP_SLOT_COUNT,

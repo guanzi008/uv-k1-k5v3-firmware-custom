@@ -48,7 +48,7 @@ engineering work item.
 
 ## Safety boundaries
 
-- The default `K10Pro` preset has transmit disabled. `K10ProTx` and
+- The default `K10Pro` and the `K10ProApps` presets have transmit disabled. `K10ProTx` and
   `K10ProAprs` enable the calibrated transmit path for bench verification.
 - K10 channel and public settings writes use a bounded journal and explicit K8/panel operations.
   The legacy F4HWN initializer, generic writer and overlay allocator remain
@@ -237,11 +237,11 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   replay uses the owner’s NOR snapshot and the public K8 table from
   QUANSHENG 1.1.0-68.
 - `ChSave`, `ChName` and `ChDele` update the ordinary channel table
-  through the same writer. A journal at `0xC4000–0xC7FFF` holds a complete
+  through the same writer. A journal at `0x260000–0x263FFF` holds a complete
   replacement image for each affected sector. Backup recovery uses the
   firmware version supporting the corresponding write window. First use requires an
-  identified writable NOR and empty journal sectors. Both available stock
-  snapshots were checked for that empty range.
+  identified writable 4 MiB NOR and empty journal sectors. Pending transactions
+  from the old `0xC4000` journal are replayed once through the new journal.
 - `BcMode`, `BcFreq` and `BcBFO` select the broadcast mode, frequency
   and sideband offset. Choose `FM BK` to use the BK1080 at its 100 kHz
   grid. The FM shortcut and both frontends restore the stock preset
@@ -319,8 +319,9 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
   and the transmit service waits for its release. This preset uses the
   flash budget of the spectrum tool, which is available in the other FT8
   preset. An FT8 digital transmitter is an open feature.
-- `K10ProSat` adds `SatRx`. It reads the v6 `KDP1` profile at
-  `0x0BFF00` with a 10 Hz downlink frequency and two checked TLE lines.
+- `K10ProSat` adds `SatRx`. It reads the `KDP1` profile at `0x266000`
+  with a 10 Hz downlink frequency and two checked TLE lines. A blank profile
+  there falls back to the read-only v6 location at `0x0BFF00`.
   GNSS location and UTC feed SGP4 propagation. The panel shows azimuth,
   elevation and calculated offset. The BK4829 tracks above the horizon
   at 10 Hz resolution with current elements and a fresh fix. Otherwise
@@ -335,6 +336,10 @@ The NMEA parser and Si4732 command implementation reuse project code from
 their MIT notices.
 
 ## Unified verification and remaining work
+
+The separate [`K10ProApps` build and Pages workbench](APP-LAYOUT.md) use the
+TonTo K10 App ABI, the original data tables, and private storage in the upper
+half of the 4 MiB NOR.
 
 ```sh
 python -B ports/k10pro/verify_mainline.py --reference --report /tmp/k10pro-verification.json

@@ -1,0 +1,9 @@
+{
+  "source": "https://github.com/iittu/TonTo-uvk10pro/tree/289705d5e7e95b3c1f45f3c58fa6c980cda7e070",
+  "artifacts": "https://raw.githubusercontent.com/iittu/TonTo-uvk10pro/c29007a78fe5cd70fba72c2b2feaddd31906a6b4/files/",
+  "apps": [
+    {"title": "SystemInfo", "version": "1.3", "sha256": "861f959e6d84b6042e22b71567b02979050f88deff8d4779f28c689b04f78adb"},
+    {"title": "SW Radio", "version": "1.4", "sha256": "5f598f0a24383d88881cbe8d8fe9ffcbf73685691474620db5a20f3361ea48ae"},
+    {"title": "BroadcastFM", "version": "1.2", "sha256": "eeeb4de429faab860fdb04e8d15c105405e73b91c1b1b03494a9e906b9c7ef36"}
+  ]
+}

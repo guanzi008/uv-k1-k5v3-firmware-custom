@@ -211,6 +211,10 @@ enum {
  * resumes on the last one logged. An app started by a hand-off reads the same
  * message again (handoff_read) after a resume. */
 
+#if defined(K10PRO_PORT) || defined(APP_K10)
+struct sysinfo_state;
+#endif
+
 typedef struct app_api {
     /* Fixed four-byte prefix; services remain naturally pointer-aligned. */
     uint8_t   abi_major;            /* == APP_ABI_MAJOR                         */
@@ -531,7 +535,19 @@ typedef struct app_api {
      * persisted: applications keep their own stored position as fallback. */
     bool     (*gps_position)(app_gps_position_t *out);
 
+#if defined(K10PRO_PORT) || defined(APP_K10)
+    bool     (*si_detect)(void);
+    bool     (*si_io)(const uint8_t *cmd, uint8_t n, uint8_t *resp, uint8_t rn, uint16_t cts_ms);
+    bool     (*si_patch)(void);
+    uint16_t (*si_refclk)(void);
+    const uint8_t *ui_english;
+    void     (*ui_text_at)(const char *text, unsigned x, unsigned end, unsigned y, unsigned pitch);
+    void     (*sysinfo_collect)(struct sysinfo_state *, unsigned);
+    const bool *fm_shortcut;
+#endif
 } app_api_t;
+
+#define APP_API_SIZE_K10 424u
 
 /* Serial ports and serial_ctl state bits (API level 3). */
 enum { APP_SERIAL_USB = 0, APP_SERIAL_KPLUG = 1 };
@@ -554,7 +570,12 @@ _Static_assert(offsetof(app_api_t, handoff) == 356u &&
                offsetof(app_api_t, mr) == 396u &&
                offsetof(app_api_t, tx_power) == 400u &&
                offsetof(app_api_t, gps_position) == 404u &&
+#if defined(K10PRO_PORT) || defined(APP_K10)
+               offsetof(app_api_t, ui_english) == APP_API_SIZE_K10 &&
+               offsetof(app_api_t, fm_shortcut) == 436u && sizeof(app_api_t) == 440u,
+#else
                sizeof(app_api_t) == 408u,
+#endif
                "app_api_t is append-only: every edition shares this layout");
 
 /* Wrap-safe modular ordering for deadlines less than half a cycle-counter

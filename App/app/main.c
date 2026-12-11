@@ -488,6 +488,12 @@ static void MAIN_Key_DIGITS(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
                 HideFKeyIcon();
 
+#if defined(K10PRO_PORT) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+                if (Key == KEY_6 && gScanStateDir == SCAN_OFF) {
+                    APP_MenuOpen(UINT8_MAX);
+                    return;
+                }
+#endif
                 processFKeyFunction(Key, true);
             }
         }

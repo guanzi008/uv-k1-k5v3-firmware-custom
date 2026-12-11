@@ -97,7 +97,7 @@ class Transceiver(Receiver):
 
 def tx_fixture(*, vox=False, nor_path=None):
     nor = fixture()
-    nor.extend(b"\xff" * (0xc8000 - len(nor)))
+    nor.extend(b"\xff" * (0x264000 - len(nor)))
     if nor_path:
         original = nor_path.read_bytes()
         nor[0x20000:0x20200] = original[0x20000:0x20200]

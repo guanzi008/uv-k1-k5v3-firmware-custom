@@ -52,6 +52,8 @@ class Resident:
     def read_buffer(self, cpu, _address, _size, _context):
         offset, destination, size = (cpu.reg_read(reg) for reg in REGISTERS[:3])
         data = b"\xff" * size if (offset, size) == self.failed_read else self.nor[offset:offset + size]
+        if offset >= 0x200000 and offset + size <= 0x400000 and len(data) < size:
+            data = data.ljust(size, b"\xff")  # Short fixtures omit the blank private NOR half.
         assert len(data) == size, (hex(offset), size)
         self.reads.append((offset, size))
         cpu.mem_write(destination, bytes(data))

@@ -60,6 +60,10 @@ bool si4732_bfo(int16_t hz);
 enum si4732_error si4732_last_error(void);
 uint8_t si4732_last_status(void);
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+bool si4732_app_io(const uint8_t *cmd, uint8_t count, uint8_t *reply, uint8_t reply_count, uint16_t timeout);
+#endif
+
 /* Single caller only: the command and bit-banged bus state is not reentrant. */
 
 #endif

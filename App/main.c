@@ -28,6 +28,9 @@
 #include "settings.h"
 #ifdef K10PRO_PORT
 #include "k10_memory.h"
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#include "k10_app_storage.h"
+#endif
 #endif
 #include "version.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
@@ -102,6 +105,9 @@ void Main(void)
     BOARD_Init();
 #ifdef K10PRO_PORT
     K10_MEMORY_Recover();
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    K10_APP_Recover();
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT

@@ -6,19 +6,24 @@
 
 #include "driver/py25q16.h"
 #include "k10_bands.h"
+#include "k10_nor_layout.h"
 
 enum {
     CHANNELS = 999,
     RECORD = 64,
     ATTRIBUTES = 0x11000,
-    SECTOR = 4096,
-    PAGE = 256,
-    OWNER = 0xc4000,
-    HEADER = 0xc5000,
-    IMAGE = 0xc6000,
+    SECTOR = K10_NOR_SECTOR,
+    PAGE = K10_NOR_PAGE,
+    OWNER = K10_NOR_JOURNAL_OWNER,
+    HEADER = K10_NOR_JOURNAL_HEADER,
+    IMAGE = K10_NOR_JOURNAL_IMAGE,
+    LEGACY_OWNER = 0xc4000,
+    LEGACY_HEADER = 0xc5000,
+    LEGACY_IMAGE = 0xc6000,
     MAGIC = 0x344b3130,
 };
 static const uint8_t signature[16] = "K10F4-MEMORY-1";
+static const uint8_t zero;
 static const void *picture_owner;
 static uint16_t picture_next;
 
@@ -87,8 +92,7 @@ static bool clear_stage(void)
 
 static bool finish_transaction(void)
 {
-    const uint8_t done = 0;
-    return program(HEADER + offsetof(struct journal, done), &done, 1) && clear_stage();
+    return program(HEADER + offsetof(struct journal, done), &zero, 1) && clear_stage();
 }
 
 static uint32_t crc_sector(uint32_t address)
@@ -122,15 +126,20 @@ static bool write_image(uint32_t address, uint32_t image)
     return true;
 }
 
-static bool recover_owned(void)
+static bool valid_journal(const struct journal *saved)
+{
+    return saved->magic == MAGIC && saved->count >= 1 && saved->count <= 2 &&
+           saved->header_crc == ~crc_update(UINT32_MAX, (const uint8_t *)saved, offsetof(struct journal, header_crc)) &&
+           (saved->count == 1 || saved->sector[0] != saved->sector[1]);
+}
+
+static bool recover_owned(uint32_t images)
 {
     struct journal saved;
     PY25Q16_ReadBuffer(HEADER, &saved, sizeof(saved));
     if (saved.committed != 0 || saved.done == 0)
         return clear_stage();
-    if (saved.magic != MAGIC || saved.count == 0 || saved.count > 2 ||
-        saved.header_crc != ~crc_update(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct journal, header_crc)) ||
-        (saved.count == 2 && saved.sector[0] == saved.sector[1]))
+    if (!valid_journal(&saved))
         return false;
 
     bool complete = true;
@@ -142,42 +151,74 @@ static bool recover_owned(void)
             continue;
         complete = false;
         if ((saved.started != 0 && current != saved.old_crc[i]) ||
-            crc_sector(IMAGE + i * SECTOR) != saved.new_crc[i])
+            crc_sector(images + i * SECTOR) != saved.new_crc[i])
             return false;
     }
     if (complete)
         return finish_transaction();
 
-    const uint8_t zero = 0;
     if (saved.started && !program(HEADER + offsetof(struct journal, started), &zero, 1))
         return false;
     for (unsigned i = 0; i < saved.count; ++i) {
         if (crc_sector(saved.sector[i]) != saved.new_crc[i] &&
-            (!write_image(saved.sector[i], IMAGE + i * SECTOR) ||
+            (!write_image(saved.sector[i], images + i * SECTOR) ||
              crc_sector(saved.sector[i]) != saved.new_crc[i]))
             return false;
     }
     return finish_transaction();
 }
 
-bool K10_MEMORY_Recover(void)
+static bool publish_journal(struct journal *saved, uint32_t images)
 {
-    uint8_t owner[sizeof(signature)];
-    PY25Q16_ReadBuffer(OWNER, owner, sizeof(owner));
-    if (erased(owner, sizeof(owner)))
-        return true;
-    return memcmp(owner, signature, sizeof(owner)) == 0 && PY25Q16_K10DetectWritableNor() && recover_owned();
+    saved->committed = UINT8_MAX;
+    return program(HEADER, (const uint8_t *)saved, offsetof(struct journal, done)) &&
+           program(HEADER + offsetof(struct journal, committed), &zero, 1) && recover_owned(images);
 }
 
-static bool acquire(void)
+static bool read_legacy_journal(struct journal *saved)
 {
     uint8_t owner[sizeof(signature)];
+    PY25Q16_ReadBuffer(LEGACY_OWNER, owner, sizeof(owner));
+    if (memcmp(owner, signature, sizeof(owner)))
+        return false;
+    PY25Q16_ReadBuffer(LEGACY_HEADER, saved, sizeof(*saved));
+    return saved->committed == 0 && saved->done != 0;
+}
+
+static bool recover_storage(bool claim)
+{
+    uint8_t owner[sizeof(signature) + 1u];
+    struct journal legacy;
     PY25Q16_ReadBuffer(OWNER, owner, sizeof(owner));
-    if (!memcmp(owner, signature, sizeof(owner)))
-        return recover_owned();
-    return erased(owner, sizeof(owner)) && blank_sector(OWNER) && blank_sector(HEADER) &&
-           blank_sector(IMAGE) && blank_sector(IMAGE + SECTOR) &&
-           program(OWNER, signature, sizeof(signature));
+    const bool owned = !memcmp(owner, signature, sizeof(signature));
+    const bool migrated = owner[sizeof(signature)] == 0;
+    if (!owned) {
+        if (!erased(owner, sizeof(owner)))
+            return false;
+        if (!claim && !read_legacy_journal(&legacy))
+            return true;
+    }
+    if (!PY25Q16_K10DetectWritableNor())
+        return false;
+    if (owned) {
+        if (!recover_owned(migrated ? IMAGE : LEGACY_IMAGE))
+            return false;
+        if (migrated)
+            return true;
+    } else if (!blank_sector(OWNER) || !blank_sector(HEADER) || !blank_sector(IMAGE) ||
+               !blank_sector(IMAGE + SECTOR) || !program(OWNER, signature, sizeof(signature))) {
+        return false;
+    }
+    /* An upper header before the migration marker references the immutable
+     * legacy images. Publishing it first makes a second power cut recoverable. */
+    if (read_legacy_journal(&legacy) && (!valid_journal(&legacy) || !publish_journal(&legacy, LEGACY_IMAGE)))
+        return false;
+    return program(K10_NOR_JOURNAL_MIGRATED, &zero, 1);
+}
+
+bool K10_MEMORY_Recover(void)
+{
+    return recover_storage(false);
 }
 
 static bool prepare_image(const struct change *change, struct journal *saved, unsigned index)
@@ -210,19 +251,17 @@ static bool prepare_image(const struct change *change, struct journal *saved, un
 
 static bool commit_changes(const struct change *changes, unsigned count)
 {
-    struct journal saved = {.magic = MAGIC, .count = count};
+    struct journal saved = {.magic = MAGIC, .count = count, .started = UINT8_MAX};
     for (unsigned i = 0; i < count; ++i)
         if (!prepare_image(changes + i, &saved, i))
             return false;
     saved.header_crc = ~crc_update(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct journal, header_crc));
-    const uint8_t committed = 0;
-    return program(HEADER, (const uint8_t *)&saved, offsetof(struct journal, committed)) &&
-           program(HEADER + offsetof(struct journal, committed), &committed, 1) && recover_owned();
+    return publish_journal(&saved, IMAGE);
 }
 
 static bool apply(const struct change *changes, unsigned count)
 {
-    return PY25Q16_K10DetectWritableNor() && acquire() && commit_changes(changes, count);
+    return recover_storage(true) && commit_changes(changes, count);
 }
 
 bool K10_MEMORY_PictureValid(const uint8_t *header)
@@ -236,7 +275,7 @@ bool K10_MEMORY_WritePicture(uint32_t address, const uint8_t *data, uint16_t siz
     if (offset >= K10_PICTURE_BYTES || (offset & 127u) || size != (offset < 1024u ? 128u : 8u))
         return false;
     if (!offset) {
-        if (!K10_MEMORY_PictureValid(data) || !PY25Q16_K10DetectWritableNor() || !acquire())
+        if (!K10_MEMORY_PictureValid(data) || !recover_storage(true))
             return false;
         picture_owner = owner;
         picture_next = 0;

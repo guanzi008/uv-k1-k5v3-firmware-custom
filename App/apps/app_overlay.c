@@ -19,6 +19,14 @@
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 
+#ifdef K10PRO_PORT
+#include "k10_cps.h"
+#include "k10_app_storage.h"
+#include "k10_broadcast.h"
+#include "k10_channels.h"
+#include "k10_font.h"
+#include "k10/si4732/si4732.h"
+#endif
 #include <string.h>
 #include <stddef.h>   /* offsetof */
 #include "py32f0xx.h"
@@ -31,7 +39,9 @@
 #endif
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
+#ifndef K10PRO_PORT
 #include "driver/mb_flash.h"
+#endif
 #include "driver/py25q16.h"
 #include "driver/st7565.h"
 #include "driver/system.h"
@@ -90,8 +100,22 @@ _Static_assert(APP_ASSET_MAX <= APP_OVERLAY_MAX,
                "assets are CRC-checked through the overlay buffer");
 _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer),
                "the saved screen is the status line plus the frame buffer");
+#ifdef K10PRO_PORT
+_Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) == K10_NOR_APP_END, "K10 App slot table boundary");
+static uint32_t MB_Crc32Bytes(const uint8_t *data, uint32_t size)
+{
+    uint32_t crc = UINT32_MAX;
+    while (size--) {
+        crc ^= *data++;
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+#else
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
                "overlay app slots overlap the Sonic 4K reserve");
+#endif
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
 /* The app region may grow up to 100 slots; the firmware asset zones follow. */
 #define APP_SLOT_CEILING 100u
@@ -101,7 +125,10 @@ _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
 #endif
 
 enum {
-    APP_AVAILABLE_CAPS = APP_CAP_CFG_PROXY
+    APP_AVAILABLE_CAPS = 0
+#ifndef K10PRO_PORT
+                       | APP_CAP_CFG_PROXY
+#endif
 #ifdef ENABLE_FMRADIO
                        | APP_CAP_FM
 #endif
@@ -110,6 +137,12 @@ enum {
 #endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
                        | APP_CAP_SYSINFO
+#ifdef K10PRO_PORT
+                       | APP_CAP_SYSINFO_COLLECT
+#endif
+#endif
+#ifdef K10PRO_PORT
+                       | APP_CAP_K10_ZH | APP_CAP_UI_LANGUAGE
 #endif
 #ifdef APP_SERIAL
                        | APP_CAP_SERIAL
@@ -191,6 +224,9 @@ static void app_journal_config(void);
 
 static uint8_t app_get_key(void)
 {
+#ifdef K10PRO_PORT
+    BOARD_PowerSenseService();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     /* Overlay apps run synchronously outside APP_Update(). Keep serial key
      * injection alive while an app owns the foreground loop. */
@@ -590,10 +626,12 @@ static void app_beam_draw(const char *status)
  * list names and deferred selection. External-flash writes remain deferred
  * until the overlay code no longer occupies the PY25Q16 sector cache. */
 
+#ifndef K10PRO_PORT
 _Static_assert(APP_MR_COUNT == MR_CHANNELS_MAX &&
                APP_MR_LISTS == MR_CHANNELS_LIST &&
                APP_MR_EVERY == SCAN_LIST_MODE_ALL,
                "overlay memory API must match the resident scan-list layout");
+#endif
 
 static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
 {
@@ -601,7 +639,7 @@ static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
         return APP_MR_INVALID;
 
     const ChannelAttributes_t *const att = MR_GetChannelAttributes(ch);
-    if (att == NULL || att->band > BAND7_470MHz)
+    if (att == NULL || att->band >= BAND_N_ELEM)
         return APP_MR_INVALID;
 
     const uint32_t frequency = SETTINGS_FetchChannelFrequency(ch);
@@ -614,7 +652,11 @@ static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
     }
 
     const uint8_t list = att->scanlist;
+#ifdef K10PRO_PORT
+    return list == SCAN_LIST_MODE_ALL ? APP_MR_EVERY : list <= APP_MR_LISTS ? list : 0;
+#else
     return list <= APP_MR_EVERY ? list : 0;
+#endif
 }
 
 static int app_mr(uint8_t op, uint16_t index, void *out)
@@ -1071,17 +1113,24 @@ void APP_AfCaptureResumeAdc(void)
 /* ---- v2 TX (beacon) ---- */
 static uint8_t app_tx_state(void)
 {
+#ifdef K10PRO_PORT
+    return 1;
+#else
     if (TX_freq_check(gTxVfo->pTX->Frequency) != 0 && gTxVfo->TX_LOCK) return 1; /* TX disable */
     if (gBatteryDisplayLevel == 0) return 2;  /* battery low */
     if (gBatteryDisplayLevel > 6)  return 3;  /* voltage high */
     if (gTxVfo->Modulation != MODULATION_FM) return 1;
     return 0;
+#endif
 }
+#ifndef K10PRO_PORT
 static void     app_tx_tone(uint16_t hz) { BK4819_TransmitTone(false, hz); }
 static void     app_tx_mute(bool on)     { if (on) BK4819_EnterTxMute(); else BK4819_ExitTxMute(); }
 static void     app_tx_end(void)         { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false); RADIO_SetupRegisters(true); }
 static void     app_tx_carrier(bool on)  { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, on); }
+#endif
 static uint32_t app_tx_freq(void)        { return gTxVfo->pTX->Frequency; }
+#ifndef K10PRO_PORT
 /* API level 4: the PA setting of the app's transmissions; the VFO keeps its
  * own power, from which the loader recomputes it when the app returns. */
 static uint8_t app_tx_power(uint8_t level)
@@ -1095,6 +1144,7 @@ static uint8_t app_tx_power(uint8_t level)
     }
     return own;
 }
+#endif
 
 /* API level 4: RAM-only position supplied by the active K5Viewer link. */
 static bool app_gps_position(app_gps_position_t *out)
@@ -1160,13 +1210,12 @@ static void app_fm_commit(void) { app_state.fm_dirty = true; }
 
 /* Internal callers discard the header on failure, so read directly into their
  * aligned object without another 64-byte stack object and copy. */
-static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
+#ifdef K10PRO_PORT
+uint8_t APP_CheckHeader(const app_header_t *h)
+#else
+static uint8_t APP_CheckHeader(const app_header_t *h)
+#endif
 {
-    if (slot >= APP_SLOT_COUNT)
-        return APP_ERR_SLOT;
-
-    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), h, sizeof(*h));
-
     if (h->magic != APP_MAGIC)               return APP_ERR_MAGIC;
     if (h->hdr_version != APP_HDR_VERSION)    return APP_ERR_MAGIC;
     if (h->abi_major != APP_ABI_MAJOR || h->api_min == 0u ||
@@ -1180,6 +1229,14 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
         return APP_ERR_SIZE;
 
     return APP_OK;
+}
+
+static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
+{
+    if (slot >= APP_SLOT_COUNT)
+        return APP_ERR_SLOT;
+    PY25Q16_ReadBuffer(APP_SLOT_BASE(slot), h, sizeof(*h));
+    return APP_CheckHeader(h);
 }
 
 /* Resolve an optional configuration-proxy descriptor from the running app's
@@ -1412,6 +1469,22 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
     PY25Q16_OverlayWriteSector(base);
 }
 
+#ifdef K10PRO_PORT
+static const uint8_t app_ui_english = 0;
+static void app_ui_text(const char *text, unsigned x, unsigned end, unsigned y, unsigned pitch)
+{
+    K10_FONT_DrawText(text, strlen(text), x, end, y, pitch > 1);
+}
+static void app_k10_delay(uint32_t ms)
+{
+    BOARD_PowerSenseService();
+    SYSTEM_DelayMs(ms);
+}
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
+#include "apps/sysinfo/k10_collect.h"
+#endif
+#endif
+
 /* All services are immutable.  Keeping the table in flash avoids rebuilding a
  * roughly quarter-kilobyte automatic object on every launch and removes that
  * object from the launcher's stack frame.  Callbacks must also obey the ABI's
@@ -1435,7 +1508,11 @@ static const app_api_t app_api = {
     .blit_line        = ST7565_BlitLine,
     .blit_status      = ST7565_BlitStatusLine,
     .get_key          = app_get_key,
+#ifdef K10PRO_PORT
+    .delay_ms         = app_k10_delay,
+#else
     .delay_ms         = SYSTEM_DelayMs,
+#endif
     .play_tone        = app_play_tone,
     .led              = app_led,
     .print_normal     = UI_PrintStringSmallNormal,
@@ -1460,11 +1537,13 @@ static const app_api_t app_api = {
     .audio_scope      = UI_DisplayAudioScopeOverlay,
     .status_line      = gStatusLine,
     .tx_state         = app_tx_state,
+#ifndef K10PRO_PORT
     .tx_set_params    = RADIO_SetTxParameters,
     .tx_tone          = app_tx_tone,
     .tx_mute          = app_tx_mute,
     .tx_end           = app_tx_end,
     .tx_carrier       = app_tx_carrier,
+#endif
     .tx_freq          = app_tx_freq,
     .boot_callsign    = app_boot_callsign,
     .print_string     = UI_PrintString,
@@ -1521,7 +1600,9 @@ static const app_api_t app_api = {
      * system information; inside it, an app would call a NULL pointer. */
     .handoff             = app_handoff,
     .handoff_read        = app_handoff_read,
+#ifndef K10PRO_PORT
     .tx_prepare          = RADIO_PrepareTx,
+#endif
 #ifdef APP_SERIAL
     .serial_read         = app_serial_read,
     .serial_write        = app_serial_write,
@@ -1534,7 +1615,19 @@ static const app_api_t app_api = {
     .vfo_stage           = app_vfo_stage,
 #endif
     .mr                  = app_mr,
+#ifndef K10PRO_PORT
     .tx_power            = app_tx_power,
+#else
+    .si_detect           = si4732_init,
+    .si_io               = si4732_app_io,
+    .si_patch            = K10_Broadcast_AppPatch,
+    .si_refclk           = K10_Broadcast_ReferenceClock,
+    .ui_english          = &app_ui_english,
+    .ui_text_at          = app_ui_text,
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
+    .sysinfo_collect     = app_sysinfo_collect,
+#endif
+#endif
     .gps_position        = app_gps_position,
 };
 
@@ -1580,9 +1673,20 @@ static void app_cfg_commit(uint8_t slot, const char *name)
         }
     } else if (!app_state.cfg_proxy) {
         const uint32_t base = APP_SLOT_BASE(slot);
+#ifdef K10PRO_PORT
+        uint8_t *const workspace = PY25Q16_OverlayBuffer();
+        PY25Q16_ReadBuffer(base, workspace, APP_SECTOR_SIZE);
+        if (memcmp(workspace + APP_CFG_OFFSET, app_state.cfg_buf, app_state.cfg_len) ||
+            memcmp(workspace + APP_CFG_OWNER, name, APP_NAME_LEN)) {
+            memcpy(workspace + APP_CFG_OFFSET, app_state.cfg_buf, app_state.cfg_len);
+            memcpy(workspace + APP_CFG_OWNER, name, APP_NAME_LEN);
+            K10_APP_SaveHeader(base, workspace);
+        }
+#else
         PY25Q16_WriteBuffer(base + APP_CFG_OFFSET,
                            app_state.cfg_buf, app_state.cfg_len, false);
         PY25Q16_WriteBuffer(base + APP_CFG_OWNER, name, APP_NAME_LEN, false);
+#endif
     }
     PY25Q16_InvalidateCache();
 }
@@ -1688,6 +1792,10 @@ static uint8_t app_launch(uint8_t slot)
     app_entry_t entry = (app_entry_t)(((uint32_t)ws + h.entry_off) | 1u);
     app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
     entry(&app_api);
+#ifdef K10PRO_PORT
+    si4732_power_down();
+    AUDIO_AudioPathOff();
+#endif
 
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();
@@ -1741,6 +1849,9 @@ bool APP_WaitKeyRelease(void)
     uint8_t stable = 0;
     uint8_t exit_left = 100;   /* polls of EXIT down before it counts as held */
     while (stable < 10u) {
+#ifdef K10PRO_PORT
+        BOARD_PowerSenseService();
+#endif
         const KEY_Code_t key = KEYBOARD_Poll();
         if (!GPIO_IsPttPressed() && key == KEY_INVALID)
             stable++;
@@ -1786,6 +1897,9 @@ uint8_t APP_LaunchOverlay(uint8_t slot)
 
 uint8_t APP_ResumeOverlay(void)
 {
+#ifdef K10PRO_PORT
+    return UINT8_MAX;
+#else
     /* A locked register cannot take the IDLE record any more: its last app
      * would be started again at every power-on. Leave the journal off. */
     if (PY25Q16_SecurityLocked(1))
@@ -1874,6 +1988,7 @@ uint8_t APP_ResumeOverlay(void)
         return 0xFFu;
     app_state.handoff_resume = hand;
     return slot;
+#endif
 }
 
 uint8_t APP_SlotRead(uint8_t slot, uint32_t offset, void *data, uint16_t len)

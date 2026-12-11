@@ -1,0 +1,37 @@
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #182431;
+  background: #f1f4f7;
+  --blue: #165d91;
+  --line: #d9e0e7;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 1rem; padding: .9rem max(1.25rem, calc((100vw - 75rem) / 2)); background: #16324a; color: white; }
+header strong { white-space: nowrap; }
+.layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr); max-width: 75rem; margin: 1.5rem auto; gap: 1rem; padding: 0 1rem; }
+nav { align-self: start; padding: .5rem; display: grid; gap: .4rem; border: 1px solid var(--line); background: white; border-radius: .55rem; }
+nav a, nav button { display: block; padding: .6rem; color: var(--blue); border: none; background: none; text-align: left; text-decoration: none; }
+nav [aria-current] { background: #ddedf8; color: #183e5c; }
+main { background: white; border: 1px solid var(--line); border-radius: .55rem; padding: clamp(1rem, 3vw, 2rem); }
+h1 { margin: 0; font-size: 1.55rem; }
+h2 { font-size: 1.05rem; margin-top: .4rem; }
+button, .button { color: white; background: var(--blue); border: 1px solid transparent; border-radius: .35rem; padding: .5rem .8rem; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #db6500; outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+.columns section { border: 1px solid var(--line); border-radius: .4rem; padding: .8rem; }
+.list { display: grid; gap: .45rem; }
+.row { padding: .45rem 0; display: flex; align-items: center; gap: .65rem; border-bottom: 1px solid var(--line); }
+.row button { margin-left: auto; background: white; color: #7e2d27; border-color: var(--line); }
+.file { display: grid; gap: .35rem; margin: .85rem 0; }
+.file input { width: 100%; }
+.muted { color: #4b6174; }
+progress { width: 100%; margin-top: 1rem; }
+#status:empty { display: none; }
+@media (max-width: 46rem) {
+  .layout, .columns { grid-template-columns: minmax(0, 1fr); }
+  nav { display: flex; flex-wrap: wrap; }
+}

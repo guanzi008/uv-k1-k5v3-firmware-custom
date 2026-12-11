@@ -316,6 +316,26 @@ bool si4732_fm_rssi(uint8_t *dbuv)
     return true;
 }
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+bool si4732_app_io(const uint8_t *cmd, uint8_t count, uint8_t *reply, uint8_t reply_count, uint16_t timeout)
+{
+    if (!cmd || !count || count > 8 || (reply_count && !reply) || reply_count > 16 || !timeout)
+        return false;
+    if (cmd[0] == 0x11)
+        return count == 1 && !reply_count && si4732_power_down();
+    if (cmd[0] == 0x01) {
+        if (count != 3 || cmd[2] != 0x05 || reply_count)
+            return false;
+        if (cmd[1] == 0x10)
+            return si4732_init();
+        if (cmd[1] != 0x11 && cmd[1] != 0x31)
+            return false;
+        return (part_confirmed || si4732_init()) && si4732_start_am(cmd[1] == 0x31);
+    }
+    return powered_up && send_command(cmd, count) && (!reply_count || read_response(reply, reply_count));
+}
+#endif
+
 enum si4732_error si4732_last_error(void)
 {
     return last_error;

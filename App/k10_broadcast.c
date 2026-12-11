@@ -6,6 +6,9 @@
 
 #include "app/chFrScanner.h"
 #include "audio.h"
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#include "board.h"
+#endif
 #include "driver/bk4819.h"
 #include "driver/py25q16.h"
 #include "functions.h"
@@ -116,7 +119,10 @@ static bool power_down(void)
     return si4732_power_down();
 }
 
-static uint16_t reference_clock(void)
+#ifndef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+static
+#endif
+uint16_t K10_Broadcast_ReferenceClock(void)
 {
     uint8_t bytes[2];
     PY25Q16_ReadBuffer(0x20162u, bytes, sizeof(bytes));
@@ -223,7 +229,7 @@ static bool start_tuner(void)
         return false;
     }
     if (selected == K10_BC_FM) {
-        if (!si4732_fm_setup(reference_clock())) {
+        if (!si4732_fm_setup(K10_Broadcast_ReferenceClock())) {
             failure("调频配置失败");
             return false;
         }
@@ -236,7 +242,7 @@ static bool start_tuner(void)
         stage = CHECKING;
         return true;
     }
-    if (!si4732_start_am(false) || !si4732_am_setup(false, reference_clock())) {
+    if (!si4732_start_am(false) || !si4732_am_setup(false, K10_Broadcast_ReferenceClock())) {
         failure("调幅配置失败");
         return false;
     }
@@ -365,6 +371,36 @@ static void update_crc(const uint8_t *bytes, unsigned count)
     }
 }
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+bool K10_Broadcast_AppPatch(void)
+{
+    uint8_t block[128];
+    const uint32_t saved_crc = crc;
+    crc = UINT32_MAX;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        crc = UINT32_MAX;
+        for (unsigned position = 0; position < PATCH_SIZE; position += sizeof(block)) {
+            BOARD_PowerSenseService();
+            const unsigned bytes = MIN(sizeof(block), PATCH_SIZE - position);
+            PY25Q16_ReadBuffer(PATCH_BASE + position, block, bytes);
+            update_crc(block, bytes);
+            if (pass)
+                for (unsigned offset = 0; offset < bytes; offset += 8u)
+                    if (si4732_patch_line(block + offset) != SI4732_OK) {
+                        crc = saved_crc;
+                        return false;
+                    }
+        }
+        if (~crc != PATCH_CRC) {
+            crc = saved_crc;
+            return false;
+        }
+    }
+    crc = saved_crc;
+    return true;
+}
+#endif
+
 bool K10_Broadcast_Poll(void)
 {
     if (stage != CHECKING && stage != LOADING)
@@ -405,7 +441,7 @@ bool K10_Broadcast_Poll(void)
         position = 0;
         crc = UINT32_MAX;
         stage = LOADING;
-    } else if (stage == LOADING && si4732_am_setup(true, reference_clock())) {
+    } else if (stage == LOADING && si4732_am_setup(true, K10_Broadcast_ReferenceClock())) {
         tune(frequency);
     } else {
         failure("边带配置失败");

@@ -212,6 +212,15 @@
             }
         },
         {
+            "name": "K10ProApps",
+            "inherits": "K10Pro",
+            "cacheVariables": {
+                "ENABLE_FEAT_F4HWN_OVERLAY_APPS": true,
+                "ENABLE_FEAT_F4HWN_OVERLAY_INFO": true,
+                "EDITION_STRING": "K10 Pro Apps"
+            }
+        },
+        {
             "name": "K10ProTx",
             "inherits": "K10Pro",
             "cacheVariables": {
@@ -270,6 +279,10 @@
         {
             "name": "K10Pro",
             "configurePreset": "K10Pro"
+        },
+        {
+            "name": "K10ProApps",
+            "configurePreset": "K10ProApps"
         },
         {
             "name": "K10ProTx",
