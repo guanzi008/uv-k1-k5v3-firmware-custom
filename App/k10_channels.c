@@ -360,18 +360,18 @@ uint32_t K10_CHANNEL_OffsetFrequency(uint32_t frequency, uint32_t offset, unsign
     return frequency;
 }
 
+static uint32_t record_address(uint16_t channel, unsigned side)
+{
+    if (IS_FREQ_CHANNEL(channel))
+        return VFO_BASE + (2u * (channel - FREQ_CHANNEL_FIRST) + side) * RECORD_BYTES;
+    return channel * RECORD_BYTES;
+}
+
 bool K10_CHANNEL_ReadRecord(uint16_t channel, unsigned side, uint8_t *raw)
 {
     if (side >= 2 || read_band(channel) >= BAND_N_ELEM)
         return false;
-
-    uint32_t slot = channel;
-    uint32_t base = 0;
-    if (IS_FREQ_CHANNEL(channel)) {
-        slot = 2u * (channel - FREQ_CHANNEL_FIRST) + side;
-        base = VFO_BASE;
-    }
-    PY25Q16_ReadBuffer(base + slot * RECORD_BYTES, raw, RECORD_BYTES);
+    PY25Q16_ReadBuffer(record_address(channel, side), raw, RECORD_BYTES);
     return decode_frequency(raw) != 0;
 }
 
@@ -459,6 +459,14 @@ bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo)
         return false;
     MR_InvalidateChannelAttributesCache();
     return true;
+}
+
+bool K10_CHANNEL_SaveAprsRx(uint16_t channel, unsigned side, bool enabled)
+{
+    uint8_t record[RECORD_BYTES];
+    return K10_CHANNEL_ReadRecord(channel, side, record) &&
+           (record[0x3d] == (uint8_t)enabled ||
+            (K10_CPS_AccessAllowed() && K10_MEMORY_WriteAprsRx(record_address(channel, side) + 0x3du, enabled)));
 }
 
 bool K10_CHANNEL_Rename(uint16_t channel, const char *name)

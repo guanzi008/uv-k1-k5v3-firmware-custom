@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "k10_bluetooth.h"
 
+#include <string.h>
+
 #include "driver/bk4819.h"
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_dma.h"
@@ -12,6 +14,17 @@ enum { RING = 200 };
 static struct k10_cps_stream cps;
 static volatile uint8_t incoming[RING];
 static uint16_t tail, sent;
+#ifdef K10PRO_APRS_NOTIFICATIONS
+static uint8_t aprs_packet[K10_CPS_APRS_REPORT_BYTES], aprs_length;
+
+void K10_Bluetooth_ReportAprs(const uint8_t *packet, unsigned length)
+{
+    if (cps.bluetooth != K10_BT_LINKED)
+        return;
+    aprs_length = length > sizeof(aprs_packet) ? sizeof(aprs_packet) : length;
+    memcpy(aprs_packet, packet, aprs_length);
+}
+#endif
 static bool clock_was_on;
 static uint32_t brr, cr1, cr2, cr3, ccr, cpar, cmar, cndtr, remap;
 static uint32_t pins_before[5];
@@ -32,6 +45,9 @@ static void start_dma(void)
     DMA1_Channel6->CNDTR = RING;
     DMA1_Channel6->CCR = DMA_CCR_EN | DMA_CCR_CIRC | DMA_CCR_MINC;
     tail = sent = 0;
+#ifdef K10PRO_APRS_NOTIFICATIONS
+    aprs_length = 0;
+#endif
 }
 
 bool K10_Bluetooth_Start(void)
@@ -170,5 +186,15 @@ bool K10_Bluetooth_Poll(void)
         K10_CPS_Receive(&cps, incoming[tail]);
         tail = (tail + 1u) % RING;
     }
+#ifdef K10PRO_APRS_NOTIFICATIONS
+    /* Phone requests keep priority. A live report must not replace an
+     * incoming partial frame or a pending response. */
+    if (cps.bluetooth != K10_BT_LINKED) {
+        aprs_length = 0;
+    } else if (aprs_length && !cps.received && !cps.reply_length) {
+        K10_CPS_ReportAprs(&cps, aprs_packet, aprs_length);
+        aprs_length = 0;
+    }
+#endif
     return cps.bluetooth != previous || cps.reply_length;
 }

@@ -272,6 +272,35 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
     return 12u + count;
 }
 
+static void wrap_reply(struct k10_cps_stream *stream, unsigned size, bool whitened)
+{
+    uint8_t *const frame = stream->frame;
+    uint8_t *const body = frame + 4;
+    put16(frame + 2, size);
+    put16(body + size, stream->bluetooth == K10_BT_OFF ? UINT16_MAX : checksum(body, size));
+    if (whitened)
+        xor_frame(body, size + 2u);
+    body[size + 2] = 0xdc;
+    body[size + 3] = 0xba;
+    stream->reply_length = size + 8u;
+}
+
+#ifdef K10PRO_APRS_NOTIFICATIONS
+void K10_CPS_ReportAprs(struct k10_cps_stream *stream, const uint8_t *packet, unsigned length)
+{
+    enum { PAYLOAD = 4 + K10_CPS_APRS_REPORT_BYTES };
+    uint8_t *const body = stream->frame + 4;
+    put16(stream->frame, 0xcdab);
+    put16(body, 0x02e1);
+    put16(body + 2, PAYLOAD);
+    put16(body + 4, length);
+    put16(body + 6, 0);
+    memcpy(body + 8, packet, length);
+    memset(body + 8 + length, 0, K10_CPS_APRS_REPORT_BYTES - length);
+    wrap_reply(stream, PAYLOAD + 4, false);
+}
+#endif
+
 void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte)
 {
     if (stream->reply_length)
@@ -312,13 +341,7 @@ void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte)
     if (!size)
         return;
     stream->whitened = whitened;
-    put16(frame + 2, size);
-    put16(body + size, stream->bluetooth == K10_BT_OFF ? UINT16_MAX : checksum(body, size));
-    if (whitened)
-        xor_frame(body, size + 2u);
-    body[size + 2] = 0xdc;
-    body[size + 3] = 0xba;
-    stream->reply_length = size + 8u;
+    wrap_reply(stream, size, whitened);
 }
 
 #ifdef ENABLE_USB

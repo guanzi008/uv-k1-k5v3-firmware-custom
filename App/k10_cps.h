@@ -30,6 +30,10 @@ struct k10_cps_stream {
 
 void K10_CPS_Reset(struct k10_cps_stream *stream, enum K10_BT_State bluetooth);
 void K10_CPS_Receive(struct k10_cps_stream *stream, uint8_t byte);
+#ifdef K10PRO_APRS_NOTIFICATIONS
+enum { K10_CPS_APRS_REPORT_BYTES = 128 };
+void K10_CPS_ReportAprs(struct k10_cps_stream *stream, const uint8_t *packet, unsigned length);
+#endif
 bool K10_CPS_AccessAllowed(void);
 bool K10_CPS_TakeMemoryChanges(void);
 uint8_t K10_CPS_TakeConfigChanges(void);

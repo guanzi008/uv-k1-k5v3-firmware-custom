@@ -1539,7 +1539,11 @@ void APP_Update(void)
     } else if (K10_CW_Poll()) {
         gUpdateDisplay = true;
     }
-    const bool aprs_menu = gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_K10_APRS;
+    const bool aprs_menu = gScreenToDisplay == DISPLAY_MENU &&
+#ifdef K10PRO_APRS_HISTORY
+                           gIsInSubMenu &&
+#endif
+                           UI_MENU_GetCurrentMenuId() == MENU_K10_APRS;
     if (K10_APRS_Poll(aprs_menu))
         gUpdateDisplay = true;
 #ifdef K10PRO_APRS_REPLY

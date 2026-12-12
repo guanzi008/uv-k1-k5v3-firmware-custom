@@ -700,6 +700,13 @@ void MENU_AcceptSetting(void)
             K10_APRS_SetMonitor(gSubMenuSelection != 0);
             break;
         case MENU_K10_APRS_CH:
+#ifdef K10PRO_APRS_HISTORY
+            if (!K10_CHANNEL_SaveAprsRx(gTxVfo->CHANNEL_SAVE, gEeprom.TX_VFO, gSubMenuSelection != 0)) {
+                gSubMenuSelection = (gTxVfo->StockSignaling & K10_SIGNAL_APRS) != 0;
+                gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+                break;
+            }
+#endif
             if (gSubMenuSelection)
                 gTxVfo->StockSignaling |= K10_SIGNAL_APRS;
             else
@@ -1265,15 +1272,23 @@ static void MENU_ClampSelection(int8_t Direction)
 {
     int32_t Min;
     int32_t Max;
+    const uint8_t menu = UI_MENU_GetCurrentMenuId();
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_S_LIST)
+    if (menu == MENU_S_LIST)
     {
         gSubMenuSelection = RADIO_GetAdjacentScanList(gSubMenuSelection, Direction);
         return;
     }
 
-    if (!MENU_GetLimits(UI_MENU_GetCurrentMenuId(), &Min, &Max))
+    if (!MENU_GetLimits(menu, &Min, &Max))
     {
+#ifdef K10PRO_APRS_HISTORY
+        if ((unsigned)(menu - MENU_K10_APRS_REPORTS) <= 2u) {
+            const int32_t age = gSubMenuSelection - Direction;
+            gSubMenuSelection = age < Min ? Min : age > Max ? Max : age;
+            return;
+        }
+#endif
         int32_t Selection = gSubMenuSelection;
         if (Selection < Min) Selection = Min;
         else
@@ -2209,6 +2224,12 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 
         gAskForConfirmation = 0;
         gIsInSubMenu        = true;
+#ifdef K10PRO_APRS_HISTORY
+        if (m == MENU_K10_APRS) {
+            gSubMenuSelection = 1;
+            K10_APRS_SetMonitor(true);
+        }
+#endif
 #ifdef K10PRO_TX
         if (m == MENU_K10_APRS_SEND)
             K10_APRS_EditorOpen();

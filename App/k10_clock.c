@@ -53,20 +53,29 @@ static bool clock_ready(void)
     return state == CLOCK_READY;
 }
 
-bool K10_ClockText(char text[9])
+bool K10_ClockRead(uint32_t *seconds)
 {
-    if (!visible)
+    if (!clock_ready())
         return false;
-    if (!clock_ready()) {
-        memcpy(text, "--:--:--", 9);
-        return true;
-    }
     uint32_t high, low;
     do {
         high = RTC->CNTH & 0xffffu;
         low = RTC->CNTL & 0xffffu;
     } while (high != (RTC->CNTH & 0xffffu));
-    const uint32_t local = ((high << 16) | low) + (gEeprom.K10_TIME_ZONE - 23u) * 1800u;
+    *seconds = (high << 16) | low;
+    return true;
+}
+
+bool K10_ClockText(char text[9])
+{
+    if (!visible)
+        return false;
+    uint32_t seconds;
+    if (!K10_ClockRead(&seconds)) {
+        memcpy(text, "--:--:--", 9);
+        return true;
+    }
+    const uint32_t local = seconds + (gEeprom.K10_TIME_ZONE - 23u) * 1800u;
     sprintf(text, "%02u:%02u:%02u", local / 3600u % 24u, local / 60u % 60u, local % 60u);
     return true;
 }

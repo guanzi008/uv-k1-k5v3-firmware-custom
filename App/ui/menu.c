@@ -1261,9 +1261,15 @@ void UI_DisplayMenu(void)
             }
             struct gnss_fix fix;
             if (K10_GNSS_Fix(&fix)) {
+#ifdef K10_GNSS_FIXED
+                const bool south = fix.latitude_e7 < 0, west = fix.longitude_e7 < 0;
+                const unsigned lat = ((south ? -fix.latitude_e7 : fix.latitude_e7) + 50u) / 100u;
+                const unsigned lon = ((west ? -fix.longitude_e7 : fix.longitude_e7) + 50u) / 100u;
+#else
                 const bool south = fix.latitude_deg < 0, west = fix.longitude_deg < 0;
                 const unsigned lat = (unsigned)((south ? -fix.latitude_deg : fix.latitude_deg) * 100000.0 + 0.5);
                 const unsigned lon = (unsigned)((west ? -fix.longitude_deg : fix.longitude_deg) * 100000.0 + 0.5);
+#endif
                 sprintf(String, "%c %u.%05u", south ? 'S' : 'N', lat / 100000u, lat % 100000u);
                 UI_PrintStringSmallNormal(String, menu_item_x1, menu_item_x2, 2);
                 sprintf(String, "%c %u.%05u", west ? 'W' : 'E', lon / 100000u, lon % 100000u);

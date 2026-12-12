@@ -65,6 +65,7 @@ class ReplyRadio(Beacon):
         self.set_value("gScreenToDisplay", 1)
         if monitor:
             self.menu(1, "收报文")
+            self.set_value("gIsInSubMenu", 1)
         else:
             self.menu(1, "后台包")
             self.set_value("gScreenToDisplay", 0)

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "driver/py25q16.h"
+#include "k10_clock.h"
 #include "k10_gnss.h"
 #include "k10_memory.h"
 
@@ -89,9 +90,18 @@ unsigned aprs_history_queue(enum aprs_history ring, const char *station, unsigne
     record->ring = ring;
     uint8_t *page = record->page;
     memset(page, 0, PAGE);
-    struct gnss_fix fix;
-    const uint32_t timestamp = K10_GNSS_Fix(&fix) && fix.utc_s >= 0 && fix.utc_s <= UINT32_MAX
-                               ? (uint32_t)fix.utc_s : 0;
+    uint32_t timestamp = 0;
+    if (!K10_ClockRead(&timestamp)) {
+        struct gnss_fix fix;
+        if (K10_GNSS_Fix(&fix)) {
+#ifdef K10_GNSS_FIXED
+            timestamp = fix.utc_seconds;
+#else
+            if (fix.utc_s >= 0 && fix.utc_s <= UINT32_MAX)
+                timestamp = (uint32_t)fix.utc_s;
+#endif
+        }
+    }
     memcpy(page + 4, &timestamp, sizeof(timestamp));
     for (unsigned i = 0; i < 9 && station[i]; ++i)
         page[8 + i] = station[i];

@@ -271,7 +271,7 @@ and a PTT press or keypad input ends a reply. [Stock decode response](https://gi
 - `AprsRx` displays the last valid AX.25 UI frame from the FM receiver.
   `PktRx` enables background reception for the current channel when
   carrier is present. APRS uses the stock frame-type filter and shares
-  the PB1 capture path with the CW decoder. `K10Pro`, `K10ProTx` and `K10ProAprs`
+  the PB1 capture path with the CW decoder. `K10Pro`, `K10ProTx`, `K10ProAprs` and `K10ProAppsTx`
   display the original NOR records under `ApHist`, `ApIn` and `ApOut`.
   Reports and messages addressed to the configured station are saved
   after the carrier closes. Blank slots publish their sequence after

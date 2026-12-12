@@ -25,6 +25,7 @@ unsigned K10_CHANNEL_PowerLevel(uint8_t setting);
 uint8_t K10_CHANNEL_PowerSetting(unsigned level);
 #endif
 bool K10_CHANNEL_SaveInfo(uint16_t channel, const VFO_Info_t *vfo);
+bool K10_CHANNEL_SaveAprsRx(uint16_t channel, unsigned side, bool enabled);
 bool K10_CHANNEL_Rename(uint16_t channel, const char *name);
 bool K10_CHANNEL_Delete(uint16_t channel);
 void K10_CHANNEL_InvalidateAttributes(void);

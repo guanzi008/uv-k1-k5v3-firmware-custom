@@ -6,11 +6,21 @@
 
 #define GNSS_FIX_MAX_AGE_MS 3000u
 
+#if defined(K10PRO_PORT) && !defined(K10PRO_FT8) && !defined(K10PRO_DOPPLER)
+#define K10_GNSS_FIXED
+#endif
+
 struct gnss_fix {
+#ifdef K10_GNSS_FIXED
+    int32_t latitude_e7, longitude_e7, altitude_e4;
+    uint32_t utc_seconds;
+    uint16_t utc_milliseconds;
+#else
     double latitude_deg;
     double longitude_deg;
     double altitude_m; /* 匹配到 GGA 时有效，椭球高为海拔加大地水准面差距，单位米。 */
     double utc_s;      /* UTC，单位为自 Unix 纪元起的秒。 */
+#endif
     bool has_altitude;
     bool has_speed, has_course;
     uint16_t speed_knots, course_deg;  /* RMC 的对地航速和真航向，保留原厂整数精度。 */
@@ -18,7 +28,11 @@ struct gnss_fix {
 
 struct gnss_receiver {
     struct gnss_fix fix;
+#ifdef K10_GNSS_FIXED
+    int32_t gga_altitude_e4;
+#else
     double gga_altitude_m;
+#endif
     uint32_t fix_ms;
     uint32_t gga_ms;
     uint32_t rmc_second_of_day;

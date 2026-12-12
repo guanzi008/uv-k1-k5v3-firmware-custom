@@ -350,6 +350,16 @@ bool K10_MEMORY_WriteConfig(uint32_t address, const uint8_t *data, uint16_t size
     return apply(&change, 1);
 }
 
+bool K10_MEMORY_WriteAprsRx(uint32_t address, bool enabled)
+{
+    const uint8_t value = enabled;
+    if (address % RECORD != 0x3du ||
+        (address >= CHANNELS * RECORD && address - 0x10000u >= 14u * RECORD))
+        return false;
+    const struct change change = {address, &value, 1};
+    return apply(&change, 1);
+}
+
 bool K10_MEMORY_WriteAprsPage(uint32_t address, const uint8_t page[256])
 {
     if ((address % PAGE) || !K10_MEMORY_AprsSector(address) || (page[3] & 0x80) ||

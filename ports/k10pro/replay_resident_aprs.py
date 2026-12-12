@@ -3,14 +3,17 @@
 """Exercise the resident APRS receiver through the ADC and the panel."""
 
 import argparse
+import hashlib
 import math
 from pathlib import Path
 import random
 import struct
+import sys
 
 from unicorn import UC_HOOK_MEM_WRITE
 
-from replay_resident_cps import USB, body as cps_body, frame as cps_frame, hello, model_nor_writes
+from replay_resident_bluetooth import Bluetooth
+from replay_resident_cps import USB, body as cps_body, frame as cps_frame, hello, model_nor_writes, read
 from replay_resident_cw import BLOCK, Decoder
 from replay_resident_gnss import GPS
 from replay_resident_rx import CLOSE, GPIOC, IDR, OPEN
@@ -94,7 +97,12 @@ def verify_rx(elf):
     for baud, noise in ((1200, 0), (1194, 28), (1206, 50)):
         app = Decoder(elf)
         model_nor_writes(app)
-        app.menu(1, "收报文")
+        has_history = "aprs_history_read" in app.symbols
+        app.menu(0 if has_history else 1, "收报文")
+        if has_history:
+            app.call("MENU_ProcessKeys", 10, 1, 0)
+            app.call("MENU_ProcessKeys", 10, 0, 0)
+            assert app.value("gIsInSubMenu") and app.call("K10_APRS_Monitor")
         app.call("APP_Update")
         assert app.call("K10_APRS_Capturing")
         assert app.frequency == 14552500 and app.read32(0x40012438) == 9
@@ -104,13 +112,23 @@ def verify_rx(elf):
         feed(app, afsk(payload, baud, noise))
         assert read_packet(app) == (b"N0CALL-7", b">APRS TEST", 7)
         assert "N0CALL-7" in app.visible_text()
-        app.menu(0, "收报文")
+        if has_history:
+            app.call("MENU_ProcessKeys", 13, 1, 0)
+            app.call("APP_Update")
+        else:
+            app.menu(0, "收报文")
+        assert not app.call("K10_APRS_Monitor")
         app.restored()
 
     app = Decoder(elf)
     model_nor_writes(app)
     app.nor[0x1e007] = 1
+    original = bytes(app.nor[:0x200000])
     app.menu(1, "后台包")
+    if has_history:
+        assert app.nor[0x3d] == 1
+        assert bytes(app.nor[:0x200000]) == original[:0x3d] + b"\1" + original[0x3e:]
+        app.call("RADIO_ConfigureChannel", 0, 2)
     app.set_value("gScreenToDisplay", 0)
     app.event(OPEN)
     assert app.call("K10_APRS_Capturing")
@@ -131,11 +149,104 @@ def verify_rx(elf):
     app.event(CLOSE)
     app.restored()
     print("Resident APRS RX: three audio rates, noise, CRC, type filter, panel and carrier/PTT recovery passed")
+    if has_history:
+        # VFO B, 136 MHz band. The opposite side and calibration stay untouched.
+        vfo, flag = 0x10140, 0x1017d
+        app.nor[vfo:vfo + 64] = app.nor[:64]
+        app.nor[0x11000 + 1001] = 2
+        before = bytes(app.nor[:0x200000])
+        assert app.call("K10_CHANNEL_SaveAprsRx", 1001, 1, 0, limit=5_000_000)
+        assert bytes(app.nor[:0x200000]) == before[:flag] + b"\0" + before[flag + 1:]
+        assert app.call("K10_CHANNEL_SaveAprsRx", 1001, 1, 1, limit=5_000_000)
+        assert bytes(app.nor[:0x200000]) == before
+    if "K10_Bluetooth_ReportAprs" in app.symbols:
+        verify_bluetooth_rx(elf)
 
 
-def history_page(sequence, payload, station=b"N0CALL-7", kind=7):
+def verify_stock_rx(elf, stock_path, research):
+    sys.path.insert(0, str(research / "v7/tools"))
+    from compare_stock import STOCK_HASH
+    from fwtool import unpack_firmware
+    from replay_aprs import sample_nor
+    from replay_aprs_history import OriginalHistory, framed
+
+    raw = unpack_firmware(stock_path.read_bytes()).raw
+    assert hashlib.sha256(raw).hexdigest() == STOCK_HASH
+    header = bytes.fromhex("82a0a88aa6a866848ea88aa6a87903f0")
+    prefixes = (b"!", b"=", b"/", b"@", b"'", b"`", b";", b")", b"!!", b"#", b"*", b"_",
+                b"$W", b"$G", b"$B", b">", b"?", b"T", b"~")
+    messages = (b":AA1ABC-12:hello", b":AA1ABC-12:hello{1234", b":AA1ABC-12:ack1",
+                b":AA1ABC-12:rej4", b":AA1ABC-12:ACK4", b":UNKNOWN  :hello", b":ALL      :hello")
+    fixtures = tuple(prefix + b"4512.00N/12015.00E>" for prefix in prefixes) + messages
+    count = 0
+    for mask in (255, 0, 0x55, 0xaa):
+        for info in fixtures:
+            packet = framed(header + info)
+            stock = OriginalHistory(raw, sample_nor(b""))
+            stock.uc.mem_write(0x200029b8 + 23, bytes([mask]))
+            stock.uc.mem_write(0x40002818, struct.pack("<II", 0x6b04, 0x3063))
+            stock.receive(packet)
+
+            app = Decoder(elf)
+            model_nor_writes(app)
+            app.nor[0x1e007], app.nor[0x1e00e] = mask, 12
+            app.nor[0x1e028:0x1e02e] = b"AA1ABC"
+            app.write32(0x4002105c, 0x8103)
+            app.write32(0x40002818, 0x6b04)
+            app.write32(0x4000281c, 0x3063)
+            app.menu(1, "后台包")
+            app.set_value("gScreenToDisplay", 0)
+            app.event(OPEN)
+            assert app.call("K10_APRS_Capturing")
+            feed(app, afsk(packet))
+            app.event(CLOSE)
+            app.call("APP_Update", limit=5_000_000)
+
+            end = 24 + len(packet) - 2
+            candidate = [(slot, bytes(app.nor[slot:slot + end])) for slot in (REPORTS, INBOX, OUTBOX)
+                         if app.nor[slot] != 255]
+            expected = [(slot, page[:end]) for slot, page in stock.pages]
+            assert candidate == expected, (mask, info)
+            count += 1
+    print(f"Stock 8.01.49 APRS RX: {count} filter and history cases matched slot, time, sender, kind and RF payload")
+
+
+def verify_bluetooth_rx(elf):
+    class BluetoothDecoder(Bluetooth, Decoder):
+        pass
+
+    app = BluetoothDecoder(elf)
+    model_nor_writes(app)
+    app.nor[0x1e007] = 0  # Stock still reports these packets to a linked phone.
+    app.menu(1, "蓝牙")
+    app.packets(cps_frame(hello(phone=True), whiten=False))
+    assert app.take(64)[4:12] == b"8.01.49\0"
+    app.bt_wire.clear()
+    app.menu(1, "收报文")
+    app.set_value("gIsInSubMenu", 1)
+    app.call("APP_Update")
+    assert app.call("K10_APRS_Capturing")
+    packet = frame(b">FILTERED ON RADIO")
+    request = cps_frame(read(0, 4), whiten=False)
+    app.packets(request[:7])
+    feed(app, afsk(packet))
+    assert not app.bt_wire and read_packet(app) is None
+    app.packets(request[7:])
+    assert app.take(24)[12:] == app.nor[:4]
+    assert app.take(144) == struct.pack("<HHH2x", 0x02e1, 132, len(packet) - 2) + packet[:-2].ljust(128, b"\0")
+    # An RF frame with bad FCS must never become a live report either.
+    feed(app, afsk(packet[:-1] + bytes((packet[-1] ^ 1,))))
+    app.bt_wire.clear()
+    app.write32(0x40004800, 1 << 6)
+    app.call("APP_Update")
+    app.call("APP_Update")
+    assert not app.bt_wire
+    print("Resident APRS RX Bluetooth: stock 0x02E1, RF FCS, local filtering and CPS response priority passed")
+
+
+def history_page(sequence, payload, station=b"N0CALL-7", kind=7, timestamp=0):
     assert len(payload) <= 233
-    header = struct.pack("<II12sB3s", sequence, 0, station, kind, b"\xff" * 3)
+    header = struct.pack("<II12sB3s", sequence, timestamp, station, kind, b"\xff" * 3)
     return header + payload[:-2].ljust(232, b"\0")
 
 
@@ -157,6 +268,10 @@ def verify_history(elf):
     app.nor[0x1e028:0x1e02e] = b"K1XYZ\0"
     app.nor[0x1e00e] = 7
     app.nor[0x1e007] = (1 << 7) | (1 << 2)
+    now = 0x6b043063
+    app.write32(0x4002105c, 0x8103)
+    app.write32(0x40002818, now >> 16)
+    app.write32(0x4000281c, now & 0xffff)
     for slot in range(64):
         address = REPORTS + slot * 256
         record = history_page(0x7fffffc0 + slot, frame((">Report %02d" % slot).encode()))
@@ -166,6 +281,7 @@ def verify_history(elf):
     assert read_history(app, 0, 64) is None
 
     app.menu(1, "后台包")
+    mutations.clear()
     app.set_value("gScreenToDisplay", 0)
     app.event(OPEN)
     for info in (b":K1XYZ-6  :OTHER SSID", b":K1XYZ-7  :ack7", b">NEW", b":K1XYZ-7  :HELLO{7"):
@@ -178,7 +294,7 @@ def verify_history(elf):
     assert struct.unpack_from("<I", app.nor, REPORTS)[0] == 0
     assert read_history(app, 1) == (b"N0CALL-7", b":K1XYZ-7  :HELLO{7", 2)
     assert read_history(app, 1, 1) is None
-    assert app.nor[INBOX:INBOX + 256] == history_page(0, frame(b":K1XYZ-7  :HELLO{7"), kind=2)
+    assert app.nor[INBOX:INBOX + 256] == history_page(0, frame(b":K1XYZ-7  :HELLO{7"), kind=2, timestamp=now)
     assert not any(OUTBOX <= address < 0x2e000 for address in mutations)
     app.set_value("gScreenToDisplay", 1)
     app.menu(0, "收件箱")
@@ -457,10 +573,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--tx", action="store_true")
+    parser.add_argument("--stock", type=Path, help="compare RX history with this Chinese 8.01.49 CPS image")
+    parser.add_argument("--research", type=Path, help="archive containing the stock instruction replay tools")
     args = parser.parse_args()
+    if bool(args.stock) != bool(args.research) or (args.tx and args.stock):
+        parser.error("--stock and --research are used together in receive mode")
     if args.tx:
         verify_tx(args.elf)
         verify_message(args.elf)
     else:
         verify_rx(args.elf)
         verify_history(args.elf)
+        if args.stock:
+            verify_stock_rx(args.elf, args.stock, args.research)

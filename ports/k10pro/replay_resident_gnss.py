@@ -70,6 +70,9 @@ class GPS(Receiver):
     def fix(self):
         if not self.call("K10_GNSS_Fix", FIX):
             return None
+        if any(name.startswith("fixed_field") for name in self.symbols):
+            lat, lon, altitude, seconds, milliseconds = struct.unpack("<iiiIH", self.cpu.mem_read(FIX, 18))
+            return lat / 1e7, lon / 1e7, altitude / 1e4, seconds + milliseconds / 1000
         return struct.unpack("<dddd", self.cpu.mem_read(FIX, 32))
 
     def visible_text(self, display="UI_DisplayMenu"):

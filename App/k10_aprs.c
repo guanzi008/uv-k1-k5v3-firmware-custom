@@ -10,6 +10,9 @@
 #include "driver/py25q16.h"
 #include "functions.h"
 #include "k10_audio.h"
+#ifdef K10PRO_APRS_NOTIFICATIONS
+#include "k10_bluetooth.h"
+#endif
 #include "k10_broadcast.h"
 #include "k10_channels.h"
 #include "k10_cw.h"
@@ -72,7 +75,11 @@ const char *K10_APRS_Status(void)
 static bool is_receipt(const uint8_t *text, unsigned length)
 {
     return length >= 4 && aprs_message_number(text + 3, length - 3) &&
-           (!memcmp(text, "ack", 3) || !memcmp(text, "rej", 3));
+           (!memcmp(text, "ack", 3)
+#ifdef K10PRO_APRS_REPLY
+            || !memcmp(text, "rej", 3)
+#endif
+           );
 }
 
 static void queue_history(const struct aprs_packet *packet, unsigned length)
@@ -185,6 +192,12 @@ bool K10_APRS_Poll(bool in_menu)
     struct aprs_packet packet;
     for (int i = 0; i < count; ++i) {
         const unsigned length = aprs_receive_sample(&decoder, samples[i], &packet);
+#ifdef K10PRO_APRS_NOTIFICATIONS
+        /* Stock 8.01.49 forwards the valid frame before applying the
+         * on-radio category filter, with the FCS already removed. */
+        if (length)
+            K10_Bluetooth_ReportAprs(decoder.frame, length - 2u);
+#endif
         if (length && packet.kind < 8 &&
             (filter & (1u << packet.kind))) {
             last = packet;
