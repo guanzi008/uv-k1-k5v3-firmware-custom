@@ -2,6 +2,8 @@
 #ifndef K10_NOR_LAYOUT_H
 #define K10_NOR_LAYOUT_H
 
+#include <stdint.h>
+
 /* Byte offsets on the 4 MiB NOR. Each END is exclusive. */
 enum {
     K10_NOR_ORIGINAL_END = 0x200000u,
@@ -30,6 +32,8 @@ enum {
 
 #define K10_NOR_APP_SIGNATURE "K10F4-APPS-1"
 #define K10_NOR_JOURNAL_SIGNATURE "K10F4-MEMORY-1"
+
+uint32_t K10_NOR_CrcUpdate(uint32_t crc, const uint8_t *data, unsigned count);
 
 _Static_assert(K10_NOR_APP_DIRECTORY == K10_NOR_ORIGINAL_END &&
                K10_NOR_APP_STAGE + K10_NOR_APP_SLOT_SIZE == K10_NOR_APP_BASE &&

@@ -714,18 +714,6 @@ static bool k10_marker_matches(uint32_t address, const uint8_t signature[16])
     return memcmp(stored, signature, sizeof(stored)) == 0;
 }
 
-static bool k10_blank_region(uint32_t address, uint32_t size)
-{
-    /* Startup runs before any app uses this DMA buffer as its workspace. */
-    for (uint32_t offset = 0; offset < size; offset += SECTOR_SIZE) {
-        PY25Q16_ReadBuffer(address + offset, SectorCache, sizeof(SectorCache));
-        for (unsigned i = 0; i < sizeof(SectorCache); ++i)
-            if (SectorCache[i] != UINT8_MAX)
-                return false;
-    }
-    return true;
-}
-
 void PY25Q16_K10InitializePrivate(void (*show_progress)(void))
 {
     static const uint8_t ready[16] = "K10F4-UPPER-1";
@@ -752,9 +740,9 @@ void PY25Q16_K10InitializePrivate(void (*show_progress)(void))
              * next to a retained journal require 4 KiB erases. */
             const bool block = !(address % K10_ERASE_BLOCK);
             const uint32_t length = block ? K10_ERASE_BLOCK : SECTOR_SIZE;
-            if (!k10_blank_region(address, length) &&
+            if (!PY25Q16_K10Blank(address, length) &&
                 (!k10_modify(block ? 0xd8 : 0x20, address, NULL, 0) ||
-                 !k10_blank_region(address, length)))
+                 !PY25Q16_K10Blank(address, length)))
                 return;
             address += length;
         }

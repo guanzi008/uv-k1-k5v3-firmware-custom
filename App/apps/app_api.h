@@ -501,9 +501,9 @@ typedef struct app_api {
      * main screen, where it then goes. The VFO is saved as a keypad entry
      * saves it. One staging per run, shared with beam_save: false when one is
      * already pending or the frequency is out of the radio's range. Only the
-     * frequency is checked: the other fields are taken as they are, as with
-     * beam_save, so start from beam_get and change what is needed. NULL on a
-     * build without the BEAM bridge. */
+     * frequency is checked on legacy builds, as with beam_save. On K10 Pro,
+     * fields are checked against the resident radio and the active VFO changes
+     * in RAM. Start from beam_get and change what is needed. */
     bool     (*vfo_stage)(const app_beam_channel_t *ch);
 
     /* ---- API level 4: memory channels and scan lists ----

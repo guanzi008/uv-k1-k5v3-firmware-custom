@@ -5,6 +5,7 @@
 import argparse
 from pathlib import Path
 import struct
+from zlib import crc32
 
 from unicorn import UC_HOOK_CODE
 
@@ -152,13 +153,10 @@ def install(app, index, image):
     assert transmit(app, 0x0786, slot) == (0, b"")
 
 
-def launch(elf, nor, count):
+def panel_for(elf, nor, read_key, *, programmed=None):
     # Execute the actual Thumb code and UI. Model the display transfers,
     # crystal waits, the Si4732 replies and keyboard release.
-    snapshot = bytearray(nor)
-    snapshot[0x1301c] = snapshot[0x13027] = 0
-    original = bytes(snapshot[:ORIGINAL_END])
-    panel = Receiver(elf, snapshot)
+    panel = Receiver(elf, nor)
     panel.cpu.mem_map(0x40000000, 0x30000)
     panel.cpu.mem_map(0xe000e000, 0x1000)
     panel.cpu.mem_map(0x1fff3000, 0x1000)
@@ -167,12 +165,19 @@ def launch(elf, nor, count):
                  "BK1080_Init0", "BK1080_Mute", "BK1080_SetFrequency"):
         if name in panel.symbols:
             panel.ignore(name)
-    model_nor_writes(panel)
-    keys = iter(())
-    panel.ignore("KEYBOARD_GetKey", lambda: next(keys, 19))
+    writes = model_nor_writes(panel, programmed=programmed)
+    panel.ignore("KEYBOARD_GetKey", read_key)
     panel.ignore("si4732_app_io", lambda: 1)
     panel.ignore("si4732_power_down", lambda: 1)
+    return panel, writes
 
+
+def launch(elf, nor, count):
+    snapshot = bytearray(nor)
+    snapshot[0x1301c] = snapshot[0x13027] = 0
+    original = bytes(snapshot[:ORIGINAL_END])
+    keys = iter(())
+    panel, _ = panel_for(elf, snapshot, lambda: next(keys, 19))
     launches = []
     panel.cpu.hook_add(UC_HOOK_CODE, lambda *_: launches.append(1), begin=0x20000280, end=0x20000280)
     for slot in range(count):
@@ -180,6 +185,71 @@ def launch(elf, nor, count):
         assert panel.call("APP_LaunchOverlay", slot, limit=25_000_000) == 0
     assert len(launches) == count
     assert snapshot[:ORIGINAL_END] == original
+
+
+def verify_interfaces(elf, nor, cwmem, editor, vfo_test):
+    nor[0x13008], nor[0x1900a] = 1, 0  # Permit live VFO operation.
+    nor[0x1301c] = nor[0x13027] = 0
+    original = bytes(nor[:ORIGINAL_END])
+    app, _ = connect(elf, nor)
+    assert app.call("APP_GetCapabilities") & 0x420 == 0x420
+    app.feed(frame(WORKBENCH_HELLO, whiten=False))
+    assert struct.unpack_from("<I", body(app.reply(), whiten=False), 22)[0] & 0x420 == 0x420
+    for index, package in enumerate((cwmem, editor, vfo_test)):
+        install(app, index, image_for(package))
+    editor_script = (11, 19, 10, 19, 2, 19, 10, 19, 13, 19)  # Message 9 → edit → A → save → exit.
+    before = bytes(nor)
+    pending = []
+    keys = iter(editor_script)
+    panel, writes = panel_for(elf, nor, lambda: next(keys, 19),
+                             programmed=lambda address: pending.append(bytearray(nor)) if address == COMMIT_MARKER else None)
+    assert panel.call("APP_LaunchOverlay", 1, limit=25_000_000) == 0
+    assert nor[:ORIGINAL_END] == original
+    assert nor[SLOT_BASE + SLOT_SIZE:] == before[SLOT_BASE + SLOT_SIZE:]
+    assert all(ORIGINAL_END <= address < SLOT_BASE + SLOT_SIZE for address in writes)
+    message = SLOT_BASE + 256 + 14 + 2 * 32
+    end = before.index(b"\0", message, message + 32)
+    assert nor[message:end + 1] == before[message:end] + b"A"
+    assets, expected_crc = struct.unpack_from("<HH", nor, SLOT_BASE + 60)
+    assert crc32(nor[SLOT_BASE + 256:SLOT_BASE + 256 + assets]) & 0xffff == expected_crc
+    saved, = pending
+    assert saved[SLOT_BASE:SLOT_BASE + SLOT_SIZE] == before[SLOT_BASE:SLOT_BASE + SLOT_SIZE]
+    recovery, _ = connect(elf, saved)
+    assert recovery.call("K10_APP_Recover", limit=5_000_000) == 1
+    assert saved == nor
+
+    for fault in ("missing", "duplicate", "bad assets"):
+        image = bytearray(before)
+        if fault == "missing":
+            image[SLOT_BASE:SLOT_BASE + SLOT_SIZE] = b"\xff" * SLOT_SIZE
+        elif fault == "duplicate":
+            image[SLOT_BASE + 3 * SLOT_SIZE:SLOT_BASE + 4 * SLOT_SIZE] = image[SLOT_BASE:SLOT_BASE + SLOT_SIZE]
+        else:
+            image[SLOT_BASE + 256 + 109] ^= 1
+        unchanged = bytes(image)
+        keys = iter(editor_script * 2)
+        failed, writes = panel_for(elf, image, lambda: next(keys, 19))
+        assert failed.call("APP_LaunchOverlay", 1, limit=25_000_000) == 0
+        assert not writes and image == unchanged
+    print("K10 App API: CW Mem Edit changed only its target asset, recovered a committed update and refused invalid targets")
+
+    for memory_only, key, rx, tx in (
+        (False, 4, 14550000, 14550000),  # One staged VFO survives the second request.
+        (False, 8, 14560000, 14500000),
+        (True, 4, None, None),
+        (False, 5, None, None),  # Reject 3 MHz.
+    ):
+        image = bytearray(nor)
+        image[0x1900a] = memory_only
+        unchanged = bytes(image)
+        keys = iter((key, 19, 13, 19))
+        panel, writes = panel_for(elf, image, lambda: next(keys, 19))
+        assert panel.call("APP_LaunchOverlay", 2, limit=25_000_000) == 0
+        assert bool(panel.value("gAppVfoExit")) == (rx is not None)
+        if rx is not None:
+            assert panel.call("app_rx_freq") == rx and panel.call("app_tx_freq") == tx
+        assert not writes and image == unchanged
+    print("K10 App API: VFO Test applied FM and split to the live VFO, respected memory-only and rejected out-of-range input")
 
 
 def verify(elf, nor, packages):
@@ -262,8 +332,11 @@ if __name__ == "__main__":
     parser.add_argument("elf", type=Path)
     parser.add_argument("nor", type=Path)
     parser.add_argument("apps", nargs="+", type=Path)
+    parser.add_argument("--api-apps", nargs=3, type=Path, metavar=("CW_MEM", "CW_MEM_EDIT", "VFO_TEST"))
     args = parser.parse_args()
     snapshot = bytearray(args.nor.read_bytes())
     verify_faults(args.elf, snapshot)
     verify_first_boot(args.elf, snapshot)
+    if args.api_apps:
+        verify_interfaces(args.elf, bytearray(snapshot), *args.api_apps)
     verify(args.elf, snapshot, args.apps)

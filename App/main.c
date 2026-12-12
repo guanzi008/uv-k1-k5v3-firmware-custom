@@ -191,7 +191,7 @@ void Main(void)
 
     BOOT_Mode_t  BootMode = BOOT_GetMode();
 
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) && !defined(K10PRO_PORT)
     /* Settle a run cut by switching the radio off inside an app now, before a
      * boot mode or the multiboot selector: its config is committed, and the
      * app starts again at the end of the boot, unless a key or PTT is held
@@ -396,7 +396,7 @@ void Main(void)
         }
     #endif
 
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS) && !defined(K10PRO_PORT)
     // Back into the overlay app the radio was switched off in. Not on a new
     // firmware whose assets are not written yet: UV Studio, which writes them
     // right after the flash, waits for the main loop to answer it, and the

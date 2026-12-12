@@ -3,6 +3,7 @@
 #include "k10_config_layout.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 #include "k10_app_storage.h"
+#include "apps/app_overlay.h"
 #endif
 #ifdef K10PRO_TX
 #include "k10_aprs_tx.h"
@@ -78,13 +79,7 @@ static void xor_frame(uint8_t *data, unsigned count)
 
 bool K10_CPS_AccessAllowed(void)
 {
-    uint8_t flags[16];
-    PY25Q16_ReadBuffer(0x18000u, flags, sizeof(flags));
-    for (unsigned i = 0; i < sizeof(flags); ++i)
-        if (flags[i] != UINT8_MAX)
-            return false;
-    PY25Q16_ReadBuffer(0x17000u, flags, 4u);
-    return le32(flags) == UINT32_MAX;
+    return PY25Q16_K10Blank(0x18000u, 16) && PY25Q16_K10Blank(0x17000u, 4);
 }
 
 static enum K10_ConfigGroup config_group(uint32_t address, unsigned count, bool phone)
@@ -220,6 +215,9 @@ static unsigned handle(struct k10_cps_stream *stream, uint8_t *body, unsigned si
             memcpy(body + 4, "K10F4", 5);
             body[20] = 1;
             body[21] = !stream->connected;
+            const uint32_t capabilities = APP_GetCapabilities();
+            put16(body + 22, capabilities);
+            put16(body + 24, capabilities >> 16);
         } else
 #endif
         if (phone) {

@@ -228,8 +228,9 @@
                 "K10PRO_APRS_HISTORY": false,
                 "ENABLE_SPECTRUM": false,
                 "ENABLE_FEAT_F4HWN_SLEEP": false,
+                "ENABLE_FEAT_F4HWN_RESUME_STATE": false,
                 "EDITION_STRING": "K10 Apps TX",
-                "VERSION_STRING_2": "v1.0.3"
+                "VERSION_STRING_2": "v1.0.4"
             }
         },
         {

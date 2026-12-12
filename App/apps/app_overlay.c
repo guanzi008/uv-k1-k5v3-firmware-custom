@@ -104,13 +104,7 @@ _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer)
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) == K10_NOR_APP_END, "K10 App slot table boundary");
 static uint32_t MB_Crc32Bytes(const uint8_t *data, uint32_t size)
 {
-    uint32_t crc = UINT32_MAX;
-    while (size--) {
-        crc ^= *data++;
-        for (unsigned bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
-    }
-    return ~crc;
+    return ~K10_NOR_CrcUpdate(UINT32_MAX, data, size);
 }
 #else
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
@@ -126,9 +120,7 @@ _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
 
 enum {
     APP_AVAILABLE_CAPS = 0
-#ifndef K10PRO_PORT
                        | APP_CAP_CFG_PROXY
-#endif
 #ifdef ENABLE_FMRADIO
                        | APP_CAP_FM
 #endif
@@ -142,12 +134,19 @@ enum {
 #endif
 #endif
 #ifdef K10PRO_PORT
-                       | APP_CAP_K10_ZH | APP_CAP_UI_LANGUAGE
+                       | APP_CAP_K10_ZH | APP_CAP_UI_LANGUAGE | APP_CAP_K10_VFO
 #endif
 #ifdef APP_SERIAL
                        | APP_CAP_SERIAL
 #endif
 };
+
+#ifdef K10PRO_PORT
+uint32_t APP_GetCapabilities(void)
+{
+    return APP_AVAILABLE_CAPS;
+}
+#endif
 
 /* Keep the small zero-initialized state together so callbacks can address it
  * from one base. The nonzero RNG seed stays separate to keep this in .bss. */
@@ -155,18 +154,14 @@ enum {
 
 static struct {
     uint16_t asset_size;
-#ifndef K10PRO_PORT
     uint16_t cfg_target_offset;
     uint32_t cfg_target_magic;
-#endif
     uint16_t pending_channel;
     uint8_t run_slot;
     uint8_t cfg_len;       /* staged length; 0 = nothing to commit */
-#ifndef K10PRO_PORT
     uint8_t cfg_target_slot;
     uint8_t cfg_proxy_len;
     bool cfg_proxy;
-#endif
     bool allow_screen_saver;
     bool screen_saver_wake;
 #ifdef ENABLE_FMRADIO
@@ -203,11 +198,7 @@ static struct {
     uint32_t journal_tick; /* when the last config was logged */
 #endif
     uint8_t handoff_resume; /* slot + 1 whose next launch gets the message back */
-#ifdef K10PRO_PORT
-    uint8_t cfg_buf[APP_CONFIG_LOCAL_MAX];
-#else
     uint8_t cfg_buf[APP_CONFIG_PROXY_MAX];
-#endif
     /* The sender then the message: one block for the resume journal. */
     uint8_t handoff_from;
     uint8_t handoff_buf[APP_HANDOFF_MAX];
@@ -448,7 +439,6 @@ static void app_play_tone(uint16_t tone, uint16_t ms)
  * code only tunes the fixed channel and translates the stable ABI channel
  * structure, the parts which depend on VFO_Info_t. */
 static VFO_Info_t app_beam_vfo;
-static app_beam_channel_t app_beam_pending;
 
 static void app_beam_prepare(void)
 {
@@ -463,6 +453,10 @@ static void app_beam_prepare(void)
     gCurrentVfo = &app_beam_vfo;
     RADIO_SetupRegisters(true);
 }
+#endif
+
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_BEAM) || defined(K10PRO_PORT)
+static app_beam_channel_t app_beam_pending;
 
 /* Wire<->VFO fields that are a plain one-byte copy in BOTH directions.  Fields
  * that differ in width (frequency, offset, band) or are enum-typed on the VFO
@@ -507,6 +501,7 @@ _Static_assert(sizeof(VFO_Info_t) <= 256u && sizeof(app_beam_channel_t) <= 256u,
                "app_beam_byte_map offsets must fit in uint8_t");
 
 /* Copy every mapped byte field in one direction (to_vfo = save, else export). */
+__attribute__((noinline, noclone))
 static void app_beam_copy_bytes(app_beam_channel_t *wire, VFO_Info_t *vfo, bool to_vfo)
 {
     for (unsigned i = 0; i < sizeof(app_beam_byte_map) / sizeof(app_beam_byte_map[0]); i++) {
@@ -539,6 +534,7 @@ static void app_beam_get(app_beam_channel_t *out)
         memcpy(out->name, vfo->Name, sizeof(out->name));
 }
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
 static uint16_t app_beam_save(const app_beam_channel_t *in)
 {
     if (in == NULL)
@@ -563,6 +559,7 @@ static uint16_t app_beam_save(const app_beam_channel_t *in)
     app_state.pending_kind = 1u;
     return channel;
 }
+#endif
 
 /* vfo_stage: the same staging as beam_save, aimed at the current VFO (its
  * frequency channel) instead of the first free memory. */
@@ -572,8 +569,18 @@ static bool app_vfo_stage(const app_beam_channel_t *in)
         return false;
     if (RX_freq_check(in->rx_frequency))       /* the radio's RX range, as the keypad */
         return false;
+    const unsigned band = FREQUENCY_GetBand(in->rx_frequency);
+#ifdef K10PRO_PORT
+    uint8_t memory_only;
+    PY25Q16_ReadBuffer(0x1900au, &memory_only, 1);
+    if (!gEeprom.VFO_OPEN || memory_only == 1 || !K10_CHANNEL_BandEnabled(band) ||
+        in->modulation > MODULATION_CW || in->channel_bandwidth > BANDWIDTH_NARROW ||
+        in->tx_offset_direction > TX_OFFSET_FREQUENCY_DIRECTION_SUB ||
+        in->tx_offset_frequency > 99999999u)
+        return false;
+#endif
     memcpy(&app_beam_pending, in, sizeof(app_beam_pending));
-    app_state.pending_channel = FREQ_CHANNEL_FIRST + FREQUENCY_GetBand(in->rx_frequency);
+    app_state.pending_channel = FREQ_CHANNEL_FIRST + band;
     app_state.pending_kind = 1u;
     gAppVfoExit = true;
     return true;
@@ -588,40 +595,60 @@ static void app_beam_commit(void)
     app_state.pending_kind = 0u;
 
     const uint16_t channel = app_state.pending_channel;
+    const unsigned side = gEeprom.TX_VFO;
 
     /* The overlay has returned, so the temporary radio VFO is now free to
        become the channel-save staging object. */
-    RADIO_InitInfo(&app_beam_vfo, channel, app_beam_pending.rx_frequency);
-    app_beam_copy_bytes(&app_beam_pending, &app_beam_vfo, true);
-    app_beam_vfo.TX_OFFSET_FREQUENCY     = app_beam_pending.tx_offset_frequency;
-    app_beam_vfo.freq_config_RX.CodeType = app_beam_pending.rx_codetype;
-    app_beam_vfo.freq_config_TX.CodeType = app_beam_pending.tx_codetype;
-    app_beam_vfo.Modulation              = app_beam_pending.modulation;
-    app_beam_vfo.FrequencyReverse        = app_beam_pending.frequency_reverse;
-    app_beam_vfo.DTMF_PTT_ID_TX_MODE     = app_beam_pending.dtmf_ptt_id_mode;
-    app_beam_vfo.STEP_SETTING = app_beam_pending.step_setting < STEP_N_ELEM
-                              ? app_beam_pending.step_setting : STEP_12_5kHz;
-    app_beam_vfo.StepFrequency = gStepFrequencyTable[app_beam_vfo.STEP_SETTING];
-    memcpy(app_beam_vfo.Name, app_beam_pending.name, sizeof(app_beam_vfo.Name));
-    app_beam_vfo.Name[sizeof(app_beam_vfo.Name) - 1u] = '\0';
+#ifdef K10PRO_PORT
+    VFO_Info_t *const vfo = &gEeprom.VfoInfo[side];
+#else
+    VFO_Info_t *const vfo = &app_beam_vfo;
+#endif
+    RADIO_InitInfo(vfo, channel, app_beam_pending.rx_frequency);
+    app_beam_copy_bytes(&app_beam_pending, vfo, true);
+    vfo->TX_OFFSET_FREQUENCY     = app_beam_pending.tx_offset_frequency;
+    vfo->freq_config_RX.CodeType = app_beam_pending.rx_codetype;
+    vfo->freq_config_TX.CodeType = app_beam_pending.tx_codetype;
+    vfo->Modulation              = app_beam_pending.modulation;
+    vfo->FrequencyReverse        = app_beam_pending.frequency_reverse;
+    vfo->DTMF_PTT_ID_TX_MODE      = app_beam_pending.dtmf_ptt_id_mode;
+    vfo->STEP_SETTING = app_beam_pending.step_setting < STEP_N_ELEM
+                       ? app_beam_pending.step_setting : STEP_12_5kHz;
+    memcpy(vfo->Name, app_beam_pending.name, sizeof(vfo->Name));
+    vfo->Name[sizeof(vfo->Name) - 1u] = '\0';
 
-    SETTINGS_SaveChannel(channel, gEeprom.TX_VFO, &app_beam_vfo, 3);
+#ifdef K10PRO_PORT
+    /* Tune the active VFO as with the keypad. Leave its factory NOR record
+     * and the opposite side untouched. The resident TX path still checks RF. */
+    gEeprom.ScreenChannel[side] = gEeprom.FreqChannel[side] = channel;
+    if (vfo->Band == BAND2_108MHz)
+        vfo->TX_OFFSET_FREQUENCY_DIRECTION = TX_OFFSET_FREQUENCY_DIRECTION_OFF;
+    RADIO_ValidateAndSetCode(&vfo->freq_config_RX, app_beam_pending.rx_code);
+    RADIO_ValidateAndSetCode(&vfo->freq_config_TX, app_beam_pending.tx_code);
+    RADIO_ConfigureChannel(side, VFO_CONFIGURE);
+    RADIO_SelectVfos();
+#else
+    vfo->StepFrequency = gStepFrequencyTable[vfo->STEP_SETTING];
+    SETTINGS_SaveChannel(channel, side, vfo, 3);
     if (IS_MR_CHANNEL(channel)) {
 #ifndef ENABLE_KEEP_MEM_NAME
-        SETTINGS_SaveChannelName(channel, app_beam_vfo.Name);
+        SETTINGS_SaveChannelName(channel, vfo->Name);
 #endif
-        gEeprom.MrChannel[gEeprom.TX_VFO] = channel;
+        gEeprom.MrChannel[side] = channel;
     } else {                              /* vfo_stage: the VFO, as a keypad entry */
-        gEeprom.FreqChannel[gEeprom.TX_VFO] = channel;
+        gEeprom.FreqChannel[side] = channel;
         SETTINGS_SaveVfoIndices();
     }
-    gEeprom.ScreenChannel[gEeprom.TX_VFO] = channel;
-    RADIO_ConfigureChannel(gEeprom.TX_VFO, VFO_CONFIGURE_RELOAD);
+    gEeprom.ScreenChannel[side] = channel;
+    RADIO_ConfigureChannel(side, VFO_CONFIGURE_RELOAD);
     RADIO_SelectVfos();
     RADIO_SetupRegisters(true);
     PY25Q16_InvalidateCache();
+#endif
 }
+#endif
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
 static void app_beam_draw(const char *status)
 {
     UI_DisplayStatus();
@@ -654,9 +681,11 @@ static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
     if (!IS_MR_CHANNEL(ch))
         return APP_MR_INVALID;
 
+#ifndef K10PRO_PORT
     const ChannelAttributes_t *const att = MR_GetChannelAttributes(ch);
     if (att == NULL || att->band >= BAND_N_ELEM)
         return APP_MR_INVALID;
+#endif
 
     const uint32_t frequency = SETTINGS_FetchChannelFrequency(ch);
     if (frequency == 0u || frequency == UINT32_MAX)
@@ -667,10 +696,11 @@ static int app_mr_read(uint16_t ch, app_mr_channel_t *out)
         SETTINGS_FetchChannelName(out->name, ch);
     }
 
-    const uint8_t list = att->scanlist;
 #ifdef K10PRO_PORT
+    const uint8_t list = K10_CHANNEL_ReadScanSelector(ch);
     return list == SCAN_LIST_MODE_ALL ? APP_MR_EVERY : list <= APP_MR_LISTS ? list : 0;
 #else
+    const uint8_t list = att->scanlist;
     return list <= APP_MR_EVERY ? list : 0;
 #endif
 }
@@ -761,47 +791,41 @@ static uint32_t app_rx_freq(void)      { return gRxVfo->pRX->Frequency; }
 
 static void app_cfg_load(uint8_t *buf, uint8_t len)
 {
-#ifndef K10PRO_PORT
     if (app_state.cfg_proxy) {
-        const uint8_t requested = len;
         if (app_state.cfg_target_slot < APP_SLOT_COUNT &&
-            len <= app_state.cfg_proxy_len) {
+            len <= app_state.cfg_proxy_len)
             PY25Q16_ReadBuffer(APP_SLOT_BASE(app_state.cfg_target_slot) +
                                APP_ASSET_OFFSET + app_state.cfg_target_offset,
                                buf, len);
-        } else {
-            memset(buf, 0xFF, requested);
+        else {
+            memset(buf, 0xFF, len);
+            return;
         }
-        return;
+    } else {
+        if (len > APP_CONFIG_LOCAL_MAX) len = APP_CONFIG_LOCAL_MAX;
+        const uint32_t base = APP_SLOT_BASE(app_state.run_slot);
+        char name[APP_NAME_LEN], owner[APP_NAME_LEN];
+        PY25Q16_ReadBuffer(base + offsetof(app_header_t, name), name, sizeof(name));
+        PY25Q16_ReadBuffer(base + APP_CFG_OWNER, owner, sizeof(owner));
+        if ((uint8_t)owner[0] == 0xFFu || !memcmp(owner, name, sizeof(name)))
+            PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, buf, len);
+        else
+            memset(buf, 0xFF, len);
     }
-#endif
 
-    if (len > APP_CONFIG_LOCAL_MAX) len = APP_CONFIG_LOCAL_MAX;
-    const uint32_t base = APP_SLOT_BASE(app_state.run_slot);
-    char name[APP_NAME_LEN], owner[APP_NAME_LEN];
-    PY25Q16_ReadBuffer(base + offsetof(app_header_t, name), name, sizeof(name));
-    PY25Q16_ReadBuffer(base + APP_CFG_OWNER, owner, sizeof(owner));
-    /* This app's config, or an untagged one saved before the tag existed.
-     * Another app's reads as erased flash, i.e. the app's defaults. */
-    if ((uint8_t)owner[0] == 0xFFu || !memcmp(owner, name, sizeof(name)))
-        PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, buf, len);
-    else
-        memset(buf, 0xFF, len);
+    memcpy(buf, app_state.cfg_buf, MIN(len, app_state.cfg_len));
 }
 static void app_cfg_save(const uint8_t *buf, uint8_t len)
 {
-#ifndef K10PRO_PORT
     if (app_state.cfg_proxy) {
         uint32_t magic;
         if (app_state.cfg_target_slot >= APP_SLOT_COUNT ||
-            len != app_state.cfg_proxy_len || len < sizeof(magic))
+            len != app_state.cfg_proxy_len)
             return;
         memcpy(&magic, buf, sizeof(magic));
         if (magic != app_state.cfg_target_magic)
             return;
-    } else
-#endif
-    if (len > APP_CONFIG_LOCAL_MAX) {
+    } else if (len > APP_CONFIG_LOCAL_MAX) {
         len = APP_CONFIG_LOCAL_MAX;
     }
     if (len == app_state.cfg_len && !memcmp(app_state.cfg_buf, buf, len))
@@ -1271,14 +1295,10 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
 /* Resolve an optional configuration-proxy descriptor from the running app's
  * asset prefix.  The descriptor is declarative: resident code knows nothing
  * about APRS or any other editor/target pair. */
-#ifndef K10PRO_PORT
 static void app_config_proxy_resolve(void)
 {
     app_state.cfg_proxy        = false;
     app_state.cfg_target_slot  = 0xFFu;
-    app_state.cfg_proxy_len    = 0u;
-    app_state.cfg_target_offset = 0u;
-    app_state.cfg_target_magic = 0u;
 
     if (app_state.asset_size < sizeof(app_config_proxy_t))
         return;
@@ -1292,13 +1312,16 @@ static void app_config_proxy_resolve(void)
     /* Once the marker matches, never fall back to the editor's ordinary
      * config area: an invalid or missing target must remain a read-only error. */
     app_state.cfg_proxy = true;
-    if (proxy.reserved != 0u || proxy.target_len == 0u ||
+    if (proxy.reserved != 0u || proxy.target_len < sizeof(proxy.target_magic) ||
         proxy.target_len > APP_CONFIG_PROXY_MAX)
         return;
 
     for (uint8_t slot = 0; slot < APP_SLOT_COUNT; slot++) {
         app_header_t target;
         if (slot == app_state.run_slot ||
+#ifdef K10PRO_PORT
+            slot == K10_NOR_APP_FONT_SLOT ||
+#endif
             app_read_validated_header(slot, &target) != APP_OK ||
             memcmp(target.name, proxy.target_name, APP_NAME_LEN) != 0 ||
             proxy.target_offset > target.asset_size ||
@@ -1311,14 +1334,16 @@ static void app_config_proxy_resolve(void)
         if (magic != proxy.target_magic)
             continue;
 
+        if (app_state.cfg_target_slot != 0xFFu) {
+            app_state.cfg_target_slot = 0xFFu;
+            return;   /* The descriptor must identify exactly one target. */
+        }
         app_state.cfg_target_slot   = slot;
         app_state.cfg_target_offset = proxy.target_offset;
         app_state.cfg_target_magic  = proxy.target_magic;
         app_state.cfg_proxy_len     = proxy.target_len;
-        return;
     }
 }
-#endif
 
 /* ---- hand-off (API level 3) ----
  * handoff() only resolves the target and stages the message; the launch happens
@@ -1595,9 +1620,11 @@ static const app_api_t app_api = {
     .beam_prepare     = app_beam_prepare,
     /* APP_CAP_BEAM2: beam_leave, beam_send, beam_rx and beam_rx_poll stay
      * NULL, the app drives the FSK modem through bk_read/bk_write. */
-    .beam_get         = app_beam_get,
     .beam_save        = app_beam_save,
     .beam_draw        = app_beam_draw,
+#endif
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_BEAM) || defined(K10PRO_PORT)
+    .beam_get         = app_beam_get,
 #endif
     .ticks_ms         = app_ticks_ms,
     .rand32           = app_rand32,
@@ -1642,7 +1669,7 @@ static const app_api_t app_api = {
     .blit_page           = ST7565_BlitScreen,
     .lcd_feed            = ST7565_Feed,
     .viewer_update       = app_viewer_update,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_BEAM) || defined(K10PRO_PORT)
     .vfo_stage           = app_vfo_stage,
 #endif
     .mr                  = app_mr,
@@ -1680,13 +1707,34 @@ static void app_cfg_commit(uint8_t slot, const char *name)
     if (!app_state.cfg_len)
         return;
 
-#ifndef K10PRO_PORT
-    if (app_state.cfg_proxy && app_state.cfg_target_slot < APP_SLOT_COUNT) {
+    if (app_state.cfg_proxy) {
+        if (app_state.cfg_target_slot >= APP_SLOT_COUNT)
+            return;
+        const uint32_t base = APP_SLOT_BASE(app_state.cfg_target_slot);
+        uint8_t *const ws = PY25Q16_OverlayBuffer();
+#ifdef K10PRO_PORT
+        /* Modal Apps are the only foreground task. The target's header and
+         * assets are re-read together before committing a single sector. */
+        PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+        app_header_t target;
+        memcpy(&target, ws, sizeof(target));
+        uint8_t *const assets = ws + APP_ASSET_OFFSET;
+        uint8_t *const profile = assets + app_state.cfg_target_offset;
+        if (APP_CheckHeader(&target) == APP_OK &&
+            app_state.cfg_target_offset <= target.asset_size &&
+            app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset &&
+            memcmp(profile, app_state.cfg_buf, app_state.cfg_len) &&
+            !memcmp(profile, &app_state.cfg_target_magic, sizeof(app_state.cfg_target_magic)) &&
+            (uint16_t)MB_Crc32Bytes(assets, target.asset_size) == target.asset_crc) {
+            memcpy(profile, app_state.cfg_buf, app_state.cfg_len);
+            const uint16_t crc = (uint16_t)MB_Crc32Bytes(assets, target.asset_size);
+            memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
+            K10_APP_SaveHeader(base, ws);
+        }
+#else
         app_header_t target;
         uint32_t magic;
-        uint8_t *const ws = PY25Q16_OverlayBuffer();
         const uint8_t target_slot = app_state.cfg_target_slot;
-        const uint32_t base = APP_SLOT_BASE(target_slot);
         if (app_read_validated_header(target_slot, &target) == APP_OK &&
             app_state.cfg_target_offset <= target.asset_size &&
             app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
@@ -1703,9 +1751,8 @@ static void app_cfg_commit(uint8_t slot, const char *name)
                                    &crc, sizeof(crc), false);
             }
         }
-    } else if (!app_state.cfg_proxy)
 #endif
-    {
+    } else {
         const uint32_t base = APP_SLOT_BASE(slot);
 #ifdef K10PRO_PORT
         uint8_t *const workspace = PY25Q16_OverlayBuffer();
@@ -1777,9 +1824,7 @@ static uint8_t app_launch(uint8_t slot)
     app_state.run_slot   = slot;   /* for cfg_load / cfg_save / asset_read */
     app_state.asset_size = h.asset_size;
     app_state.cfg_len    = 0;
-#ifndef K10PRO_PORT
     app_config_proxy_resolve();
-#endif
     app_rng_mix();
 #ifdef ENABLE_FMRADIO
     app_state.fm_dirty = false;
@@ -1854,13 +1899,18 @@ static uint8_t app_launch(uint8_t slot)
     gRxVfo         = saved_rx;
     gTxVfo         = saved_tx;
     gCurrentVfo    = saved_current;
-    RADIO_ConfigureSquelchAndOutputPower(gTxVfo); /* drop a tx_power override */
+#ifdef K10PRO_PORT
+    if (app_state.pending_kind == 1)
+        app_beam_commit();
+    else
+#endif
+        RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
     RADIO_SetupRegisters(true);
 
     /* The overlay held app code, not a valid config sector. */
     PY25Q16_InvalidateCache();
 
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_BEAM
+#if defined(ENABLE_FEAT_F4HWN_OVERLAY_BEAM) && !defined(K10PRO_PORT)
     app_beam_commit();
 #endif
     app_mr_commit();

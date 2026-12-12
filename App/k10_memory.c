@@ -39,16 +39,6 @@ struct change {
     uint16_t count;
 };
 
-static uint32_t crc_update(uint32_t crc, const uint8_t *data, unsigned count)
-{
-    while (count--) {
-        crc ^= *data++;
-        for (unsigned i = 0; i < 8; ++i)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
-    }
-    return crc;
-}
-
 static bool erased(const uint8_t *data, unsigned count)
 {
     while (count--)
@@ -57,42 +47,17 @@ static bool erased(const uint8_t *data, unsigned count)
     return true;
 }
 
-static bool blank_sector(uint32_t address)
-{
-    uint8_t page[PAGE];
-    for (unsigned offset = 0; offset < SECTOR; offset += PAGE) {
-        PY25Q16_ReadBuffer(address + offset, page, sizeof(page));
-        if (!erased(page, sizeof(page)))
-            return false;
-    }
-    return true;
-}
-
-static bool erase_if_used(uint32_t address)
-{
-    return blank_sector(address) || (PY25Q16_K10EraseSector(address) && blank_sector(address));
-}
-
-static bool program(uint32_t address, const uint8_t *data, uint16_t count)
-{
-    uint8_t verify[PAGE];
-    if (!PY25Q16_K10ProgramPage(address, data, count))
-        return false;
-    PY25Q16_ReadBuffer(address, verify, count);
-    return memcmp(verify, data, count) == 0;
-}
-
 static bool clear_stage(void)
 {
     picture_owner = NULL;
     picture_next = 0;
     /* Once the verified target is durable, it is safe to lose the journal. */
-    return erase_if_used(HEADER) && erase_if_used(IMAGE) && erase_if_used(IMAGE + SECTOR);
+    return PY25Q16_K10EraseVerified(HEADER) && PY25Q16_K10EraseVerified(IMAGE) && PY25Q16_K10EraseVerified(IMAGE + SECTOR);
 }
 
 static bool finish_transaction(void)
 {
-    return program(HEADER + offsetof(struct journal, done), &zero, 1) && clear_stage();
+    return PY25Q16_K10ProgramVerified(HEADER + offsetof(struct journal, done), &zero, 1) && clear_stage();
 }
 
 static uint32_t crc_sector(uint32_t address)
@@ -101,7 +66,7 @@ static uint32_t crc_sector(uint32_t address)
     uint32_t crc = UINT32_MAX;
     for (unsigned offset = 0; offset < SECTOR; offset += PAGE) {
         PY25Q16_ReadBuffer(address + offset, page, sizeof(page));
-        crc = crc_update(crc, page, sizeof(page));
+        crc = K10_NOR_CrcUpdate(crc, page, sizeof(page));
     }
     return ~crc;
 }
@@ -116,11 +81,11 @@ bool K10_MEMORY_TargetSector(uint32_t sector)
 static bool write_image(uint32_t address, uint32_t image)
 {
     uint8_t page[PAGE];
-    if (!erase_if_used(address))
+    if (!PY25Q16_K10EraseVerified(address))
         return false;
     for (unsigned offset = 0; offset < SECTOR; offset += PAGE) {
         PY25Q16_ReadBuffer(image + offset, page, sizeof(page));
-        if (!erased(page, sizeof(page)) && !program(address + offset, page, sizeof(page)))
+        if (!erased(page, sizeof(page)) && !PY25Q16_K10ProgramVerified(address + offset, page, sizeof(page)))
             return false;
     }
     return true;
@@ -129,7 +94,7 @@ static bool write_image(uint32_t address, uint32_t image)
 static bool valid_journal(const struct journal *saved)
 {
     return saved->magic == MAGIC && saved->count >= 1 && saved->count <= 2 &&
-           saved->header_crc == ~crc_update(UINT32_MAX, (const uint8_t *)saved, offsetof(struct journal, header_crc)) &&
+           saved->header_crc == ~K10_NOR_CrcUpdate(UINT32_MAX, (const uint8_t *)saved, offsetof(struct journal, header_crc)) &&
            (saved->count == 1 || saved->sector[0] != saved->sector[1]);
 }
 
@@ -157,7 +122,7 @@ static bool recover_owned(uint32_t images)
     if (complete)
         return finish_transaction();
 
-    if (saved.started && !program(HEADER + offsetof(struct journal, started), &zero, 1))
+    if (saved.started && !PY25Q16_K10ProgramVerified(HEADER + offsetof(struct journal, started), &zero, 1))
         return false;
     for (unsigned i = 0; i < saved.count; ++i) {
         if (crc_sector(saved.sector[i]) != saved.new_crc[i] &&
@@ -171,8 +136,8 @@ static bool recover_owned(uint32_t images)
 static bool publish_journal(struct journal *saved, uint32_t images)
 {
     saved->committed = UINT8_MAX;
-    return program(HEADER, (const uint8_t *)saved, offsetof(struct journal, done)) &&
-           program(HEADER + offsetof(struct journal, committed), &zero, 1) && recover_owned(images);
+    return PY25Q16_K10ProgramVerified(HEADER, (const uint8_t *)saved, offsetof(struct journal, done)) &&
+           PY25Q16_K10ProgramVerified(HEADER + offsetof(struct journal, committed), &zero, 1) && recover_owned(images);
 }
 
 static bool read_legacy_journal(struct journal *saved)
@@ -209,15 +174,15 @@ static bool recover_storage(bool claim)
             return false;
         if (migrated)
             return true;
-    } else if (!blank_sector(OWNER) || !blank_sector(HEADER) || !blank_sector(IMAGE) ||
-               !blank_sector(IMAGE + SECTOR) || !program(OWNER, signature, sizeof(signature))) {
+    } else if (!PY25Q16_K10Blank(OWNER, SECTOR) || !PY25Q16_K10Blank(HEADER, SECTOR) || !PY25Q16_K10Blank(IMAGE, SECTOR) ||
+               !PY25Q16_K10Blank(IMAGE + SECTOR, SECTOR) || !PY25Q16_K10ProgramVerified(OWNER, signature, sizeof(signature))) {
         return false;
     }
     /* An upper header before the migration marker references the immutable
      * legacy images. Publishing it first makes a second power cut recoverable. */
     if (read_legacy_journal(&legacy) && (!valid_journal(&legacy) || !publish_journal(&legacy, LEGACY_IMAGE)))
         return false;
-    return program(K10_NOR_JOURNAL_MIGRATED, &zero, 1);
+    return PY25Q16_K10ProgramVerified(K10_NOR_JOURNAL_MIGRATED, &zero, 1);
 }
 
 bool K10_MEMORY_Recover(void)
@@ -252,7 +217,7 @@ static bool prepare_image(const struct change *change, struct journal *saved, un
     for (unsigned offset = 0; offset < SECTOR; offset += PAGE) {
         const uint32_t begin = sector + offset;
         PY25Q16_ReadBuffer(begin, page, sizeof(page));
-        old = crc_update(old, page, sizeof(page));
+        old = K10_NOR_CrcUpdate(old, page, sizeof(page));
         const uint32_t from = change->address > begin ? change->address : begin;
         const uint32_t until = end < begin + PAGE ? end : begin + PAGE;
         if (from < until) {
@@ -261,8 +226,8 @@ static bool prepare_image(const struct change *change, struct journal *saved, un
             else
                 PY25Q16_ReadBuffer(IMAGE + SECTOR + from - change->address, page + from - begin, until - from);
         }
-        next = crc_update(next, page, sizeof(page));
-        if (!erased(page, sizeof(page)) && !program(IMAGE + index * SECTOR + offset, page, sizeof(page)))
+        next = K10_NOR_CrcUpdate(next, page, sizeof(page));
+        if (!erased(page, sizeof(page)) && !PY25Q16_K10ProgramVerified(IMAGE + index * SECTOR + offset, page, sizeof(page)))
             return false;
     }
     saved->sector[index] = sector;
@@ -277,7 +242,7 @@ static bool commit_changes(const struct change *changes, unsigned count)
     for (unsigned i = 0; i < count; ++i)
         if (!prepare_image(changes + i, &saved, i))
             return false;
-    saved.header_crc = ~crc_update(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct journal, header_crc));
+    saved.header_crc = ~K10_NOR_CrcUpdate(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct journal, header_crc));
     return publish_journal(&saved, IMAGE);
 }
 
@@ -311,7 +276,7 @@ bool K10_MEMORY_WritePicture(uint32_t address, const uint8_t *data, uint16_t siz
         PY25Q16_ReadBuffer(staged ? staging : address, previous, size);
         return !memcmp(previous, data, size);
     }
-    if (!program(staging, data, size))
+    if (!PY25Q16_K10ProgramVerified(staging, data, size))
         return false;
     picture_next += size;
     if (picture_next != K10_PICTURE_BYTES)
@@ -405,7 +370,7 @@ bool K10_MEMORY_WriteAprsPage(uint32_t address, const uint8_t page[256])
     uint8_t sequence[4];
     memcpy(sequence, page, sizeof(sequence));
     sequence[3] |= 0x80;
-    return program(address + 4, page + 4, PAGE - 4) &&
-           program(address, sequence, sizeof(sequence)) &&
-           program(address + 3, page + 3, 1);
+    return PY25Q16_K10ProgramVerified(address + 4, page + 4, PAGE - 4) &&
+           PY25Q16_K10ProgramVerified(address, sequence, sizeof(sequence)) &&
+           PY25Q16_K10ProgramVerified(address + 3, page + 3, 1);
 }

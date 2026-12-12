@@ -141,7 +141,7 @@ export async function useRadio(port, work) {
     const reply = await link.request(0x02bc, challenge, 4, {operation: '正常开机握手'});
     ensure(text(reply.subarray(0, 16)) === 'K10F4', '请选择运行本项目 K10 Pro Apps 固件的手台');
     ensure(reply[16] !== 1 || reply[17] === 0, '手台的写频保护已开启，请通过原厂方式解除保护后再管理 App。');
-    return await work(new Radio(link));
+    return await work(new Radio(link, u32(reply, 18)));
   } finally {
     await link.close();
   }
@@ -166,7 +166,10 @@ const storageFailures = new Map([
 ]);
 
 class Radio {
-  constructor(link) { this.link = link; }
+  constructor(link, capabilities) {
+    this.link = link;
+    this.capabilities = capabilities;
+  }
 
   async ask(command, slot, tail = []) {
     const operation = `槽 ${slot} ${operations.get(command)}`;

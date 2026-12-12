@@ -130,8 +130,6 @@ static void SETTINGS_LoadK10Defaults(void)
     gEeprom.SCAN_LIST_DEFAULT         = SCAN_LIST_MODE_ALL;
     gEeprom.SCAN_LIST_MIX_MASK        = SCAN_LIST_MIX_MASK_ALL;
     gEeprom.SCAN_LIST_ENABLED         = true;
-    gEeprom.CURRENT_STATE             = 0;
-    gEeprom.CURRENT_LIST              = 0;
     gEeprom.ROGER                     = ROGER_MODE_OFF;
     gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 0;
     gEeprom.KEY_M_LONG_PRESS_ACTION   = ACTION_OPT_NONE;

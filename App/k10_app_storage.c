@@ -23,9 +23,24 @@ enum {
     COMMIT = 0x0786,
     REMOVE = 0x0788,
     READ = 0x078a,
+    OWNER_FOREIGN = 3,
+    OWNER_MATCHED = 4,
+    OWNER_BLANK = 5,
 };
 
 static const uint8_t owner_signature[16] = K10_NOR_APP_SIGNATURE;
+
+static uint8_t ownership(void)
+{
+    uint8_t owner[sizeof(owner_signature)];
+    PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
+    if (!memcmp(owner, owner_signature, sizeof(owner)))
+        return OWNER_MATCHED;
+    for (unsigned i = 0; i < sizeof(owner); ++i)
+        if (owner[i] != UINT8_MAX)
+            return OWNER_FOREIGN;
+    return OWNER_BLANK;
+}
 static struct {
     uint32_t session;
     uint16_t next;
@@ -38,16 +53,6 @@ struct transaction {
     uint8_t committed, done;
 };
 
-static uint32_t crc_update(uint32_t crc, const uint8_t *data, unsigned size)
-{
-    while (size--) {
-        crc ^= *data++;
-        for (unsigned bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
-    }
-    return crc;
-}
-
 static uint32_t crc_region(uint32_t address, unsigned size)
 {
     uint8_t page[PAGE_SIZE];
@@ -55,41 +60,11 @@ static uint32_t crc_region(uint32_t address, unsigned size)
     while (size) {
         const unsigned count = size > sizeof(page) ? sizeof(page) : size;
         PY25Q16_ReadBuffer(address, page, count);
-        crc = crc_update(crc, page, count);
+        crc = K10_NOR_CrcUpdate(crc, page, count);
         address += count;
         size -= count;
     }
     return ~crc;
-}
-
-static bool blank(uint32_t address, unsigned size)
-{
-    uint8_t page[PAGE_SIZE];
-    while (size) {
-        const unsigned count = size > sizeof(page) ? sizeof(page) : size;
-        PY25Q16_ReadBuffer(address, page, count);
-        for (unsigned i = 0; i < count; ++i)
-            if (page[i] != UINT8_MAX)
-                return false;
-        address += count;
-        size -= count;
-    }
-    return true;
-}
-
-static bool erase(uint32_t address)
-{
-    return blank(address, SECTOR_SIZE) ||
-           (PY25Q16_K10EraseSector(address) && blank(address, SECTOR_SIZE));
-}
-
-static bool program(uint32_t address, const uint8_t *data, unsigned size)
-{
-    uint8_t verify[PAGE_SIZE];
-    if (!PY25Q16_K10ProgramPage(address, data, size))
-        return false;
-    PY25Q16_ReadBuffer(address, verify, size);
-    return !memcmp(verify, data, size);
 }
 
 static bool copy_pages(uint32_t to, uint32_t from, unsigned count)
@@ -100,7 +75,7 @@ static bool copy_pages(uint32_t to, uint32_t from, unsigned count)
         bool erased = true;
         for (unsigned i = 0; i < sizeof(page); ++i)
             erased &= page[i] == UINT8_MAX;
-        if (!erased && !program(to + offset, page, sizeof(page)))
+        if (!erased && !PY25Q16_K10ProgramVerified(to + offset, page, sizeof(page)))
             return false;
     }
     return true;
@@ -113,18 +88,18 @@ static bool finish_transaction(void)
     if (saved.committed != 0 || saved.done == 0)
         return true;
     if (saved.magic != STAGE_MAGIC || saved.slot >= K10_NOR_APP_SLOT_COUNT ||
-        saved.header_crc != ~crc_update(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct transaction, header_crc)))
+        saved.header_crc != ~K10_NOR_CrcUpdate(UINT32_MAX, (const uint8_t *)&saved, offsetof(struct transaction, header_crc)))
         return false;
     const uint32_t address = APP_SLOT_BASE(saved.slot);
     if (crc_region(address, SLOT_SIZE) != saved.image_crc) {
         if (crc_region(APP_STAGE, SLOT_SIZE) != saved.image_crc ||
-            !erase(address) || !erase(address + SECTOR_SIZE) ||
+            !PY25Q16_K10EraseVerified(address) || !PY25Q16_K10EraseVerified(address + SECTOR_SIZE) ||
             !copy_pages(address + PAGE_SIZE, APP_STAGE + PAGE_SIZE, SLOT_SIZE - PAGE_SIZE) ||
             !copy_pages(address, APP_STAGE, PAGE_SIZE) || crc_region(address, SLOT_SIZE) != saved.image_crc)
             return false;
     }
     const uint8_t zero = 0;
-    if (!program(APP_TRANSACTION + offsetof(struct transaction, done), &zero, 1))
+    if (!PY25Q16_K10ProgramVerified(APP_TRANSACTION + offsetof(struct transaction, done), &zero, 1))
         return false;
     APP_NotifySlotChanged();
     return true;
@@ -134,11 +109,9 @@ bool K10_APP_Recover(void)
 {
     if (PY25Q16_K10PrivateInitFailed())
         return false;
-    uint8_t owner[sizeof(owner_signature)];
-    PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
-    if (memcmp(owner, owner_signature, sizeof(owner)))
-        return blank(APP_OWNER, sizeof(owner));
-    return PY25Q16_K10DetectWritableNor() && finish_transaction();
+    const uint8_t owner = ownership();
+    return owner == OWNER_BLANK ||
+           (owner == OWNER_MATCHED && PY25Q16_K10DetectWritableNor() && finish_transaction());
 }
 
 void K10_APP_Cancel(void)
@@ -148,29 +121,28 @@ void K10_APP_Cancel(void)
 
 static bool acquire(void)
 {
-    uint8_t owner[sizeof(owner_signature)];
     if (PY25Q16_K10PrivateInitFailed() || !PY25Q16_K10DetectWritableNor())
         return false;
-    PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
-    if (!memcmp(owner, owner_signature, sizeof(owner)))
+    const uint8_t owner = ownership();
+    if (owner == OWNER_MATCHED)
         return finish_transaction();
-    return blank(APP_OWNER, K10_NOR_APP_END - APP_OWNER) &&
-           program(APP_OWNER, owner_signature, sizeof(owner_signature));
+    return owner == OWNER_BLANK && PY25Q16_K10Blank(APP_OWNER, K10_NOR_APP_END - APP_OWNER) &&
+           PY25Q16_K10ProgramVerified(APP_OWNER, owner_signature, sizeof(owner_signature));
 }
 
 static bool reset_stage(void)
 {
-    return erase(APP_TRANSACTION) && erase(APP_STAGE) && erase(APP_STAGE + SECTOR_SIZE);
+    return PY25Q16_K10EraseVerified(APP_TRANSACTION) && PY25Q16_K10EraseVerified(APP_STAGE) && PY25Q16_K10EraseVerified(APP_STAGE + SECTOR_SIZE);
 }
 
 static bool publish(uint8_t slot)
 {
     struct transaction next = {.magic = STAGE_MAGIC, .slot = slot,
                                .image_crc = crc_region(APP_STAGE, SLOT_SIZE)};
-    next.header_crc = ~crc_update(UINT32_MAX, (const uint8_t *)&next, offsetof(struct transaction, header_crc));
+    next.header_crc = ~K10_NOR_CrcUpdate(UINT32_MAX, (const uint8_t *)&next, offsetof(struct transaction, header_crc));
     const uint8_t zero = 0;
-    return program(APP_TRANSACTION, (const uint8_t *)&next, offsetof(struct transaction, committed)) &&
-           program(APP_TRANSACTION + offsetof(struct transaction, committed), &zero, 1) &&
+    return PY25Q16_K10ProgramVerified(APP_TRANSACTION, (const uint8_t *)&next, offsetof(struct transaction, committed)) &&
+           PY25Q16_K10ProgramVerified(APP_TRANSACTION + offsetof(struct transaction, committed), &zero, 1) &&
            finish_transaction();
 }
 
@@ -198,7 +170,7 @@ bool K10_APP_SaveHeader(uint32_t address, const uint8_t *sector)
         return false;
     const unsigned slot = (address - K10_NOR_APP_BASE) / SLOT_SIZE;
     for (unsigned offset = 0; offset < SECTOR_SIZE; offset += PAGE_SIZE)
-        if (!program(APP_STAGE + offset, sector + offset, PAGE_SIZE))
+        if (!PY25Q16_K10ProgramVerified(APP_STAGE + offset, sector + offset, PAGE_SIZE))
             return false;
     return copy_pages(APP_STAGE + SECTOR_SIZE, address + SECTOR_SIZE, SECTOR_SIZE) &&
            check_image(slot) == APP_OK && publish(slot);
@@ -228,10 +200,7 @@ static void storage_diagnostic(uint8_t *data)
     } else if (PY25Q16_K10PrivateInitFailed()) {
         data[0] = 6; /* Upper-half initialization did not complete. */
     } else {
-        uint8_t owner[sizeof(owner_signature)];
-        PY25Q16_ReadBuffer(APP_OWNER, owner, sizeof(owner));
-        data[0] = !memcmp(owner, owner_signature, sizeof(owner)) ? 4 :
-                  blank(APP_OWNER, sizeof(owner)) ? 5 : 3;
+        data[0] = ownership();
     }
 }
 
@@ -257,7 +226,7 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
         app_header_t header;
         transfer.active = false;
         status = APP_ERR_STORAGE;
-        if (acquire() && (APP_SlotInfo(slot, &header) == APP_OK || blank(address, SLOT_SIZE)) && reset_stage()) {
+        if (acquire() && (APP_SlotInfo(slot, &header) == APP_OK || PY25Q16_K10Blank(address, SLOT_SIZE)) && reset_stage()) {
             transfer.session = session;
             transfer.slot = slot;
             transfer.next = 0;
@@ -268,7 +237,7 @@ unsigned K10_APP_Command(uint32_t session, uint8_t *body, unsigned size)
                transfer.slot == slot && transfer.session == session) {
         const unsigned offset = u16(body + 5);
         if (offset + APP_SLOT_READ_MAX <= SLOT_SIZE && offset == transfer.next &&
-            program(APP_STAGE + offset, body + 7, APP_SLOT_READ_MAX)) {
+            PY25Q16_K10ProgramVerified(APP_STAGE + offset, body + 7, APP_SLOT_READ_MAX)) {
             transfer.next += APP_SLOT_READ_MAX;
             status = APP_OK;
         }

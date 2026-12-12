@@ -58,6 +58,7 @@ test: | $(BUILD)
 		-Wl,--gc-sections -o $(BUILD)/host-resident-channels
 	$(BUILD)/host-resident-channels $(if $(NOR),"$(NOR)")
 	$(HOST_CC) -std=gnu11 -Wall -Wextra -Werror -UNDEBUG -DK10PRO_PORT $(INCLUDES) \
-		test_resident_memory.c $(ROOT)/App/k10_memory.c $(ROOT)/App/k10_bands.c -o $(BUILD)/host-resident-memory
+		test_resident_memory.c $(ROOT)/App/k10_memory.c $(ROOT)/App/driver/k10_nor.c \
+		$(ROOT)/App/k10_bands.c -o $(BUILD)/host-resident-memory
 	$(BUILD)/host-resident-memory
 -include $(OBJS:.o=.d)

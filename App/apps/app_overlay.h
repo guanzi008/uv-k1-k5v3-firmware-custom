@@ -137,6 +137,7 @@
 #define APP_CAP_K10_ZH        0x00000080u
 #define APP_CAP_UI_LANGUAGE   0x00000100u
 #define APP_CAP_SYSINFO_COLLECT 0x00000200u
+#define APP_CAP_K10_VFO       0x00000400u
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {
@@ -181,6 +182,7 @@ uint8_t APP_ValidateSlot(uint8_t slot, app_header_t *out_header);
 uint8_t APP_LaunchOverlay(uint8_t slot);
 #ifdef K10PRO_PORT
 uint8_t APP_CheckHeader(const app_header_t *header);
+uint32_t APP_GetCapabilities(void);
 #endif
 
 /* Once at power-on: read the resume journal (security register 1) and, when

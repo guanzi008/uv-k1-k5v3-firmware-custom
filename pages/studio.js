@@ -1,4 +1,4 @@
-import {selectRadioPort, useRadio, packApp} from './radio.js?v=5';
+import {selectRadioPort, useRadio, packApp} from './radio.js?v=7';
 import {installFirmware, unpackFirmware} from './firmware.js?v=4';
 
 const get = id => document.getElementById(id);
@@ -8,13 +8,32 @@ const firmwareProgress = get('firmware-progress');
 const search = get('app-search');
 const choices = [];
 const byId = new Map();
-const missingFeature = new Map([
-  ['configProxy', '需要 App 共享配置接口'],
-  ['beam', '需要 Beam 接口'],
-  ['appTx', '需要 App 发射接口'],
-  ['vfo', '需要 App 切换主屏 VFO 的接口'],
+const publishedCapabilities = 0x0420;
+const features = new Map([
+  ['configProxy', [0x0020, '需要 App 共享配置接口']],
+  ['beam', [0x0010, '需要 Beam 接口']],
+  ['appTx', [0, '需要 App 发射接口']],
+  ['vfo', [0x0400, '需要 App 切换主屏 VFO 的接口']],
 ]);
 let radioPort, firmwarePackage, slots = [], busy = false;
+let capabilities = publishedCapabilities;
+
+function renderAvailability() {
+  let count = 0, available = 0;
+  for (const row of byId.values()) {
+    const requirement = row.app.requires;
+    const [mask, message] = features.get(requirement) ?? [0, '需要额外的固件接口'];
+    row.input.disabled = Boolean(requirement) && !(capabilities & mask);
+    if (row.input.disabled) row.input.checked = false;
+    const note = row.input.disabled ? row.app.unavailableNote ?? message : row.app.note ??
+      (row.app.dependsOn ? '安装时同时添加配套 App' : '');
+    row.help.textContent = note;
+    row.help.hidden = !note;
+    count++;
+    if (!row.input.disabled) available++;
+  }
+  if (count) get('catalogue-count').textContent = `${count} 个 App，${available} 个可安装。`;
+}
 
 function controls() {
   get('connect').disabled = busy;
@@ -45,6 +64,8 @@ async function job(work) {
 function renderSlots() {
   const list = get('installed');
   list.replaceChildren();
+  if (!radioPort) capabilities = publishedCapabilities;
+  renderAvailability();
   const installed = slots.filter(entry => entry.installed);
   get('slot-capacity').textContent = slots.length
     ? `已装 ${installed.length} / ${slots.length}，空槽 ${slots.filter(entry => entry.empty).length}`
@@ -82,22 +103,17 @@ function choice(title, load, app) {
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.checked = !app;
-  input.disabled = Boolean(app?.requires);
   input.addEventListener('change', controls);
   const copy = document.createElement('span');
   copy.className = 'app-copy';
   copy.append(title);
-  const note = missingFeature.get(app?.requires) ?? app?.note ??
-    (app?.dependsOn ? '安装时同时添加配套 App' : '');
-  if (note) {
-    const help = document.createElement('small');
-    help.className = 'muted';
-    help.textContent = note;
-    copy.append(help);
-  }
+  const help = document.createElement('small');
+  help.className = 'muted';
+  help.hidden = true;
+  copy.append(help);
   label.append(input, copy);
   get('catalogue').append(label);
-  const row = {input, load, app, label, title};
+  const row = {input, load, app, label, title, help};
   choices.push(row);
   if (app) byId.set(app.id, row);
   controls();
@@ -115,13 +131,16 @@ function filterChoices() {
 
 search.oninput = filterChoices;
 
+async function digestHex(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function artifact(url, sha256, title = 'App') {
   const result = await fetch(url);
   if (!result.ok) throw new Error(`${title}下载失败`);
   const bytes = new Uint8Array(await result.arrayBuffer());
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  const hex = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
-  if (hex !== sha256.toLowerCase()) throw new Error(`${title} SHA-256 校验失败`);
+  if (await digestHex(bytes) !== sha256.toLowerCase()) throw new Error(`${title} SHA-256 校验失败`);
   return bytes;
 }
 
@@ -138,7 +157,10 @@ for (const button of document.querySelectorAll('[data-panel]')) {
 get('connect').onclick = () => job(async () => {
   status('正在读取 App 槽位');
   radioPort = await selectRadioPort();
-  slots = await useRadio(radioPort, radio => radio.list());
+  await useRadio(radioPort, async radio => {
+    capabilities = radio.capabilities;
+    slots = await radio.list();
+  });
   renderSlots();
   status('槽位已读取，USB 写频会话已结束');
 });
@@ -188,7 +210,13 @@ async function planInstallation(selected) {
   }
   const packages = [];
   for (const row of requested) {
-    const app = packApp(await row.load());
+    const bytes = await row.load();
+    if (!row.app) {
+      const hash = await digestHex(bytes);
+      const known = choices.find(item => item.app?.sha256 === hash);
+      if (known?.input.disabled) throw new Error(`${known.title} · ${known.help.textContent}`);
+    }
+    const app = packApp(bytes);
     if (!app.name || packages.some(other => other.name === app.name)) throw new Error('选中的 App 名称为空或重复');
     packages.push(app);
   }
@@ -228,15 +256,15 @@ get('install').onclick = () => job(async () => {
   status(`已安装 ${plan.length} 个 App，整槽回读通过`);
 });
 
-fetch('./catalogue.json?v=6').then(response => {
+fetch('./catalogue.json?v=7').then(response => {
   if (!response.ok) throw new Error('App 目录无法加载');
   return response.json();
 }).then(catalogue => {
   for (const app of catalogue.apps)
     choice(`${app.title} ${app.version}`,
       () => artifact(`${catalogue.artifacts}${app.sha256}.app`, app.sha256, app.title), app);
-  const ready = catalogue.apps.filter(app => !app.requires).length;
-  get('catalogue-count').textContent = `${catalogue.apps.length} 个 App，${ready} 个可安装。`;
+  renderAvailability();
+  controls();
   const source = get('catalogue-source');
   source.href = catalogue.source;
   source.hidden = false;
