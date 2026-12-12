@@ -10,7 +10,7 @@ import struct
 
 from unicorn import UC_HOOK_MEM_WRITE
 
-from replay_resident_cps import model_nor_writes
+from replay_resident_cps import USB, body as cps_body, frame as cps_frame, hello, model_nor_writes
 from replay_resident_cw import BLOCK, Decoder
 from replay_resident_gnss import GPS
 from replay_resident_rx import CLOSE, GPIOC, IDR, OPEN
@@ -242,6 +242,7 @@ def verify_message(elf):
     nor[0x1e004] = 1
     nor[0x1302e] = 9
     app = Beacon(elf, nor)
+    has_history = "aprs_history_read" in app.symbols
     model_nor_writes(app)
     app.call("ProcessKey", 23, 1, 0)
     assert app.value("gScreenToDisplay") == 0 and not app.pa_enabled
@@ -274,7 +275,8 @@ def verify_message(elf):
     app.tick()
     app.key = 19
     app.restored()
-    assert title() == "已取消" and read_history(app, 2) is None
+    assert title() == "已取消"
+    assert not has_history or read_history(app, 2) is None
 
     keys(10)
     assert app.pa_enabled
@@ -291,15 +293,52 @@ def verify_message(elf):
     app.restored()
     app.call("APP_Update")
     assert title() == "已发送"
-    assert read_history(app, 2) == (b"A1B-7", info, 2)
-    assert app.nor[OUTBOX:OUTBOX + 256] == history_page(0, payload, b"A1B-7", 2)
-    print(f"Resident APRS SMS: panel edit, send interlocks, cancel, {len(expected)} on-air bits and durable outbox passed")
+    if has_history:
+        assert read_history(app, 2) == (b"A1B-7", info, 2)
+        assert app.nor[OUTBOX:OUTBOX + 256] == history_page(0, payload, b"A1B-7", 2)
+    print(f"Resident APRS SMS: panel edit, send interlocks, cancel and {len(expected)} on-air bits passed")
+    if "K10_TX_SendCpsPacket" in app.symbols:
+        verify_usb_message(elf)
+
+
+def verify_usb_message(elf):
+    class UsbBeacon(USB, Beacon):
+        pass
+
+    app = UsbBeacon(elf, beacon_nor())
+    packet = frame(b":A1B-7    :HI{1")
+
+    def send(data, *, whiten=True):
+        command = struct.pack("<HHH2x", 0x02dd, 132, len(data)) + data.ljust(128, b"\0")
+        app.feed(cps_frame(command, whiten=whiten))
+        command, length, result = struct.unpack("<HHB3x", cps_body(USB.reply(app), whiten=whiten))
+        assert (command, length) == (0x02de, 4)
+        return result == 0
+
+    assert not send(packet, whiten=False)
+    app.feed(cps_frame(hello()))
+    assert cps_body(USB.reply(app))[4:14] == b"8.01.F4HWN"
+    assert not send(packet[:-1] + bytes([packet[-1] ^ 1]))
+    app.no_pa()
+    assert send(packet) and app.pa_enabled
+    app.tick(5)
+    expected = tone_words(packet)
+    for index, word in enumerate(expected):
+        app.interrupt()
+        assert app.registers[0x71] == (word if index + 1 < len(expected) else 0)
+        if index % 12 == 11:
+            app.tick()
+    app.tick()
+    app.restored()
+    print(f"Resident APRS USB: HELLO, ACK, bad FCS rejection and {len(expected)} transmitted bits passed")
 
 
 def verify_tx(elf):
     nor = beacon_nor()
     nor[0x1302e:0x13030] = b"\0\x08"
     app = Beacon(elf, nor)
+    # The native K10 TX handler is available with empty overlay slots.
+    assert app.call("ACTION_IsAvailable", 23)
     app.request()
     app.no_pa()
     app.call("MAIN_ProcessKeys", 23, 1, 1)

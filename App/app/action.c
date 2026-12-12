@@ -233,7 +233,7 @@ bool ACTION_IsAvailable(uint8_t action)
 #ifndef ENABLE_FEAT_F4HWN_FOXHUNT
         case ACTION_OPT_FOXHUNT:  shortcut = APP_SHORTCUT_FOXHUNT;  break;
 #endif
-#ifndef ENABLE_FEAT_F4HWN_BEACON
+#if !defined(ENABLE_FEAT_F4HWN_BEACON) && !defined(K10PRO_TX)
         case ACTION_OPT_BEACON:   shortcut = APP_SHORTCUT_BEACON;   break;
 #endif
 #ifndef ENABLE_FEAT_F4HWN_BEAM
